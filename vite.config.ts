@@ -1,0 +1,1 @@
+import {defineConfig} from "vite"; export default defineConfig({base:process.env.GITHUB_ACTIONS?"/gtasochi/":"./",build:{target:"es2022",sourcemap:true},server:{host:"0.0.0.0"}});
