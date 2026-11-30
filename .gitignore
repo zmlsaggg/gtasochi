@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.DS_Store
+*.log
+public/data/osm-sochi.json
+public/data/elevation-grid.json
+public/data/chunks/
+public/data/world-index.json
