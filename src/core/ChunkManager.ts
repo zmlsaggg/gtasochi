@@ -87,7 +87,7 @@ export class ChunkManager {
       b.x - nx, TerrainBuilder.heightAt(b.x - nx, b.z - nz) + 0.14, b.z - nz
     ];
     const geometry = new THREE.BufferGeometry(); geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-    geometry.setIndex([0, 1, 2, 2, 1, 3]); geometry.computeVertexNormals();
+    geometry.setIndex([0, 2, 1, 2, 3, 1]); geometry.computeVertexNormals();
     const mesh = new THREE.Mesh(geometry, materials.road); mesh.receiveShadow = true; return mesh;
   }
   private buildPolygon(feature: Feature) {
