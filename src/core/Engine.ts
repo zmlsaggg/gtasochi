@@ -28,7 +28,7 @@ export class Engine {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
-    this.player = new Player(this.camera, canvas);
+    this.player = new Player(this.camera);
     this.chunks = new ChunkManager(this.scene);
     this.scene.add(this.player.object);
     addEventListener("resize", this.resize);
