@@ -8,7 +8,7 @@ export class Player {
   private keys = new Set<string>();
   private ground = (_x: number, _z: number) => 0;
   private wheels: THREE.Mesh[] = [];
-  constructor(private camera: THREE.PerspectiveCamera, private canvas: HTMLCanvasElement) {
+  constructor(private camera: THREE.PerspectiveCamera) {
     addEventListener("keydown", event => { this.keys.add(event.code); if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.code)) event.preventDefault(); });
     addEventListener("keyup", event => this.keys.delete(event.code));
     this.buildCar();
