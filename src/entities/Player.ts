@@ -188,6 +188,28 @@ export class Player {
     resetChase(this.chase);
   }
 
+  clearInput() { this.keys.clear(); }
+
+  saveState() {
+    return this.onFoot
+      ? { mode: "foot", footX: this.footX, footY: this.footY, footHeading: this.footHeading, vehicle: { x: this.simulation.x, y: this.simulation.y, heading: this.simulation.heading, speed: this.simulation.speed } }
+      : { mode: "vehicle", vehicle: { x: this.simulation.x, y: this.simulation.y, heading: this.simulation.heading, speed: this.simulation.speed } };
+  }
+
+  restoreSaveState(value: any) {
+    if (!value || !value.vehicle || ![value.vehicle.x,value.vehicle.y,value.vehicle.heading].every(Number.isFinite)) throw new Error("Позиция в сохранении некорректна.");
+    const v=value.vehicle;
+    Object.assign(this.simulation, createCar(v.x,v.y,v.heading));
+    if (Number.isFinite(v.speed)) this.simulation.speed=v.speed;
+    this.simulation.elevation=undefined; this.simulation.airborne=false; this.simulation.verticalVelocity=0;
+    if (value.mode==="foot" && Number.isFinite(value.footX) && Number.isFinite(value.footY)) {
+      this.onFoot=true; this.footX=value.footX; this.footY=value.footY; this.footHeading=Number.isFinite(value.footHeading)?value.footHeading:v.heading; this.footCameraReady=false;
+    } else { this.onFoot=false; }
+    this.syncPosition(); this.resetPresentationAfterLoad();
+  }
+
+  private resetPresentationAfterLoad() { this.object.visible=true; this.pedestrian.visible=this.onFoot; resetChase(this.chase); }
+
   get state() {
     return this.simulation;
   }

@@ -85,6 +85,7 @@ export class Engine {
   private atmosphere: Atmosphere;
   private skidMarks: SkidMarks;
   private quality: "low" | "medium" | "high" = "high";
+  private rayTracing = false;
   private player: Player;
   private chunks: ChunkManager;
   private callback?: (position: GameHudState) => void;
@@ -144,15 +145,22 @@ export class Engine {
     this.scene.add(await TerrainBuilder.create());
 
     progress("Строим дорожный граф Большого Сочи…");
-    progress("Загружаем базу дорог и зданий…");
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 25000);
-    let response: Response;
-    try { response = await fetch(`${base}data/city.json`, { cache: "no-cache", signal: controller.signal }); }
-    catch (error) { throw new Error(error instanceof DOMException && error.name === "AbortError" ? "Загрузка карты превысила 25 секунд. Проверьте соединение и попробуйте ещё раз." : `Не удалось получить карту города: ${error instanceof Error ? error.message : String(error)}`); }
-    finally { clearTimeout(timeout); }
-    if (!response.ok) throw new Error(`Sochi world database is missing (HTTP ${response.status}). Rebuild the OSM snapshot before deploying.`);
-    const city = await response.json() as CityData;
+    progress("Получаем карту Сочи: дороги, кварталы и здания…");
+    progress("Получаем снимок города в фоновом потоке…");
+    const city = await new Promise<CityData>((resolve,reject)=>{
+      const worker=new Worker(new URL("../workers/city-data.worker.ts",import.meta.url),{type:"module"});
+      const timeout=window.setTimeout(()=>{worker.terminate();reject(new Error("Загрузка карты превысила 45 секунд. Проверьте соединение и попробуйте ещё раз."));},45000);
+      worker.onmessage=(event:MessageEvent<{ok:boolean;city?:CityData;error?:string}>)=>{
+        clearTimeout(timeout);worker.terminate();
+        if(event.data.ok&&event.data.city)resolve(event.data.city);
+        else reject(new Error("Не удалось разобрать базу города: "+(event.data.error??"неизвестная ошибка")));
+      };
+      worker.onerror=event=>{clearTimeout(timeout);worker.terminate();reject(new Error("Фоновый обработчик карты завершился с ошибкой: "+event.message));};
+      worker.postMessage({url:`${base}data/city.json`});
+    });
+    progress("Город загружен в фоне. Строим дорожный граф и коллизии…");
+    progress("Связываем перекрёстки и рассчитываем коллизии…");
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
     this.world = buildWorld(city);
     configureTerrain(this.world);
 
@@ -189,6 +197,7 @@ export class Engine {
     if (!spawn) throw new Error("No drivable OSM road was found near the Sochi spawn point.");
     this.spawn = spawn;
     this.player.setSpawn(spawn.x, -spawn.y, spawn.heading);
+    progress("Прокладываем ближайшие улицы и собираем видимые здания…");
     const count = await this.chunks.loadAround(this.player.position);
 
     progress("Запускаем городской трафик, светофоры и пешеходов…");
@@ -208,13 +217,15 @@ export class Engine {
 
   setSensitivity(value: number) { this.player.setSensitivity(value); }
 
-  setGraphicsQuality(quality: "low" | "medium" | "high") {
+  setGraphicsQuality(quality: "low" | "medium" | "high", rayTracing = this.rayTracing) {
     this.quality = quality;
+    this.rayTracing = rayTracing;
     this.atmosphere.setQuality(quality);
     const ratio = quality === "low" ? 1 : quality === "medium" ? Math.min(devicePixelRatio, 1.25) : Math.min(devicePixelRatio, 1.5);
     this.renderer.setPixelRatio(ratio);
-    this.renderer.shadowMap.enabled = quality !== "low";
+    this.renderer.shadowMap.enabled = quality !== "low" || rayTracing;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = true;
 
   }
 
@@ -236,6 +247,25 @@ export class Engine {
     this.running = true;
     this.clock.start();
     this.renderer.setAnimationLoop(this.frame);
+  }
+
+  pause() { if (!this.running) return; this.running = false; this.renderer.setAnimationLoop(null); this.player.clearInput(); }
+
+  saveState() { return { player: this.player.saveState(), cash: this.cash, gameHours: this.gameHours }; }
+
+  restoreSaveState(value: any) {
+    if (!value || typeof value !== "object") throw new Error("Сохранение повреждено.");
+    this.player.restoreSaveState(value.player);
+    this.cash = Number.isFinite(value.cash) ? Math.max(0, value.cash) : this.cash;
+    this.gameHours = Number.isFinite(value.gameHours) ? ((value.gameHours % 24) + 24) % 24 : this.gameHours;
+  }
+
+  destroy() {
+    this.pause();
+    removeEventListener("resize", this.resize);
+    removeEventListener("keydown", this.onEconomyKey);
+    this.player.destroy();
+    this.renderer.dispose();
   }
 
   private frame = () => {

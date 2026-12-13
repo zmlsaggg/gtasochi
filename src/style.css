@@ -67,6 +67,44 @@
 .gts-load-error{max-width:560px;margin-top:14px;color:#ffad98;font:11px/1.6 'Roboto Mono',monospace;letter-spacing:0;text-shadow:0 2px 8px #000;white-space:normal}
 .gts-menu-bottom span:last-child{max-width:52%;text-align:right;font-size:9px;line-height:1.5}
 
+/* Dedicated city boot screen: keep the menu out of the way while the world is prepared. */
+#loading-screen{z-index:100;display:block;overflow:hidden;background:radial-gradient(ellipse at 68% 48%,#e99a6250 0,transparent 34%),linear-gradient(180deg,#302e48 0%,#8d5964 36%,#e18b62 58%,#253b43 59%,#0a171c 100%);color:#fff}
+#loading-screen:before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 48%,#071014a8 100%),radial-gradient(ellipse at 26% 62%,#ffc77a55,transparent 34%);pointer-events:none}
+.loading-scene{position:absolute;inset:0;background:linear-gradient(165deg,transparent 0 42%,#182c35 42.2% 49%,transparent 49.2%),linear-gradient(174deg,transparent 0 48%,#203b43 48.2% 56%,transparent 56.2%),repeating-linear-gradient(90deg,transparent 0 3.2%,#14242d 3.25% 4.1%,transparent 4.2% 5.7%);opacity:.72;mask-image:linear-gradient(180deg,transparent 18%,#000 46%,#000 100%)}
+.loading-scene:before{content:"";position:absolute;left:-5%;right:-5%;bottom:16%;height:28%;background:repeating-linear-gradient(90deg,transparent 0 3%,#101e24 3.1% 4.2%,transparent 4.3% 6.1%),linear-gradient(180deg,#253b40,#0c171c);clip-path:polygon(0 42%,5% 38%,8% 52%,13% 26%,17% 40%,21% 15%,25% 43%,30% 31%,34% 50%,39% 20%,44% 42%,50% 12%,56% 45%,61% 28%,67% 49%,72% 18%,77% 40%,82% 25%,88% 48%,93% 20%,100% 40%,100% 100%,0 100%)}
+.loading-scene:after{content:"";position:absolute;width:clamp(110px,18vw,240px);height:clamp(110px,18vw,240px);border-radius:50%;left:23%;top:32%;background:#ffc77a;box-shadow:0 0 55px 24px #f7a76b55;opacity:.9}
+.loading-content{position:absolute;left:clamp(24px,8vw,120px);bottom:clamp(86px,14vh,150px);width:min(580px,82vw);z-index:1;text-shadow:0 3px 18px #000b}
+.loading-eyebrow,.loading-subtitle,.loading-footer{font:10px 'Roboto Mono',monospace;letter-spacing:.28em;color:#f3d6b4}
+#loading-screen .loading-title{font-size:clamp(34px,7vw,78px);font-weight:700;letter-spacing:-.045em;line-height:.95;margin:14px 0 8px}
+#loading-screen .loading-title em{font-style:normal;color:#ffc17d}
+.loading-subtitle{letter-spacing:.48em;margin-bottom:32px}
+#loading-screen .loading-track{width:min(420px,80vw);height:4px;margin:0 0 13px;background:#ffffff45}
+#loading-screen .loading-track span{background:#ffc17d;box-shadow:0 0 14px #ffc17d;transform-origin:left;animation:load 2.2s ease-in-out infinite}
+#loading-status{font:11px/1.6 'Roboto Mono',monospace;color:#f4e4d4;max-width:540px;overflow-wrap:anywhere}
+.loading-footer{position:absolute;bottom:25px;left:clamp(24px,8vw,120px);right:clamp(24px,8vw,120px);display:flex;justify-content:space-between;color:#ffffffa8;font-size:9px;z-index:1}
+#loading-retry{margin-top:18px;padding:12px 18px;border:1px solid #ffc17d;background:#17252be8;color:#fff;font:600 11px 'Roboto Mono',monospace;letter-spacing:.14em;cursor:pointer}
+@media(max-width:600px){.loading-content{bottom:105px}.loading-footer{font-size:8px;letter-spacing:.12em}#loading-screen .loading-title{font-size:clamp(34px,10vw,58px)}}
+
+/* Pause overlay, local save slots and compact audio controls. */
+.gts-pause{position:fixed;inset:0;z-index:90;display:grid;place-items:center;overflow:auto;padding:22px;background:#05090ddc;backdrop-filter:blur(14px);color:#f4f0e5}
+.gts-pause-card{width:min(760px,96vw);max-height:92vh;overflow:auto;padding:clamp(20px,4vw,38px);background:linear-gradient(145deg,#172327f5,#080f13f7);border:1px solid #d6bd7880;box-shadow:0 25px 100px #000}
+.gts-pause-kicker{font:10px 'Roboto Mono',monospace;letter-spacing:.3em;color:#d9bd75}
+.gts-pause-card h2{font-size:clamp(42px,8vw,72px);line-height:1;margin:10px 0 22px}
+.gts-pause-actions{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:24px}
+.gts-pause button{padding:10px 13px;background:#d4b568;color:#101719;border:1px solid #e8c66e;font:600 11px Oswald,sans-serif;letter-spacing:.1em;cursor:pointer}
+.gts-pause button:disabled{opacity:.35;cursor:not-allowed}
+.gts-pause-settings,.gts-saves{border-top:1px solid #ffffff24;padding-top:16px;margin-top:16px}
+.gts-pause h3{font:11px 'Roboto Mono',monospace;letter-spacing:.2em;color:#e8c66e}
+.gts-pause-settings label{display:grid;grid-template-columns:1fr minmax(120px,48%);gap:14px;align-items:center;margin:13px 0;font:10px 'Roboto Mono',monospace;color:#d4d8d0}
+.gts-pause-settings input[type=range]{width:100%;accent-color:#e8c66e}
+.gts-pause-settings select{background:#101d20;color:#fff;padding:7px;border:1px solid #ffffff35}
+.gts-pause-settings .gts-toggle{display:flex;justify-content:space-between}
+.gts-pause-settings p,.gts-saves small{font:9px/1.6 'Roboto Mono',monospace;color:#9daaa4}
+.gts-save-slot{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:7px;align-items:center;padding:8px 0;border-bottom:1px solid #ffffff17}
+.gts-save-slot span{font:9px 'Roboto Mono',monospace;color:#c5cec7;overflow-wrap:anywhere}
+.gts-pause-hint{margin-top:20px;text-align:right;font:9px 'Roboto Mono',monospace;letter-spacing:.2em;color:#82928a}
+@media(max-width:600px){.gts-pause{padding:8px}.gts-pause-card{max-height:96vh;padding:18px}.gts-save-slot{grid-template-columns:1fr auto auto}.gts-save-slot button{padding:8px 7px;font-size:9px}.gts-pause-actions button{flex:1}}
+
 /* Original early-2000s crime-game treatment. System fonts include Cyrillic; no remote font request. */
 :root{font-family:Georgia,"Times New Roman",serif;color:#f2ead6;background:#14130f}
 .gts-menu{font-family:Georgia,"Times New Roman",serif;background:linear-gradient(100deg,#10100df5,#23251dd9 62%,#403727c7)}

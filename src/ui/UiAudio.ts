@@ -2,8 +2,14 @@
 export function installUiAudio() {
   let context: AudioContext | null = null;
   let last = 0;
+  let volume = .8;
+  try { volume = Math.max(0,Math.min(1,Number(JSON.parse(localStorage.getItem('gts-audio-v1') || '{}').sfxVolume ?? .8))); } catch { /* defaults */ }
+  window.addEventListener('gts-audio-levels', event => {
+    volume = Math.max(0,Math.min(1,Number((event as CustomEvent).detail.sfxVolume) || 0));
+  });
   const play = (confirm: boolean) => {
     try {
+      if (volume <= 0) return;
       const now = performance.now();
       if (!confirm && now-last < 90) return;
       last = now;
@@ -15,7 +21,7 @@ export function installUiAudio() {
       oscillator.frequency.setValueAtTime(confirm ? 660 : 310,start);
       oscillator.frequency.exponentialRampToValueAtTime(confirm ? 440 : 240,start+.065);
       gain.gain.setValueAtTime(.0001,start);
-      gain.gain.exponentialRampToValueAtTime(.07,start+.004);
+      gain.gain.exponentialRampToValueAtTime(.07*volume,start+.004);
       gain.gain.exponentialRampToValueAtTime(.0001,start+.09);
       oscillator.connect(gain);gain.connect(context.destination);
       oscillator.start(start);oscillator.stop(start+.1);

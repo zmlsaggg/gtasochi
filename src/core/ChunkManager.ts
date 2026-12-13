@@ -17,7 +17,7 @@ type Feature = {
   tags?: Record<string, string>;
 };
 type ChunkData = { features?: Feature[] };
-type WorldIndex = { chunks: string[]; chunkSize?: number };
+type WorldIndex = { chunks: string[]; chunkSize?: number; bundles?: Record<string, string> };
 type CollisionWorld = { onRoad?: (x: number, y: number, margin?: number) => boolean };
 type RoadSegment = { a: Point; b: Point; tags?: Record<string, string> };
 type Loaded = { group: THREE.Group; features: number; data: ChunkData; roads: RoadSegment[]; detailed: boolean };
@@ -80,6 +80,10 @@ export class ChunkManager {
   private loaded = new Map<string, Loaded>();
   private pending = new Map<string, Promise<void>>();
   private available = new Set<string>();
+  private bundleFiles = new Map<string, string>();
+  private bundleCache = new Map<string, Promise<Record<string, ChunkData>>>();
+  // Fetches stay parallel; CPU-heavy Three.js geometry construction is serialized below.
+  private buildTail: Promise<void> = Promise.resolve();
   private indexReady = false;
   private useIndex = false;
   private center = "";
@@ -94,6 +98,20 @@ export class ChunkManager {
 
   setCollisionWorld(world: CollisionWorld) {
     this.collisionWorld = world;
+  }
+
+  private queueLoad(id: string) {
+    const existing = this.pending.get(id);
+    if (existing) return existing;
+    const task = this.load(id).finally(() => this.pending.delete(id));
+    this.pending.set(id, task);
+    return task;
+  }
+
+  private scheduleBuild(task: () => Promise<void>) {
+    const next = this.buildTail.then(task);
+    this.buildTail = next.catch(() => {});
+    return next;
   }
 
   private skipMappedFeature(feature: Feature) {
@@ -157,16 +175,20 @@ export class ChunkManager {
 
   private async ensureIndex() {
     if (this.indexReady) return;
-    this.indexReady = true;
     try {
-      const response = await fetch(`${import.meta.env.BASE_URL}data/world-index.json`);
-      if (!response.ok) return;
+      const response = await fetch(`${import.meta.env.BASE_URL}data/world-index.json`, { cache: "force-cache" });
+      if (!response.ok) throw new Error(`HTTP ${response.status} loading world-index.json`);
       const index = await response.json() as WorldIndex;
-      this.available = new Set(index.chunks ?? []);
+      if (!Array.isArray(index.chunks)) throw new Error("world-index.json has an invalid chunks list");
+      this.available = new Set(index.chunks);
+      this.bundleFiles = new Map(Object.entries(index.bundles ?? {}));
       this.chunkSize = index.chunkSize ?? 500;
       this.useIndex = true;
+      this.indexReady = true;
     } catch (error) {
-      console.warn("Sochi world index is unavailable; trying nearby chunk URLs directly.", error);
+      // Keep indexReady false: a transient network failure must be retryable on the next attempt.
+      this.indexReady = false;
+      throw new Error(`Не удалось загрузить индекс карты: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
@@ -185,12 +207,7 @@ export class ChunkManager {
           if (this.useIndex && !this.available.has(id.replace(":", "_"))) continue;
           if (this.loaded.has(id)) continue;
 
-          let task = this.pending.get(id);
-          if (!task) {
-            task = this.load(id).finally(() => this.pending.delete(id));
-            this.pending.set(id, task);
-          }
-          tasks.push(task);
+          tasks.push(this.queueLoad(id));
         }
       }
 
@@ -213,56 +230,100 @@ export class ChunkManager {
 
   private async prefetchRing(target: string) {
     const [cx, cz] = target.split(":").map(Number);
-    const tasks: Promise<void>[] = [];
+    const ids: string[] = [];
     for (let x = cx - preloadRadius; x <= cx + preloadRadius; x++) {
       for (let z = cz - preloadRadius; z <= cz + preloadRadius; z++) {
         if (Math.abs(x-cx) <= 1 && Math.abs(z-cz) <= 1) continue;
         const id = `${x}:${z}`;
         if (this.useIndex && !this.available.has(id.replace(":", "_"))) continue;
         if (this.loaded.has(id)) continue;
-        let task = this.pending.get(id);
-        if (!task) {
-          task = this.load(id).finally(() => this.pending.delete(id));
-          this.pending.set(id, task);
-        }
-        tasks.push(task);
+        ids.push(id);
       }
     }
-    await Promise.all(tasks);
+
+    // Work outward from the player, and don't flood the build queue with all 40 outer chunks.
+    ids.sort((a, b) => {
+      const [ax, az] = a.split(":").map(Number);
+      const [bx, bz] = b.split(":").map(Number);
+      return (ax-cx) ** 2 + (az-cz) ** 2 - ((bx-cx) ** 2 + (bz-cz) ** 2);
+    });
+    for (let offset = 0; offset < ids.length; offset += 4) {
+      if (this.center !== target) return;
+      await Promise.all(ids.slice(offset, offset + 4).map(id => this.queueLoad(id)));
+    }
     if (this.center === target) this.refreshVisibility();
   }
 
   private async load(id: string) {
     try {
-      const response = await fetch(`${import.meta.env.BASE_URL}data/chunks/${id.replace(":", "_")}.json`);
-      if (!response.ok) return;
-      const data = await response.json() as ChunkData;
-      const group = new THREE.Group();
-      const roads: RoadSegment[] = [];
-      const batches = new Map<string, GeometryBatch>();
-      let count = 0;
-      const detailed = this.isVisible(id);
-
-      for (const feature of data.features ?? []) {
-        if (this.skipMappedFeature(feature)) continue;
-        if (feature.type === "road" && feature.geometry.length >= 2) {
-          roads.push({ a: feature.geometry[0], b: feature.geometry[1], tags: feature.tags });
+      const chunkKey = id.replace(":", "_");
+      let data: ChunkData | undefined;
+      const bundlePath = this.bundleFiles.get(chunkKey);
+      if (bundlePath) {
+        let bundleTask = this.bundleCache.get(bundlePath);
+        if (bundleTask) {
+          // Refresh insertion order so recently used regions survive eviction.
+          this.bundleCache.delete(bundlePath);
+          this.bundleCache.set(bundlePath, bundleTask);
         }
-        if (!detailed && this.isDetailFeature(feature)) continue;
-        const object = this.buildFeature(feature);
-        if (!object) continue;
-        this.collectGeometry(object, batches);
-        count++;
+        if (!bundleTask) {
+          bundleTask = fetch(`${import.meta.env.BASE_URL}data/${bundlePath}`).then(async response => {
+            if (!response.ok) throw new Error(`HTTP ${response.status} loading ${bundlePath}`);
+            return await response.json() as Record<string, ChunkData>;
+          }).catch(error => {
+            this.bundleCache.delete(bundlePath);
+            throw error;
+          });
+          this.bundleCache.set(bundlePath, bundleTask);
+          // Bound retained region JSON as the player travels across the full coastal map.
+          if (this.bundleCache.size > 6) {
+            const oldest = this.bundleCache.keys().next().value;
+            if (oldest !== undefined) this.bundleCache.delete(oldest);
+          }
+        }
+        const bundle = await bundleTask;
+        data = bundle[chunkKey];
+      } else {
+        // Backward compatibility with older published world-index/chunk layouts.
+        const response = await fetch(`${import.meta.env.BASE_URL}data/chunks/${chunkKey}.json`);
+        if (!response.ok) throw new Error(`HTTP ${response.status} loading chunk ${chunkKey}`);
+        data = await response.json() as ChunkData;
       }
+      if (!data || !Array.isArray(data.features)) throw new Error(`Chunk ${chunkKey} is missing or has an invalid feature list`);
+      await this.scheduleBuild(async () => {
+        const group = new THREE.Group();
+        const roads: RoadSegment[] = [];
+        const batches = new Map<string, GeometryBatch>();
+        let count = 0;
+        let processed = 0;
+        const detailed = this.isVisible(id);
 
-      this.flushBatches(group, batches);
-      const entry: Loaded = { group, features: count, data, roads, detailed };
-      this.loaded.set(id, entry);
-      this.totalFeatures += count;
-      this.scene.add(group);
-      group.visible = this.isVisible(id);
+        for (const feature of data.features ?? []) {
+          // Yield on raw feature count, including skipped details, so large chunks stay responsive.
+          if (++processed % 64 === 0) await new Promise<void>(resolve => setTimeout(resolve, 0));
+          if (this.skipMappedFeature(feature)) continue;
+          if (feature.type === "road" && feature.geometry.length >= 2) {
+            roads.push({ a: feature.geometry[0], b: feature.geometry[1], tags: feature.tags });
+          }
+          if (!detailed && this.isDetailFeature(feature)) continue;
+          const object = this.buildFeature(feature);
+          if (!object) continue;
+          this.collectGeometry(object, batches);
+          count++;
+        }
+
+        this.flushBatches(group, batches);
+        const entry: Loaded = { group, features: count, data, roads, detailed };
+        this.loaded.set(id, entry);
+        this.totalFeatures += count;
+        this.scene.add(group);
+        group.visible = this.isVisible(id);
+      });
     } catch (error) {
       console.warn(`Could not load Greater Sochi chunk ${id}`, error);
+      // Do not turn a failed request into a successful Promise<void>. The caller must keep
+      // the previous visible ring and surface the error so the loading screen can offer retry.
+      throw error;
     }
   }
 
