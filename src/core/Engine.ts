@@ -102,8 +102,9 @@ export class Engine {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
     this.player = new Player(this.camera);
-    this.weapons = new WeaponSystem(this.scene, this.player.object, (origin, direction, range) => {
-      if (this.police) this.police.call(this.player.state);
+    this.weapons = new WeaponSystem(this.scene, this.player.object, (origin, direction, range, kind) => {
+      // Only firearm use escalates wanted level; fists, knuckles and the bat remain melee.
+      if (kind === "firearm" && this.police) this.police.call(this.player.state);
       return this.crowd?.shoot ? this.crowd.shoot(origin.x, -origin.z, Math.atan2(-direction.z, direction.x), range) : 0;
     });
     this.chunks = new ChunkManager(this.scene);
