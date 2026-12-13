@@ -47,7 +47,7 @@ export function createServices(world, scene, makeCar) {
 
   function routeBetween(from,to) {
     if(!from?.edge||!to?.edge)return null;
-    const start=[from.edge.a,from.edge.b], goals=new Set([to.edge.a,to.edge.b]);
+    const start=from.edge.oneway?[from.edge.a]:[from.edge.a,from.edge.b];\n    const goals=new Set(to.edge.oneway?[to.edge.a]:[to.edge.a,to.edge.b]);
     const goalPoints=[...goals].map(id=>world.nodes[id]);
     const heuristic=id=>Math.min(...goalPoints.map(p=>Math.hypot(p.x-world.nodes[id].x,p.y-world.nodes[id].y)));
     const dist=new Map(),previous=new Map(),heap=makeHeap();
@@ -71,7 +71,7 @@ export function createServices(world, scene, makeCar) {
     }
     if(reached===null)return null;
     const ids=[reached];while(previous.has(ids[0]))ids.unshift(previous.get(ids[0]));
-    return ids.map(id=>({x:world.nodes[id].x,y:world.nodes[id].y}));
+    return [{x:from.x,y:from.y},...ids.map(id=>({x:world.nodes[id].x,y:world.nodes[id].y})),{x:to.x,y:to.y}];
   }
 
   function addBeacon(mesh,type) {
@@ -93,7 +93,7 @@ export function createServices(world, scene, makeCar) {
     const destination=nearestRoad(player.x,player.y);
     if(!destination)return {ok:false,message:"Не удалось определить ближайшую улицу"};
     const angle=Math.atan2(player.y-destination.y,player.x-destination.x);
-    const spawn=nearestRoad(destination.x+Math.cos(angle)*115,destination.y+Math.sin(angle)*115);
+    const spawn=nearestRoad(destination.x+Math.cos(angle+Math.PI)*115,destination.y+Math.sin(angle+Math.PI)*115);
     if(!spawn)return {ok:false,message:"Нет доступной дороги для отправки машины"};
     const route=routeBetween(spawn,destination);
     if(!route||route.length<2)return {ok:false,message:"Не удалось построить маршрут по дорогам"};
