@@ -35,7 +35,7 @@ export class WeaponSystem {
     this.mount=new THREE.Group();this.mount.position.set(0,1.32,1.42);vehicle.add(this.mount);
     this.flash=new THREE.PointLight(0xffc46a,0,8,2);this.flash.position.set(0,.1,1.1);this.mount.add(this.flash);
     this.wheel=document.createElement("div");this.wheel.className="gts-weapon-wheel";
-    this.wheel.innerHTML='<div class="gts-weapon-title">ВЫБОР ОРУЖИЯ</div><div class="gts-weapon-slots"></div><div class="gts-weapon-hint">1–7 · КОЛЁСИКО · ЛКМ — ИСПОЛЬЗОВАТЬ</div>';
+    this.wheel.innerHTML='<div class="gts-weapon-title">ВЫБОР ОРУЖИЯ</div><div class="gts-weapon-slots"></div><div class="gts-weapon-hint">1–8 · КОЛЁСИКО · ЛКМ — ИСПОЛЬЗОВАТЬ</div>';
     document.querySelector("#hud")?.append(this.wheel);
     this.slot=this.wheel.querySelector(".gts-weapon-slots")!;
     this.renderWheel();
