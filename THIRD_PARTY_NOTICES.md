@@ -1,13 +1,13 @@
 # Third-party notices
 
-## GTA Luxembourg simulation modules
+## Adapted driving and simulation code — GTA Luxembourg
 
 Adapted source files under `src/lux/` originate from:
 
-- Repository: https://github.com/donmutti/city
 - Project: GTA Luxembourg
+- Repository: https://github.com/donmutti/city
 - Upstream package metadata: `package.json` declares `"license": "ISC"`.
-- Upstream attribution: the repository did not contain a separate root `LICENSE` file or a copyright-holder field in its package metadata at the time this port was prepared. The source URL is retained here so the original project and its contributors remain identifiable.
+- The upstream repository had no separate root `LICENSE` file or copyright-holder field in its package metadata when this port was prepared. This notice preserves the upstream source link and the ISC permission/warranty text; it does not claim that the GTS authors created the original modules.
 
 The ISC permission and warranty notice, as declared by the upstream package metadata:
 
@@ -22,14 +22,40 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
 © OpenStreetMap contributors. Data is available under the Open Database License (ODbL) 1.0:
 https://www.openstreetmap.org/copyright
 
-The Geofabrik regional PBF is a derivative extract of OpenStreetMap data. The generated `city.json` and streamed map chunks remain attributed to OpenStreetMap contributors and subject to the applicable ODbL obligations.
+The Geofabrik South Federal District PBF is a regional extract of OpenStreetMap data. The generated `city.json`, road graph, derived map data and streamed chunks retain OpenStreetMap attribution and the applicable ODbL obligations. Geofabrik's current regional download page identifies the PBF as an OSM extract and suitable for Osmium:
+https://download.geofabrik.de/russia/south-fed-district/
 
-## Terrain data
+## Elevation data — AWS Terrain Tiles / Mapzen Terrarium
 
-The heightfield is generated from AWS Terrain Tiles / Mapzen Terrarium. Terrarium uses 256×256 RGB PNG elevation tiles, decoded as:
+The regional heightfield is sampled from Mapzen/Tilezen Terrain Tiles, distributed as 256×256 RGB PNG files from the AWS Open Data bucket:
+
+`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png`
+
+Terrarium decodes each RGB pixel to metres using:
 
 `elevation_metres = (R × 256 + G + B / 256) − 32768`
 
-Source: https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png
+Terrain Tiles are a composite of multiple upstream elevation sources. Tilezen's source documentation identifies SRTM as the global land source outside high latitudes, with GMTED at coarser zoom levels and ETOPO1 for ocean bathymetry; the service's attribution guide lists additional regional datasets/providers. The source composition may differ by tile and zoom, so GTS records the service's `X-Imagery-Sources` response header for every downloaded tile in the generated `public/data/terrain-sources.json` manifest whenever the source serves that header.
 
-Check the upstream tile/service terms before redistributing generated terrain data.
+**Source lineage and attribution references**
+
+- Tilezen source list and source-header documentation: https://github.com/tilezen/joerd/blob/master/docs/data-sources.md
+- Required attribution examples and provider notices: https://github.com/tilezen/joerd/blob/master/docs/attribution.md
+- AWS Open Data registry entry and the linked source-specific license/attribution guide: https://registry.opendata.aws/terrain-tiles/
+- Terrarium tile source: https://s3.amazonaws.com/elevation-tiles-prod/terrarium/
+
+The Tilezen attribution guide requests the following source credits when the corresponding underlying data are used in a tile:
+
+- SRTM, GMTED2010 and US 3DEP: courtesy of the U.S. Geological Survey.
+- ETOPO1: U.S. National Oceanic and Atmospheric Administration.
+- ArcticDEM: imagery by DigitalGlobe, Inc., funded under National Science Foundation awards 1043681, 1559691 and 1542736.
+- Australia: © Commonwealth of Australia (Geoscience Australia) 2017.
+- Austria: © offene Daten Österreichs – Digitales Geländemodell (DGM) Österreich.
+- Canada: contains information licensed under the Open Government Licence – Canada.
+- Europe EU-DEM: produced using Copernicus data and information funded by the European Union.
+- Mexico: INEGI, Continental relief, 2016.
+- New Zealand: Copyright 2011 Crown copyright, Land Information New Zealand and the New Zealand Government. All rights reserved.
+- Norway: © Kartverket.
+- United Kingdom: © Environment Agency copyright and/or database right 2015. All rights reserved.
+
+The list above documents Tilezen's attribution guidance; it is not a claim that every listed regional dataset contributes to the Sochi tiles. The generated `terrain-sources.json` manifest should be checked when updating or redistributing the baked heightfield. Attribution should be presented in a place reasonable for the medium, such as the game's credits/about screen and repository documentation.
