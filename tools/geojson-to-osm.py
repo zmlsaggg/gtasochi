@@ -57,7 +57,7 @@ def main():
         except (TypeError, ValueError):
             raw_id = None
 
-        if raw_type == "way" and raw_id is not None and part_index == 0:
+        if raw_type in {"way", "w"} and raw_id is not None and part_index == 0:
             way_id = raw_id
         else:
             way_id = next_synthetic_way
