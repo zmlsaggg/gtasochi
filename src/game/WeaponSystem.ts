@@ -26,7 +26,7 @@ export class WeaponSystem {
   private flash:THREE.PointLight;
   private onCrime:()=>void;
   private loader=new GLTFLoader();
-  private audio:AudioContext|null=null;
+  private audio:AudioContext|null=null;\n  private soundPlayers=new Map<number,HTMLAudioElement>();
 
   constructor(scene:THREE.Scene,vehicle:THREE.Group,onCrime:()=>void){
     this.scene=scene;this.vehicle=vehicle;this.onCrime=onCrime;
@@ -131,7 +131,7 @@ export class WeaponSystem {
   private fire(){
     if(this.cooldown>0)return;
     const weapon=WEAPONS[this.selected];this.cooldown=weapon.rate;
-    if(weapon.kind==="firearm"){this.sound();this.flash.intensity=3.5;}
+    if(weapon.kind==="firearm"){this.sound(this.selected);this.flash.intensity=3.5;}
     this.onCrime();
     const origin=new THREE.Vector3();this.mount.getWorldPosition(origin);
     const direction=new THREE.Vector3(0,0,1).applyQuaternion(this.vehicle.quaternion).normalize();
