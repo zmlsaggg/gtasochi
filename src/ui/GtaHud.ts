@@ -20,6 +20,8 @@ export class GtaHud {
   private numberInput: HTMLInputElement;
   private callResult: HTMLElement;
   private edges: MapEdge[] = [];
+  private miniBase = document.createElement("canvas");
+  private fullBase = document.createElement("canvas");
   private bounds = { minX:0, minY:0, maxX:1, maxY:1 };
   private onCall: (type:"police"|"ambulance"|"fire"|"taxi") => {ok:boolean;message:string};
 
@@ -73,6 +75,10 @@ export class GtaHud {
     this.bounds={minX,minY,maxX:Math.max(maxX,minX+1),maxY:Math.max(maxY,minY+1)};
     this.drawMap(this.full, null, true);
     this.drawMap(this.mini, null, false);
+    this.fullBase.width=this.full.width; this.fullBase.height=this.full.height;
+    this.miniBase.width=this.mini.width; this.miniBase.height=this.mini.height;
+    this.fullBase.getContext("2d")?.drawImage(this.full,0,0);
+    this.miniBase.getContext("2d")?.drawImage(this.mini,0,0);
   }
 
   private togglePhone(force?:boolean) {
@@ -116,6 +122,18 @@ export class GtaHud {
     }
   }
 
+  private drawPlayer(canvas:HTMLCanvasElement,base:HTMLCanvasElement,position:GameHudState,full:boolean) {
+    const ctx=canvas.getContext("2d"); if(!ctx)return;
+    const w=canvas.width,h=canvas.height;
+    ctx.clearRect(0,0,w,h);ctx.drawImage(base,0,0);
+    const pad=full?34:14,bw=this.bounds.maxX-this.bounds.minX,bh=this.bounds.maxY-this.bounds.minY;
+    const scale=Math.min((w-pad*2)/bw,(h-pad*2)/bh);
+    const ox=(w-bw*scale)/2-this.bounds.minX*scale,oy=(h-bh*scale)/2+this.bounds.maxY*scale;
+    const x=ox+position.x*scale,y=oy+position.z*scale;
+    ctx.fillStyle="#f5d16e";ctx.beginPath();ctx.arc(x,y,full?8:5,0,Math.PI*2);ctx.fill();
+    ctx.strokeStyle="#fff";ctx.lineWidth=full?3:2;ctx.stroke();
+  }
+
   update(position: GameHudState) {
     const latitude = ORIGIN_LAT - position.z / 111320;
     const longitude = ORIGIN_LON + position.x / METRES_PER_DEGREE_LON;
@@ -134,8 +152,8 @@ export class GtaHud {
     this.population.textContent = `${position.cars} CARS · ${position.peds} PEOPLE`;
     this.street.textContent = position.roadName || (position.drifting ? "DRIFTING" : "СОЧИ");
     if (position.drifting && position.roadName) this.street.textContent += " · DRIFT";
-    this.drawMap(this.mini,position,false);
-    if(this.mapPanel.classList.contains("open"))this.drawMap(this.full,position,true);
+    this.drawPlayer(this.mini,this.miniBase,position,false);
+    if(this.mapPanel.classList.contains("open"))this.drawPlayer(this.full,this.fullBase,position,true);
   }
 
   destroy(){removeEventListener("keydown",this.onKey);}
