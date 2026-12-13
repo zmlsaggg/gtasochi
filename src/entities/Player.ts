@@ -131,9 +131,13 @@ export class Player {
   private syncPosition() {
     const car = this.simulation;
     const elevation = Number.isFinite(car.elevation) ? car.elevation : 0;
-    this.object.position.set(car.x, elevation, -car.y);
+    // A waterlogged car progressively settles below the waterline instead of hovering on the
+    // terrain surface. Physics disables its engine independently in stepCar().
+    const sink = car.inWater ? Math.min(1.55, (car.waterTime ?? 0) * 0.34) : 0;
+    const visualElevation = elevation - sink;
+    this.object.position.set(car.x, visualElevation, -car.y);
     this.position.x = car.x;
-    this.position.y = elevation;
+    this.position.y = visualElevation;
     this.position.z = -car.y;
   }
 
