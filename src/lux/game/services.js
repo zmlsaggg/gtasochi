@@ -47,7 +47,8 @@ export function createServices(world, scene, makeCar) {
 
   function routeBetween(from,to) {
     if(!from?.edge||!to?.edge)return null;
-    const start=from.edge.oneway?[from.edge.a]:[from.edge.a,from.edge.b];\n    const goals=new Set(to.edge.oneway?[to.edge.a]:[to.edge.a,to.edge.b]);
+    const start=from.edge.oneway?[from.edge.a]:[from.edge.a,from.edge.b];
+    const goals=new Set(to.edge.oneway?[to.edge.a]:[to.edge.a,to.edge.b]);
     const goalPoints=[...goals].map(id=>world.nodes[id]);
     const heuristic=id=>Math.min(...goalPoints.map(p=>Math.hypot(p.x-world.nodes[id].x,p.y-world.nodes[id].y)));
     const dist=new Map(),previous=new Map(),heap=makeHeap();
