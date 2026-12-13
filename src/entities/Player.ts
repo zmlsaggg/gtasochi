@@ -63,7 +63,7 @@ export class Player {
     this.simulation.elevation = undefined;
     this.simulation.airborne = false;
     this.simulation.verticalVelocity = 0;
-    this.simulation = stepVertical(this.simulation, 0) === 0 ? this.simulation : this.simulation;
+    stepVertical(this.simulation, 0);
     this.syncPosition();
     resetChase(this.chase);
   }
