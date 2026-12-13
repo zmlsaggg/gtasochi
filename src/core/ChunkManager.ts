@@ -49,7 +49,7 @@ const buildingStyles = Object.fromEntries((Object.keys(facadePalettes) as Buildi
 function classifyBuilding(feature: Feature): BuildingEra {
   const tags = feature.tags ?? {};
   const yearText = tags.start_date ?? tags["building:year"] ?? tags["year_built"] ?? tags["construction:year"] ?? "";
-  const year = Number((yearText.match(/(?:18|19|20)\\d{2}/) ?? [])[0] ?? 0);
+  const year = Number((yearText.match(/(?:18|19|20)\d{2}/) ?? [])[0] ?? 0);
   if (year >= 2000) return "modern";
   if (year > 0 && year < 1992) return "soviet";
   const levels = Number(tags["building:levels"] ?? 0);
