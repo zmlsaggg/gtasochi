@@ -170,6 +170,8 @@ export class Engine {
     progress("WASD — ехать · Space — ручник · C — камера сверху · колесо — зум");
   }
 
+  getMapEdges() { return this.world?.edges ?? []; }
+
   requestService(type: "police" | "ambulance" | "fire" | "taxi") {
     if (!this.services || !this.police) return { ok:false, message:"Городские службы ещё загружаются" };
     if (type === "police") {
