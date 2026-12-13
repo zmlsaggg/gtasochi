@@ -257,17 +257,34 @@ for (const element of raw.elements) {
 
 await mkdir("public/data", { recursive: true });
 await writeFile("public/data/city.json", JSON.stringify(city));
-await rm("public/data/chunks", { recursive: true, force: true });
-await mkdir("public/data/chunks", { recursive: true });
+
+// GitHub Pages has to publish every artifact file. Pack 8x8 neighbouring 500m
+// chunks into one regional JSON file, while keeping per-chunk lazy loading in-game.
+const bundleSize = 8;
+const bundles = new Map<string, Record<string, { features: Feature[] }>>();
+const chunkBundles: Record<string, string> = {};
 for (const [key, features] of chunks) {
-  await writeFile(`public/data/chunks/${key}.json`, JSON.stringify({ features }));
+  const [x, z] = key.split("_").map(Number);
+  const bundleKey = `${Math.floor(x / bundleSize)}_${Math.floor(z / bundleSize)}`;
+  const bundle = bundles.get(bundleKey) ?? {};
+  bundle[key] = { features };
+  bundles.set(bundleKey, bundle);
+  chunkBundles[key] = `bundles/${bundleKey}.json`;
+}
+
+await rm("public/data/chunks", { recursive: true, force: true });
+await rm("public/data/bundles", { recursive: true, force: true });
+await mkdir("public/data/bundles", { recursive: true });
+for (const [key, bundle] of bundles) {
+  await writeFile(`public/data/bundles/${key}.json`, JSON.stringify(bundle));
 }
 await writeFile("public/data/world-index.json", JSON.stringify({
   originLat, originLon, chunkSize, chunks: [...chunks.keys()],
+  bundles: chunkBundles, bundleSize,
   roads: roadCount, buildings: buildingCount, parks: parkCount, water: waterCount,
   coastSegments: coastCount, trees: treeCount, lamps: lampCount, signals: signalCount,
   pointsOfInterest: poiCount, coverage: raw.coverage ?? null
 }));
 console.log(
-  `Built Greater Sochi: ${chunks.size} chunks @ ${chunkSize}m | ${city.roads.length} road ways / ${roadCount} segments | ${buildingCount} buildings | ${treeCount} trees | ${parkCount} parks | ${waterCount} water polygons.`
+  `Built Greater Sochi: ${chunks.size} chunks packed into ${bundles.size} regional files (${bundleSize}x${bundleSize} chunks each) | ${city.roads.length} road ways / ${roadCount} segments | ${buildingCount} buildings | ${treeCount} trees | ${parkCount} parks | ${waterCount} water polygons.`
 );
