@@ -30,7 +30,7 @@ npm test                # simulation/terrain regression tests
 
 The build downloads one regional PBF snapshot and extracts the populated Sochi coastal corridor with Osmium; it no longer sends 18 separate requests to public Overpass instances. The resulting `city.json` is the canonical OSM model for the driving simulation. The same source is split into 500 m display chunks for streaming, so unloaded geometry remains known to collision and road queries without being rendered.
 
-Terrain is baked into a compact signed-decimetre heightfield from AWS Terrain Tiles / Mapzen Terrarium. `groundHeight`, `surfaceHeight`, the terrain mesh and draped roads use the same triangulation. Named and OSM-tagged bridges get a deck surface; tunnels are not treated as bridge decks. The bake stores the `X-Imagery-Sources` response headers per tile in `terrain-sources.json` when supplied, so the exact contributing raster sources can be audited.
+Terrain is baked into a compact signed-decimetre heightfield from AWS Terrain Tiles / Mapzen Terrarium. The physical heightfield remains global, while the renderer streams 1.28 km DEM tiles around the player (5×5 visible, 7×7 prefetched). `groundHeight`, `surfaceHeight`, each terrain tile and draped roads use the same triangulation. Named and OSM-tagged bridges get a deck surface; tunnels are not treated as bridge decks. The bake stores the `X-Imagery-Sources` response headers per tile in `terrain-sources.json` when supplied, so the exact contributing raster sources can be audited.
 
 Generated data under `public/data/` is a build input and is intentionally not committed. GitHub Actions installs the bake tools, fetches the source snapshot, bakes the terrain, builds the browser bundle and then publishes Pages.
 

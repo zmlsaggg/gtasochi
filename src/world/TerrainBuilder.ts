@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { setHeightfield, groundHeight, surfaceHeight, groundNormal } from "../lux/world/terrain.js";
+import { setHeightfield, groundHeight, surfaceHeight, groundNormal, terrainField } from "../lux/world/terrain.js";
 import { groundGeometry } from "../lux/render/terrain-mesh.js";
 
 type Heightfield = {
@@ -19,22 +19,39 @@ type HeightfieldMeta = Omit<Heightfield, "heights"> & {
   heights?: number[];
 };
 
+type TerrainTile = { mesh: THREE.Mesh; visible: boolean };
+
+const CELL_SPAN = 16;
+const RENDER_RADIUS = 2;
+const PRELOAD_RADIUS = 3;
+
 export class TerrainBuilder {
   private static loaded = false;
+  private static group: THREE.Group | null = null;
+  private static material: THREE.Material | null = null;
+  private static tiles = new Map<string, TerrainTile>();
+  private static centerKey = "";
 
   static async create() {
     await this.loadHeightfield();
-    const geometry = groundGeometry();
     const group = new THREE.Group();
-    group.name = "Sochi terrain";
+    group.name = "Streamed Sochi terrain";
+    this.group = group;
+    this.material = this.createTerrainMaterial();
+    this.tiles.clear();
+    this.centerKey = "";
 
-    const material = this.createTerrainMaterial();
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.name = "Unified Sochi ground surface";
-    mesh.receiveShadow = true;
-    mesh.frustumCulled = true;
-    mesh.renderOrder = -10;
-    group.add(mesh);
+    // A flat fallback remains useful for local preview when the DEM service is unavailable.
+    if (!terrainField()) {
+      const mesh = new THREE.Mesh(groundGeometry(), this.material);
+      mesh.name = "Fallback terrain";
+      mesh.receiveShadow = true;
+      group.add(mesh);
+      return group;
+    }
+
+    // Create the initial 5×5 set. Engine.update() maintains it as the player travels.
+    this.update(0, 0);
     return group;
   }
 
@@ -97,6 +114,119 @@ export class TerrainBuilder {
       setHeightfield(null);
       console.error("[terrain] failed to load heightfield:", error);
     }
+  }
+
+  /**
+   * Stream terrain meshes around the player without streaming the physical heightfield itself.
+   * Each tile is cut directly from the canonical DEM nodes; its triangles use the same diagonal
+   * as groundHeight(), so tile seams and wheel contacts remain exact.
+   */
+  static update(x: number, z: number) {
+    const field = terrainField();
+    const group = this.group;
+    const material = this.material;
+    if (!field || !group || !material) return;
+
+    const stepX = (field.maxX - field.minX) / (field.nx - 1);
+    const stepY = (field.maxY - field.minY) / (field.ny - 1);
+    const gridX = (x - field.minX) / stepX;
+    const gridY = (-z - field.minY) / stepY;
+    const centerI = Math.floor(gridX / CELL_SPAN);
+    const centerJ = Math.floor(gridY / CELL_SPAN);
+    const centerKey = `${centerI}:${centerJ}`;
+    if (centerKey === this.centerKey) return;
+
+    const wanted = new Set<string>();
+    for (let tileJ = centerJ - PRELOAD_RADIUS; tileJ <= centerJ + PRELOAD_RADIUS; tileJ++) {
+      for (let tileI = centerI - PRELOAD_RADIUS; tileI <= centerI + PRELOAD_RADIUS; tileI++) {
+        const i0 = tileI * CELL_SPAN;
+        const j0 = tileJ * CELL_SPAN;
+        if (i0 >= field.nx - 1 || j0 >= field.ny - 1 || i0 + CELL_SPAN < 0 || j0 + CELL_SPAN < 0) continue;
+        const key = `${tileI}:${tileJ}`;
+        wanted.add(key);
+        if (!this.tiles.has(key)) {
+          const mesh = this.createTile(field, tileI, tileJ, stepX, stepY, material);
+          if (!mesh) continue;
+          group.add(mesh);
+          this.tiles.set(key, { mesh, visible: false });
+        }
+      }
+    }
+
+    for (const [key, tile] of this.tiles) {
+      const [tileI, tileJ] = key.split(":").map(Number);
+      const shouldRender =
+        Math.abs(tileI - centerI) <= RENDER_RADIUS &&
+        Math.abs(tileJ - centerJ) <= RENDER_RADIUS;
+      tile.mesh.visible = shouldRender;
+      tile.visible = shouldRender;
+      if (!wanted.has(key)) {
+        group.remove(tile.mesh);
+        tile.mesh.geometry.dispose();
+        this.tiles.delete(key);
+      }
+    }
+
+    this.centerKey = centerKey;
+  }
+
+  static getTileStats() {
+    let visible = 0;
+    for (const tile of this.tiles.values()) if (tile.visible) visible++;
+    return { loaded: this.tiles.size, visible, cellSpan: CELL_SPAN };
+  }
+
+  private static createTile(
+    field: NonNullable<ReturnType<typeof terrainField>>,
+    tileI: number,
+    tileJ: number,
+    stepX: number,
+    stepY: number,
+    material: THREE.Material
+  ) {
+    const i0 = Math.max(0, tileI * CELL_SPAN);
+    const j0 = Math.max(0, tileJ * CELL_SPAN);
+    const i1 = Math.min(field.nx - 1, (tileI + 1) * CELL_SPAN);
+    const j1 = Math.min(field.ny - 1, (tileJ + 1) * CELL_SPAN);
+    if (i1 - i0 < 1 || j1 - j0 < 1) return null;
+
+    const width = i1 - i0 + 1;
+    const height = j1 - j0 + 1;
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+
+    for (let j = j0; j <= j1; j++) {
+      for (let i = i0; i <= i1; i++) {
+        const worldX = field.minX + i * stepX;
+        const mapY = field.minY + j * stepY;
+        positions.push(worldX, groundHeight(worldX, -mapY) - 0.05, -mapY);
+        uvs.push(worldX / 50, -mapY / 50);
+      }
+    }
+
+    for (let j = 0; j < height - 1; j++) {
+      for (let i = 0; i < width - 1; i++) {
+        const a = j * width + i, b = a + 1, d = a + width, c = d + 1;
+        indices.push(a, b, c, a, c, d);
+      }
+    }
+
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+    geometry.setIndex(indices);
+    geometry.computeVertexNormals();
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = `Terrain tile ${tileI},${tileJ}`;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = true;
+    mesh.visible = false;
+    mesh.renderOrder = -10;
+    return mesh;
   }
 
   static heightAt(x: number, z: number) {
