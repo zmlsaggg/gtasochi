@@ -99,7 +99,7 @@ export function createServices(world, scene, makeCar) {
     if(!spawn)return {ok:false,message:"Нет доступной дороги для отправки машины"};
     const route=routeBetween(spawn,destination);
     if(!route||route.length<2)return {ok:false,message:"Не удалось построить маршрут по дорогам"};
-    const car=createCar(spawn.x,spawn.y,spawn.heading);
+    while(active.length>=8){const old=active.shift();scene.remove(old.mesh);}\n    const car=createCar(spawn.x,spawn.y,spawn.heading);
     const mesh=makeCar(spec.color,{body:spec.body});
     addBeacon(mesh,type);scene.add(mesh);
     const unit={id:nextId++,type,spec,car,mesh,route,index:1,status:"responding",age:0,repath:0};
