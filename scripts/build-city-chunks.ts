@@ -106,6 +106,8 @@ const city = {
   trees: [] as MapPoint[],
   lamps: [] as MapPoint[],
   water: [] as MapPoint[][],
+  coastline: [] as MapPoint[][],
+  beaches: [] as MapPoint[][],
   green: [] as MapPoint[][],
   signals: [] as MapPoint[],
   crossings: [] as MapPoint[],
@@ -163,6 +165,7 @@ for (const element of raw.elements) {
   }
 
   if (tags.natural === "coastline") {
+    city.coastline.push(mapPoints);
     for (let i = 0; i < points.length - 1; i++) {
       const a = points[i], b = points[i + 1];
       for (const [part, piece] of splitAtChunkBorders(a, b).entries()) {
@@ -189,6 +192,12 @@ for (const element of raw.elements) {
       height, name: tags.name, tags
     });
     buildingCount++;
+  } else if (closed && (
+    tags.natural === "beach" || tags.landuse === "beach" || tags.leisure === "beach_resort"
+  )) {
+    const center = centerOf(points);
+    city.beaches.push(mapPoints);
+    put(center.x, center.z, { type: "beach", id: String(element.id), geometry: points, name: tags.name, tags });
   } else if (closed && (
     tags.leisure === "park" || tags.leisure === "garden" ||
     ["grass", "recreation_ground", "forest"].includes(tags.landuse ?? "") ||
