@@ -2,7 +2,7 @@
 
 **Grand Theft Sochi** is a browser-based open-world driving game built around a real OpenStreetMap snapshot of Greater Sochi. The playable coastal corridor is baked from Magri and Lazarevskoye through Loo, Dagomys and Central Sochi to Khosta, Kudepsta, Adler and Imeretinka.
 
-The client uses TypeScript and Three.js. The city is not rendered as one giant scene: roads, building footprints, parks, water and street objects are split into 500 m world chunks. Nearby chunks are visible, the next ring is prefetched, and distant geometry is released as the player travels.
+The client uses TypeScript and Three.js. The city is not rendered as one giant scene: roads, building footprints, parks, water and street objects are split into 500 m world chunks. Nearby chunks are visible, the next two rings are prefetched, transitions keep the previous view until the new ring is ready, and distant geometry is released as the player travels.
 
 ## Run locally
 
@@ -30,7 +30,7 @@ The map snapshot is assembled from overlapping coastal tiles, deduplicated by OS
 - A detailed procedural sedan with separate body panels, glass, lights, mirrors, alloy wheels and animated steering.
 - Four-point terrain sampling for wheel contact, chassis pitch/roll and stable road-height alignment.
 - Road spawn selection: the player starts on a real mapped drivable street rather than at an arbitrary coordinate.
-- Streaming 500 m chunks: a 3×3 visible area with a prefetched outer ring, so the city continues as the player moves.
+- Streaming 500 m chunks: a 5×5 visible area with a 7×7 prefetched outer ring, so the city continues as the player moves.
 - OSM roads, wider road classes, lane markings, curbs, building footprints and heights, parks, water, mapped trees, lamps, signals and POIs.
 - Procedural facade textures and varied roof/wall materials, instead of identical untextured blocks.
 - OSM coastline converted into sea geometry, with regional terrain fading into the fog.
