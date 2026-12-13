@@ -7,13 +7,22 @@
 
 /** Full carriageway width in metres, centred on the OSM polyline. */
 export const ROAD_KINDS = {
+  motorway: {width: 16.0, drivable: true, pedestrianZone: false},
+  motorway_link: {width: 8.0, drivable: true, pedestrianZone: false},
+  trunk: {width: 13.0, drivable: true, pedestrianZone: false},
+  trunk_link: {width: 8.0, drivable: true, pedestrianZone: false},
   primary: {width: 12.0, drivable: true, pedestrianZone: false},
+  primary_link: {width: 7.5, drivable: true, pedestrianZone: false},
+  secondary_link: {width: 7.0, drivable: true, pedestrianZone: false},
+  tertiary_link: {width: 6.5, drivable: true, pedestrianZone: false},
   secondary: {width: 10.0, drivable: true, pedestrianZone: false},
   tertiary: {width: 9.0, drivable: true, pedestrianZone: false},
   residential: {width: 7.0, drivable: true, pedestrianZone: false},
   unclassified: {width: 7.0, drivable: true, pedestrianZone: false},
   living_street: {width: 6.0, drivable: true, pedestrianZone: false},
   service: {width: 4.5, drivable: true, pedestrianZone: false},
+  road: {width: 6.0, drivable: true, pedestrianZone: false},
+  track: {width: 3.5, drivable: true, pedestrianZone: false},
   // Drivable on purpose: the game should let you do this and then care that you did.
   pedestrian: {width: 4.0, drivable: true, pedestrianZone: true},
   // The Pfaffenthal lift arrives in the OSM highway list. It is not a road.
@@ -296,7 +305,7 @@ export const PROP_KINDS = {
 // wall again, wearing a nicer backdrop. Aligned to the face the player actually sees.
 const FOREST_INNER = 6           // metres INSIDE the bounds where the treeline starts
 const FOREST_OUTER = 130         // metres outside the bounds where it ends
-const FOREST_SPACING = 3.6       // grid pitch before jitter
+const FOREST_SPACING = 3.6       // fine spacing for compact city slices
 const FOREST_JITTER = 1.15       // so it is a wood and not an orchard
 
 /** Deterministic, so the forest is the same place on every reload. */
@@ -317,8 +326,14 @@ function buildForest(bounds) {
   const outer = {minX: minX - FOREST_OUTER, minY: minY - FOREST_OUTER,
                  maxX: maxX + FOREST_OUTER, maxY: maxY + FOREST_OUTER}
   const trees = []
-  for (let x = outer.minX; x <= outer.maxX; x += FOREST_SPACING) {
-    for (let y = outer.minY; y <= outer.maxY; y += FOREST_SPACING) {
+  // A 3.6m forest grid is appropriate for a small city slice, but quadratic work over a
+  // 70km Greater Sochi bounding square would need billions of tests. Scale the boundary forest
+  // with the world extent; the ring remains impassable to a car without filling the whole square.
+  const extent = Math.max(maxX - minX, maxY - minY)
+  const spacing = Math.max(FOREST_SPACING, Math.min(60, extent / 1200))
+  const jitter = Math.min(FOREST_JITTER, spacing * 0.32)
+  for (let x = outer.minX; x <= outer.maxX; x += spacing) {
+    for (let y = outer.minY; y <= outer.maxY; y += spacing) {
       // Only the ring: everything strictly inside the inner rectangle is city, and stays city.
       if (x > inner.minX && x < inner.maxX && y > inner.minY && y < inner.maxY) continue
       // Thin the innermost rows so the treeline fades in rather than starting as a hedge.
@@ -327,8 +342,8 @@ function buildForest(bounds) {
       const depth = Math.max(intoX, intoY)                 // <0 inside the ring's inner lip
       if (depth < 20 && rand() > 0.25 + Math.max(0, depth) / 26) continue
       trees.push([
-        x + (rand() - 0.5) * 2 * FOREST_JITTER,
-        y + (rand() - 0.5) * 2 * FOREST_JITTER,
+        x + (rand() - 0.5) * 2 * jitter,
+        y + (rand() - 0.5) * 2 * jitter,
       ])
     }
   }
@@ -375,6 +390,10 @@ export function buildWorld(city, findel = null) {
       width: road.width ?? spec.width,
       oneway: !!road.oneway,
       pedestrianZone: spec.pedestrianZone,
+      bridge: !!road.bridge || /^Pont /i.test(road.name ?? ''),
+      tunnel: !!road.tunnel,
+      layer: Number(road.layer ?? 0),
+      surface: road.surface ?? null,
       length: polylineLength(pts),
     }
     edges.push(edge)
@@ -406,7 +425,7 @@ export function buildWorld(city, findel = null) {
   for (const e of edges) {
     for (let i = 1; i < e.pts.length; i++) {
       const [ax, ay] = e.pts[i - 1], [bx, by] = e.pts[i]
-      const seg = {ax, ay, bx, by, half: e.width * 0.5}
+      const seg = {ax, ay, bx, by, half: e.width * 0.5, edge: e, stamp: 0}
       const cx0 = Math.floor(Math.min(ax, bx) / GRID), cx1 = Math.floor(Math.max(ax, bx) / GRID)
       const cy0 = Math.floor(Math.min(ay, by) / GRID), cy1 = Math.floor(Math.max(ay, by) / GRID)
       for (let cx = cx0; cx <= cx1; cx++) {
@@ -484,10 +503,33 @@ export function buildWorld(city, findel = null) {
 
   const bounds = {minX, minY, maxX, maxY}
   const forest = buildForest(bounds)
+  // Reuse the carriageway buckets for nearest-road queries as well. A linear scan over every
+  // segment of Greater Sochi on every simulation step is not viable once the full coastal graph
+  // is loaded; the same spatial hash now serves rendering/placement and driving.
 
   // The boundary wood is the one point-obstacle set this file still owns outright: it is derived
   // here, from the bounds, and the renderer draws a hedge wall on the same line rather than these
   // trunks — so there is no drawn position for it to register back. Everything else arrives later.
+  let roadQueryStamp = 0
+  const roadGrid = {
+    near(x, y, radius, out = []) {
+      out.length = 0
+      const stamp = ++roadQueryStamp
+      const minX = Math.floor((x - radius) / GRID), maxX = Math.floor((x + radius) / GRID)
+      const minY = Math.floor((y - radius) / GRID), maxY = Math.floor((y + radius) / GRID)
+      for (let cx = minX; cx <= maxX; cx++) for (let cy = minY; cy <= maxY; cy++) {
+        const bucket = roadCells.get(`${cx}:${cy}`)
+        if (!bucket) continue
+        for (const segment of bucket) {
+          if (segment.stamp === stamp) continue
+          segment.stamp = stamp
+          out.push(segment)
+        }
+      }
+      return out
+    },
+  }
+
   const obstacles = new PointGrid(forest.map(([x, y]) => ({
     x, y, r: TREE_RADIUS, kind: 'forest', hp: 0, breakEnergy: Infinity, broken: false, ref: null,
   })))
@@ -539,6 +581,7 @@ export function buildWorld(city, findel = null) {
     onRoad: inCarriageway,
     nodes: nodeSet.nodes,
     edges,
+    roadGrid,
     buildings,
     grid: new Grid(buildings),
     obstacles,
