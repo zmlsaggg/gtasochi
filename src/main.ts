@@ -9,7 +9,6 @@ let settings:GameSettings;
 let starting=false;
 let active=false;
 let pauseMenu:PauseMenu|null=null;
-let autosaveTimer:number|undefined;
 const audio=new AudioDirector();
 const menu=new GameMenu(()=>{void startGame();},value=>{
  settings=value;audio.setLevels({musicVolume:value.musicVolume,sfxVolume:value.sfxVolume});
@@ -59,7 +58,7 @@ async function startGame(){
    onGraphics:(quality,rayTracing)=>{settings={...settings,quality,rayTracing};localStorage.setItem("gts-settings-v1",JSON.stringify(settings));engine?.setGraphicsQuality(quality,rayTracing);},
    audio:audio.settings,quality:settings.quality,rayTracing:settings.rayTracing
   });
-  autosaveTimer=window.setInterval(saveAuto,30000);
+  window.setInterval(saveAuto,30000);
  }catch(error){console.error("GTS world boot failed:",error);menu.setError(error instanceof Error?error.message:"Неизвестная ошибка загрузки города.");audio.stop();}
  finally{clearTimeout(timer);starting=false;}
 }
