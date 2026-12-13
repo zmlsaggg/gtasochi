@@ -247,7 +247,7 @@ export class ChunkManager {
 
       for (const feature of data.features ?? []) {
         if (this.skipMappedFeature(feature)) continue;
-        if (feature.type === "building" && this.hasRealBuildingModel(feature)) continue;\n        if (feature.type === "road" && feature.geometry.length >= 2) {
+        if (feature.type === "building" && this.hasRealBuildingModel(feature)) { count++; continue; }\n        if (feature.type === "road" && feature.geometry.length >= 2) {
           roads.push({ a: feature.geometry[0], b: feature.geometry[1], tags: feature.tags });
         }
         if (!detailed && this.isDetailFeature(feature)) continue;
@@ -333,7 +333,7 @@ export class ChunkManager {
         }
         const sourceSize = template.bounds.getSize(new THREE.Vector3());
         const width=Math.max(7,maxX-minX), depth=Math.max(7,maxZ-minZ);
-        const height=THREE.MathUtils.clamp(feature.height ?? Number(feature.tags?.["building:levels"] ?? 5)*3,7,72);
+        const height=THREE.MathUtils.clamp(feature.height ?? (Number(feature.tags?.["building:levels"] ?? 0) || 5)*3,7,72);
         const seed=Math.abs(Number(feature.id)||index+1);
         const rotation=(seed%2)*Math.PI/2;
         const ground=TerrainBuilder.heightAt(x,z);
