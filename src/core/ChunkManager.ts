@@ -93,6 +93,7 @@ export class ChunkManager {
   private chunkSize = 500;
   private startup = true;
   private collisionWorld: CollisionWorld | null = null;
+  private progressCallback: ((message: string) => void) | null = null;
 
   constructor(private scene: THREE.Scene) {}
 
@@ -120,7 +121,8 @@ export class ChunkManager {
     return !!point && this.collisionWorld.onRoad(point.x, -point.z, feature.type === "tree" ? 0.1 : 0.05);
   }
 
-  async loadAround(position: WorldPosition) {
+  async loadAround(position: WorldPosition, onProgress?: (message: string) => void) {
+    this.progressCallback = onProgress ?? null;
     await this.update(position, true);
     return this.totalFeatures;
   }
@@ -290,6 +292,7 @@ export class ChunkManager {
         data = await response.json() as ChunkData;
       }
       if (!data || !Array.isArray(data.features)) throw new Error(`Chunk ${chunkKey} is missing or has an invalid feature list`);
+      this.progressCallback?.(`Готовим квартал ${chunkKey} · ${data.features.length.toLocaleString("ru-RU")} объектов…`);
       await this.scheduleBuild(async () => {
         const group = new THREE.Group();
         const roads: RoadSegment[] = [];
@@ -300,7 +303,10 @@ export class ChunkManager {
 
         for (const feature of data.features ?? []) {
           // Yield on raw feature count, including skipped details, so large chunks stay responsive.
-          if (++processed % 64 === 0) await new Promise<void>(resolve => setTimeout(resolve, 0));
+          if (++processed % 384 === 0) {
+            this.progressCallback?.(`Строим квартал ${chunkKey} · ${processed.toLocaleString("ru-RU")}/${data.features.length.toLocaleString("ru-RU")} объектов…`);
+            await new Promise<void>(resolve => setTimeout(resolve, 0));
+          }
           if (this.skipMappedFeature(feature)) continue;
           if (feature.type === "road" && feature.geometry.length >= 2) {
             roads.push({ a: feature.geometry[0], b: feature.geometry[1], tags: feature.tags });
@@ -318,6 +324,7 @@ export class ChunkManager {
         this.totalFeatures += count;
         this.scene.add(group);
         group.visible = this.isVisible(id);
+        this.progressCallback?.(`Квартал ${chunkKey} готов · ${count.toLocaleString("ru-RU")} объектов`);
       });
     } catch (error) {
       console.warn(`Could not load Greater Sochi chunk ${id}`, error);
