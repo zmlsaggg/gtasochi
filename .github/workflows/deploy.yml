@@ -50,3 +50,8 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          # Pages can spend several minutes syncing the large OSM/3D artifact.
+          # The action's default 10-minute polling window cancels valid deployments.
+          timeout: 1800000
+          reporting_interval: 10000
