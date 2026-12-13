@@ -37,6 +37,7 @@ export type GameHudState = WorldPosition & {
   peds: number;
   roadName: string | null;
   gameHours: number;
+  serviceStatus: string | null;
 };
 
 function findSpawn(world: SochiWorld) {
@@ -245,7 +246,8 @@ export class Engine {
       cars: this.traffic.cars.length,
       peds: this.crowd.peds.length,
       roadName: this.player.roadName,
-      gameHours: this.gameHours
+      gameHours: this.gameHours,
+      serviceStatus: this.services.active.length ? `${this.services.active[this.services.active.length - 1].spec.label} · ${this.services.active[this.services.active.length - 1].status === "arrived" ? "прибыла" : "в пути"}` : null
     });
     this.renderer.render(this.scene, this.camera);
   };
