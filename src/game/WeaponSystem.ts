@@ -25,13 +25,13 @@ export class WeaponSystem {
   private models=new Map<number,THREE.Object3D>();
   private tracers:{line:THREE.Line;life:number}[]=[];
   private flash:THREE.PointLight;
-  private onShot:(origin:THREE.Vector3,direction:THREE.Vector3,range:number)=>number;
+  private onShot:(origin:THREE.Vector3,direction:THREE.Vector3,range:number,kind:"melee"|"firearm")=>number;
   private raycaster=new THREE.Raycaster();
   private loader=new GLTFLoader();
   private audio:AudioContext|null=null;
   private soundPlayers=new Map<number,HTMLAudioElement>();
 
-  constructor(scene:THREE.Scene,vehicle:THREE.Group,onShot:(origin:THREE.Vector3,direction:THREE.Vector3,range:number)=>number){
+  constructor(scene:THREE.Scene,vehicle:THREE.Group,onShot:(origin:THREE.Vector3,direction:THREE.Vector3,range:number,kind:"melee"|"firearm")=>number){
     this.scene=scene;this.vehicle=vehicle;this.onShot=onShot;
     this.mount=new THREE.Group();this.mount.position.set(0,1.32,1.42);vehicle.add(this.mount);
     this.flash=new THREE.PointLight(0xffc46a,0,8,2);this.flash.position.set(0,.1,1.1);this.mount.add(this.flash);
@@ -155,7 +155,7 @@ export class WeaponSystem {
     const intersections=this.raycaster.intersectObjects(this.scene.children.filter(child=>child!==this.vehicle),true);
     const firstHit=intersections.find(hit=>hit.distance>.8);
     const effectiveRange=firstHit?.distance??weapon.range;
-    const hits=this.onShot(origin,direction,effectiveRange);
+    const hits=this.onShot(origin,direction,effectiveRange,weapon.kind);
     if(hits>0){const hitSound=new Audio("https://sfxmint.com/dl/hitmarker-01.mp3");hitSound.volume=.45;void hitSound.play().catch(()=>{});}
     const end=origin.clone().addScaledVector(direction,effectiveRange);
     const geometry=new THREE.BufferGeometry().setFromPoints([origin,end]);
