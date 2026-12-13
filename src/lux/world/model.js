@@ -531,6 +531,57 @@ export function buildWorld(city, findel = null) {
     },
   }
 
+  // Coastline segments are spatially indexed once. OSM coastline direction keeps land on
+  // the left and sea on the right; this lets physics reject ocean positions without a per-frame
+  // scan of the full coastline. Inland water polygons are checked as well.
+  const COAST_CELL = 512
+  const coastCells = new Map()
+  const coastSegments = []
+  for (const line of (city.coastline ?? [])) {
+    for (let i = 1; i < line.length; i++) {
+      const a = line[i - 1], b = line[i]
+      const segment = {ax: a[0], ay: a[1], bx: b[0], by: b[1]}
+      coastSegments.push(segment)
+      const minX = Math.floor(Math.min(a[0], b[0]) / COAST_CELL)
+      const maxX = Math.floor(Math.max(a[0], b[0]) / COAST_CELL)
+      const minY = Math.floor(Math.min(a[1], b[1]) / COAST_CELL)
+      const maxY = Math.floor(Math.max(a[1], b[1]) / COAST_CELL)
+      for (let cx = minX; cx <= maxX; cx++) for (let cy = minY; cy <= maxY; cy++) {
+        const key = `${cx}:${cy}`
+        const bucket = coastCells.get(key)
+        if (bucket) bucket.push(segment)
+        else coastCells.set(key, [segment])
+      }
+    }
+  }
+  function insidePolygon(x, y, polygon) {
+    let inside = false
+    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+      const [xi, yi] = polygon[i], [xj, yj] = polygon[j]
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / ((yj - yi) || 1e-12) + xi) inside = !inside
+    }
+    return inside
+  }
+  function isWater(x, y) {
+    for (const polygon of (city.water ?? [])) if (insidePolygon(x, y, polygon)) return true
+    if (!coastSegments.length) return false
+    const cx = Math.floor(x / COAST_CELL), cy = Math.floor(y / COAST_CELL)
+    let best = null
+    for (let ix = cx - 1; ix <= cx + 1; ix++) for (let iy = cy - 1; iy <= cy + 1; iy++) {
+      const bucket = coastCells.get(`${ix}:${iy}`)
+      if (!bucket) continue
+      for (const s of bucket) {
+        const dx = s.bx - s.ax, dy = s.by - s.ay
+        const len2 = dx * dx + dy * dy
+        const t = len2 ? Math.max(0, Math.min(1, ((x - s.ax) * dx + (y - s.ay) * dy) / len2)) : 0
+        const px = s.ax + dx * t, py = s.ay + dy * t
+        const d2 = (x - px) ** 2 + (y - py) ** 2
+        if (!best || d2 < best.d2) best = {d2, side: dx * (y - s.ay) - dy * (x - s.ax)}
+      }
+    }
+    return !!best && best.d2 < 2500 * 2500 && best.side < 0
+  }
+
   const obstacles = new PointGrid(forest.map(([x, y]) => ({
     x, y, r: TREE_RADIUS, kind: 'forest', hp: 0, breakEnergy: Infinity, broken: false, ref: null,
   })))
@@ -593,6 +644,9 @@ export function buildWorld(city, findel = null) {
     trees: city.trees,
     lamps: city.lamps,
     water: city.water,
+    coastline: city.coastline ?? [],
+    beaches: city.beaches ?? [],
+    isWater,
     green: city.green,
     // Positional data the model does not derive anything from, carried through so both halves can
     // read it. Explicitly listed rather than spread: this object is the contract, and a silent
