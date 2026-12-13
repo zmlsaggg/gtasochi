@@ -49,6 +49,35 @@ const centerOf = (points: Point3[]) => points.reduce(
   { x: 0, z: 0 }
 );
 
+// A mapped OSM way can contain kilometre-long straight segments. Cut each render segment at
+// the exact 500m chunk borders so its centreline is always present in the chunk the player
+// is currently looking at, rather than disappearing with a neighbouring chunk's group.
+const splitAtChunkBorders = (a: Point3, b: Point3) => {
+  const dx = b.x - a.x, dz = b.z - a.z;
+  const cuts = [0, 1];
+  if (Math.abs(dx) > 1e-8) {
+    const low = Math.min(a.x, b.x), high = Math.max(a.x, b.x);
+    for (let boundary = (Math.floor(low / chunkSize) + 1) * chunkSize; boundary < high - 1e-8; boundary += chunkSize) {
+      const t = (boundary - a.x) / dx;
+      if (t > 1e-8 && t < 1 - 1e-8) cuts.push(t);
+    }
+  }
+  if (Math.abs(dz) > 1e-8) {
+    const low = Math.min(a.z, b.z), high = Math.max(a.z, b.z);
+    for (let boundary = (Math.floor(low / chunkSize) + 1) * chunkSize; boundary < high - 1e-8; boundary += chunkSize) {
+      const t = (boundary - a.z) / dz;
+      if (t > 1e-8 && t < 1 - 1e-8) cuts.push(t);
+    }
+  }
+  cuts.sort((left, right) => left - right);
+  return cuts.slice(1).map((end, index) => {
+    const start = cuts[index];
+    const point = (t: number): Point3 => ({ x: a.x + dx * t, z: a.z + dz * t });
+    const from = point(start), to = point(end);
+    return { from, to, midpoint: { x: (from.x + to.x) / 2, z: (from.z + to.z) / 2 } };
+  });
+}
+
 const widths: Record<string, number> = {
   motorway: 16, motorway_link: 8, trunk: 13, trunk_link: 8,
   primary: 12, primary_link: 7.5, secondary: 10, secondary_link: 7,
@@ -120,11 +149,14 @@ for (const element of raw.elements) {
     for (let i = 0; i < points.length - 1; i++) {
       const a = points[i], b = points[i + 1];
       if (Math.hypot(a.x - b.x, a.z - b.z) < 0.3) continue;
-      put((a.x + b.x) / 2, (a.z + b.z) / 2, {
-        type: "road", id: `${element.id}:${i}`, geometry: [a, b],
-        width, name: tags.name, tags
+      const pieces = splitAtChunkBorders(a, b);
+      pieces.forEach((piece, part) => {
+        put(piece.midpoint.x, piece.midpoint.z, {
+          type: "road", id: `${element.id}:${i}:${part}`,
+          geometry: [piece.from, piece.to], width, name: tags.name, tags
+        });
+        roadCount++;
       });
-      roadCount++;
     }
     if (tags.highway === "steps") city.steps.push(mapPoints);
     continue;
@@ -133,10 +165,13 @@ for (const element of raw.elements) {
   if (tags.natural === "coastline") {
     for (let i = 0; i < points.length - 1; i++) {
       const a = points[i], b = points[i + 1];
-      put((a.x + b.x) / 2, (a.z + b.z) / 2, {
-        type: "coast", id: `${element.id}:${i}`, geometry: [a, b], width: 4500, tags
-      });
-      coastCount++;
+      for (const [part, piece] of splitAtChunkBorders(a, b).entries()) {
+        put(piece.midpoint.x, piece.midpoint.z, {
+          type: "coast", id: `${element.id}:${i}:${part}`,
+          geometry: [piece.from, piece.to], width: 4500, tags
+        });
+        coastCount++;
+      }
     }
     continue;
   }
