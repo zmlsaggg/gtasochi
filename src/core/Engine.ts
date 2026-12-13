@@ -173,7 +173,17 @@ export class Engine {
     progress("WASD — ехать · Space — ручник · C — камера сверху · колесо — зум");
   }
 
-  getMapEdges() { return this.world?.edges ?? []; }\n\n  setSensitivity(value: number) { this.player.setSensitivity(value); }\n\n  setGraphicsQuality(quality: "low" | "medium" | "high") {\n    const ratio = quality === "low" ? 1 : quality === "medium" ? Math.min(devicePixelRatio, 1.25) : Math.min(devicePixelRatio, 1.5);\n    this.renderer.setPixelRatio(ratio);\n    this.renderer.shadowMap.enabled = quality !== "low";\n    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;\n    this.scene.fog = new THREE.Fog(0x9bbbc1, quality === "low" ? 800 : 1000, quality === "low" ? 3200 : 4200);\n  }
+  getMapEdges() { return this.world?.edges ?? []; }
+
+  setSensitivity(value: number) { this.player.setSensitivity(value); }
+
+  setGraphicsQuality(quality: "low" | "medium" | "high") {
+    const ratio = quality === "low" ? 1 : quality === "medium" ? Math.min(devicePixelRatio, 1.25) : Math.min(devicePixelRatio, 1.5);
+    this.renderer.setPixelRatio(ratio);
+    this.renderer.shadowMap.enabled = quality !== "low";
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.scene.fog = new THREE.Fog(0x9bbbc1, quality === "low" ? 800 : 1000, quality === "low" ? 3200 : 4200);
+  }
 
   requestService(type: "police" | "ambulance" | "fire" | "taxi") {
     if (!this.services || !this.police) return { ok:false, message:"Городские службы ещё загружаются" };
@@ -216,7 +226,8 @@ export class Engine {
     // 4. Police pursues and charges the player for collisions/red lights/speeding. Contacts are
     //    resolved before rendering so the car and NPCs never visually lag one physics step behind.
     this.police.update(dt, car, this.crowd, this.clockSeconds, this.traffic, nightFactor(this.gameHours));
-    this.services.update(dt, car, this.clockSeconds);\n    this.weapons.update(dt);
+    this.services.update(dt, car, this.clockSeconds);
+    this.weapons.update(dt);
     this.police.resolveContacts(car, this.traffic);
     this.traffic.collideWith(car);
     bodies = this.vehicleBodies.update(true);
