@@ -63,6 +63,7 @@ function classifyBuilding(feature: Feature): BuildingEra {
 }
 const parkMaterial = new THREE.MeshStandardMaterial({ color: 0x547b55, roughness: 1 });
 const waterMaterial = new THREE.MeshStandardMaterial({ color: 0x286d83, roughness: 0.23, metalness: 0.12, side: THREE.DoubleSide });
+const sandMaterial = new THREE.MeshStandardMaterial({ color: 0xcbb88d, roughness: 1, side: THREE.DoubleSide });
 const treeMaterials = [
   new THREE.MeshStandardMaterial({ color: 0x315e3d, roughness: 1 }),
   new THREE.MeshStandardMaterial({ color: 0x426b43, roughness: 1 }),
@@ -465,7 +466,7 @@ export class ChunkManager {
     if (!points?.length) return null;
     if (feature.type === "road" && points.length >= 2) return this.buildRoad(points[0], points[1], feature.width ?? 5, feature.tags);
     if (feature.type === "coast" && points.length >= 2) return this.buildCoast(points[0], points[1], feature.width ?? 4500);
-    if ((feature.type === "building" || feature.type === "park" || feature.type === "water") && points.length >= 4) {
+    if ((feature.type === "building" || feature.type === "park" || feature.type === "water" || feature.type === "beach") && points.length >= 4) {
       return this.buildPolygon(feature);
     }
     const point = points[0], y = TerrainBuilder.heightAt(point.x, point.z);
@@ -662,9 +663,10 @@ export class ChunkManager {
     const geometry = new THREE.ShapeGeometry(shape);
     geometry.rotateX(-Math.PI / 2);
     const isWater = feature.type === "water";
-    if (!isWater) drapeSurface(geometry, 0.11);
-    const mesh = new THREE.Mesh(geometry, isWater ? waterMaterial : parkMaterial);
-    mesh.position.y = TerrainBuilder.heightAt(center.x, center.z) + (isWater ? 0.25 : 0.11);
+    const isBeach = feature.type === "beach";
+    if (!isWater) drapeSurface(geometry, isBeach ? 0.035 : 0.11);
+    const mesh = new THREE.Mesh(geometry, isWater ? waterMaterial : isBeach ? sandMaterial : parkMaterial);
+    mesh.position.y = TerrainBuilder.heightAt(center.x, center.z) + (isWater ? 0.25 : isBeach ? 0.045 : 0.11);
     mesh.receiveShadow = true;
     return mesh;
   }
