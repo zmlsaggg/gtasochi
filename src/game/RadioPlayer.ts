@@ -1,5 +1,4 @@
 export class RadioPlayer {
-  private root:HTMLElement;
   private audio=new Audio();
   private panel:HTMLElement;
   private select:HTMLSelectElement;
@@ -9,7 +8,7 @@ export class RadioPlayer {
   private openState=false;
 
   constructor(root:HTMLElement){
-    this.root=root;this.audio.preload="none";this.audio.volume=.55;
+    this.audio.preload="none";this.audio.volume=.55;
     this.panel=document.createElement("section");this.panel.className="gts-radio";
     this.panel.innerHTML='<header>SOCHI FM <button data-close>×</button></header><p class="gts-radio-sub">ИНТЕРНЕТ-РАДИО · РОССИЯ</p><select aria-label="Радиостанция"><option>Загружаем эфиры…</option></select><div class="gts-radio-controls"><button data-play>▶ СЛУШАТЬ</button><button data-stop>■ СТОП</button></div><label>ГРОМКОСТЬ <input data-volume type="range" min="0" max="1" step=".05" value=".55"></label><p class="gts-radio-status">Нажми R, чтобы открыть радио</p><small>Потоки принадлежат радиостанциям; каталог — Radio Browser.</small>';
     root.append(this.panel);this.select=this.panel.querySelector("select")!;this.status=this.panel.querySelector(".gts-radio-status")!;
