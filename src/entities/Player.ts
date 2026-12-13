@@ -169,6 +169,7 @@ export class Player {
   }
 
   setSpawn(x: number, threeZ: number, threeYaw: number) {
+    this.onFoot = false; this.pedestrian.visible = false; this.object.visible = true;
     const mapY = -threeZ;
     Object.assign(this.simulation, createCar(x, mapY, toMapHeading(threeYaw)));
     this.simulation.elevation = undefined;
