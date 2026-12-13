@@ -400,7 +400,7 @@ export class ChunkManager {
     if (length < 0.5) return null;
     const nx = -dz / length, nz = dx / length;
     const half = width / 2;
-    const at = (distance: number, side: number, yOffset = 0.16) => {
+    const at = (distance: number, side: number, yOffset = 0.02) => {
       const x = a.x + dx / length * distance + nx * half * side;
       const z = a.z + dz / length * distance + nz * half * side;
       return { x, y: TerrainBuilder.roadHeightAt(x, z, tags) + yOffset, z };
@@ -409,15 +409,15 @@ export class ChunkManager {
     const group = new THREE.Group();
     const isBridge = !!tags?.bridge && tags.bridge !== "no" && tags.bridge !== "false";
     const surface = this.quad([leftA, rightA, leftB, rightB], roadMaterial, [0, 0, 0, width / 7, length / 7, 0, length / 7, width / 7]);
-    if (!isBridge) drapeGeometry(surface.geometry, 0.16);
+    if (!isBridge) drapeGeometry(surface.geometry, 0.02);
     surface.receiveShadow = true;
     group.add(surface);
 
     if (width >= 4.5 && !["footway", "path", "steps"].includes(tags?.highway ?? "")) {
       for (const side of [-1, 1]) {
-        const innerA = at(0, side * 0.96, 0.19), innerB = at(length, side * 0.96, 0.19);
-        const outerA = at(0, side * (half + 0.72) / half, 0.13);
-        const outerB = at(length, side * (half + 0.72) / half, 0.13);
+        const innerA = at(0, side * 0.96, 0.05), innerB = at(length, side * 0.96, 0.05);
+        const outerA = at(0, side * (half + 0.72) / half, 0.02);
+        const outerB = at(length, side * (half + 0.72) / half, 0.02);
         const curb = this.quad(side === 1 ? [outerA, innerA, outerB, innerB] : [innerA, outerA, innerB, outerB], curbMaterial);
         if (!isBridge) drapeGeometry(curb.geometry, null);
         group.add(curb);
@@ -432,8 +432,8 @@ export class ChunkManager {
       const z1 = a.z + dz / length * start + nz * offset;
       const x2 = a.x + dx / length * end + nx * offset;
       const z2 = a.z + dz / length * end + nz * offset;
-      const y1 = TerrainBuilder.roadHeightAt(x1, z1, tags) + 0.205;
-      const y2 = TerrainBuilder.roadHeightAt(x2, z2, tags) + 0.205;
+      const y1 = TerrainBuilder.roadHeightAt(x1, z1, tags) + 0.045;
+      const y2 = TerrainBuilder.roadHeightAt(x2, z2, tags) + 0.045;
       const base = linePositions.length / 3;
       linePositions.push(
         x1 + nx * thickness / 2, y1, z1 + nz * thickness / 2,
