@@ -105,6 +105,7 @@ export class ChunkManager {
   }
 
   async loadAround(position: WorldPosition) {
+    await this.loadBuildingTemplates();
     await this.update(position, true);
     return this.totalFeatures;
   }
@@ -259,6 +260,7 @@ export class ChunkManager {
       }
 
       this.flushBatches(group, batches);
+      this.addRealBuildingModels(group, data.features ?? []);
       const entry: Loaded = { group, features: count, data, roads, detailed };
       this.loaded.set(id, entry);
       this.totalFeatures += count;
