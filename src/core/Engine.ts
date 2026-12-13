@@ -23,6 +23,8 @@ type CityData = {
 };
 
 type SochiWorld = ReturnType<typeof buildWorld>;
+const installGroundSampler = setGroundSampler as unknown as (fn: (x: number, y: number, reference?: number) => number) => void;
+const installNormalSampler = setNormalSampler as unknown as (fn: (x: number, y: number, reference?: number) => { x: number; y: number; z: number }) => void;
 export type GameHudState = WorldPosition & {
   speedKmh: number;
   stars: number;
@@ -129,8 +131,8 @@ export class Engine {
     configureTerrain(this.world);
 
     // Every moving system and the ground renderer share the same ground/bridge height and normal.
-    setGroundSampler((x, y, reference) => surfaceHeight(x, -y, reference));
-    setNormalSampler((x, y, reference) => surfaceNormal(x, -y, reference));
+    installGroundSampler((x, y, reference) => surfaceHeight(x, -y, reference));
+    installNormalSampler((x, y, reference) => surfaceNormal(x, -y, reference));
 
     // What is rendered as a mapped tree/lamp is also registered as a collision obstacle. Objects
     // inside the carriageway are excluded in both systems, so an OSM survey point cannot become
@@ -155,7 +157,7 @@ export class Engine {
 
     progress("Запускаем городской трафик, светофоры и пешеходов…");
     this.signals = createSignals(this.world);
-    this.world.signalState = this.signals;
+    (this.world as any).signalState = this.signals;
     this.crowd = createPedestrians(this.world, this.scene, this.signals);
     this.police = createPolice(this.world, this.scene, makeCar, this.signals);
     this.traffic = createTraffic(this.world, this.scene, this.signals);
