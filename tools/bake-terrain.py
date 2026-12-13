@@ -27,9 +27,10 @@ def tile_x(lon):
 
 
 def tile_y(lat):
-    lat = max(-85.05112878, min(85.05112878, lat))
-    rad = math.radians(lat)
-    return (1.0 - math.asinh(math.tan(rad)) / math.pi) * 0.5 * (2 ** ZOOM)
+    # Accept both scalar coordinates and NumPy arrays used by the heightfield baker.
+    lat = np.clip(np.asarray(lat, dtype=np.float64), -85.05112878, 85.05112878)
+    rad = np.radians(lat)
+    return (1.0 - np.arcsinh(np.tan(rad)) / math.pi) * 0.5 * (2 ** ZOOM)
 
 
 def fetch_tile(x, y):
