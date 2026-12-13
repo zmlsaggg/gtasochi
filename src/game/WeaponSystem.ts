@@ -8,7 +8,7 @@ const WEAPONS:WeaponDef[]=[
   {name:"Бита",kind:"melee",rate:.72,range:3.8,damage:28},
   {name:"Пистолет",kind:"firearm",rate:.28,range:95,damage:24,url:"https://models.vinish.dev/weapons/pistol.glb"},
   {name:"ПП",kind:"firearm",rate:.095,range:110,damage:14,url:"https://models.vinish.dev/weapons/submachine-gun.glb"},
-  {name:"Калаш",kind:"firearm",rate:.11,range:145,damage:19,url:"https://models.vinish.dev/weapons/assault-rifle.glb"},
+  {name:"Автомат",kind:"firearm",rate:.11,range:145,damage:19,url:"https://models.vinish.dev/weapons/assault-rifle.glb"},
   {name:"Миниган",kind:"firearm",rate:.055,range:130,damage:11},
   {name:"Дробовик",kind:"firearm",rate:.68,range:48,damage:42,url:"https://models.vinish.dev/weapons/pump-shotgun.glb"}
 ];
