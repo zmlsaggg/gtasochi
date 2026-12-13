@@ -159,16 +159,19 @@ export function createPolice(world, scene, makeCar, signals) {
    */
   function snapToRoad(x, y) {
     let best = null
-    for (const e of world.edges) {
-      for (let i = 1; i < e.pts.length; i++) {
-        const [ax, ay] = e.pts[i - 1], [bx, by] = e.pts[i]
-        const dx = bx - ax, dy = by - ay
-        const len2 = dx * dx + dy * dy
-        const t = len2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len2)) : 0
-        const cx = ax + dx * t, cy = ay + dy * t
-        const d2 = (x - cx) ** 2 + (y - cy) ** 2
-        if (!best || d2 < best.d2) best = {d2, x: cx, y: cy, heading: Math.atan2(dy, dx)}
-      }
+    // The donor's original Luxembourg slice could scan every road here. Greater Sochi has a
+    // coastal road graph many times larger, so query a local spatial window first and widen only
+    // if the area is unusually sparse.
+    const candidates = world.roadGrid?.near(x, y, 900, scratch) ?? []
+    const search = candidates.length ? candidates : (world.roadGrid?.near(x, y, 2500, scratch) ?? [])
+    for (const segment of search) {
+      const {ax, ay, bx, by, edge} = segment
+      const dx = bx - ax, dy = by - ay
+      const len2 = dx * dx + dy * dy
+      const t = len2 > 0 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len2)) : 0
+      const cx = ax + dx * t, cy = ay + dy * t
+      const d2 = (x - cx) ** 2 + (y - cy) ** 2
+      if (!best || d2 < best.d2) best = {d2, x: cx, y: cy, heading: Math.atan2(dy, dx), edge}
     }
     return best
   }
