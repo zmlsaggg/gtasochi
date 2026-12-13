@@ -8,7 +8,8 @@ const WEAPONS:WeaponDef[]=[
   {name:"Бита",kind:"melee",rate:.72,range:3.8,damage:28},
   {name:"Пистолет",kind:"firearm",rate:.28,range:95,damage:24,url:"https://models.vinish.dev/weapons/pistol.glb"},
   {name:"ПП",kind:"firearm",rate:.095,range:110,damage:14,url:"https://models.vinish.dev/weapons/submachine-gun.glb"},
-  {name:"Автомат",kind:"firearm",rate:.12,range:145,damage:19,url:"https://models.vinish.dev/weapons/assault-rifle.glb"},
+  {name:"Калаш",kind:"firearm",rate:.11,range:145,damage:19,url:"https://models.vinish.dev/weapons/assault-rifle.glb"},
+  {name:"Миниган",kind:"firearm",rate:.055,range:130,damage:11},
   {name:"Дробовик",kind:"firearm",rate:.68,range:48,damage:42,url:"https://models.vinish.dev/weapons/pump-shotgun.glb"}
 ];
 
@@ -55,7 +56,13 @@ export class WeaponSystem {
     const bat=new THREE.Group();const wood=new THREE.MeshStandardMaterial({color:0x9b6538,roughness:.75});
     const shaft=new THREE.Mesh(new THREE.CylinderGeometry(.035,.065,.82,8),wood);shaft.rotation.x=Math.PI/2;shaft.position.z=.12;bat.add(shaft);
     const grip=new THREE.Mesh(new THREE.CylinderGeometry(.038,.038,.18,8),new THREE.MeshStandardMaterial({color:0x252525}));grip.rotation.x=Math.PI/2;grip.position.z=-.29;bat.add(grip);
-    this.models.set(0,fist);this.models.set(1,knuckles);this.models.set(2,bat);
+    const minigun=new THREE.Group();
+    const dark=new THREE.MeshStandardMaterial({color:0x252c31,metalness:.72,roughness:.34});
+    const barrelMat=new THREE.MeshStandardMaterial({color:0x343b40,metalness:.78,roughness:.28});
+    const gunBody=new THREE.Mesh(new THREE.BoxGeometry(.24,.22,.46),dark);gunBody.position.z=-.03;minigun.add(gunBody);
+    const hub=new THREE.Mesh(new THREE.CylinderGeometry(.13,.13,.16,12),barrelMat);hub.rotation.x=Math.PI/2;hub.position.z=.2;minigun.add(hub);
+    for(let i=0;i<6;i++){const angle=i*Math.PI/3;const barrel=new THREE.Mesh(new THREE.CylinderGeometry(.035,.035,.68,8),barrelMat);barrel.rotation.x=Math.PI/2;barrel.position.set(Math.cos(angle)*.09,Math.sin(angle)*.09,.55);minigun.add(barrel);}
+    this.models.set(0,fist);this.models.set(1,knuckles);this.models.set(2,bat);this.models.set(6,minigun);
     this.showSelected();
   }
 
@@ -100,7 +107,7 @@ export class WeaponSystem {
 
   private onKey=(event:KeyboardEvent)=>{
     if(event.repeat||document.querySelector(".gts-menu.open")||event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement||event.target instanceof HTMLSelectElement)return;
-    const match=/^Digit([1-7])$/.exec(event.code);
+    const match=/^Digit([1-8])$/.exec(event.code);
     if(match)this.select(Number(match[1])-1);
   };
 
@@ -115,7 +122,7 @@ export class WeaponSystem {
   };
 
   private sound(index:number){
-    const url=index===6?"https://sfxmint.com/dl/shotgun-01.mp3":index>=4?"https://sfxmint.com/dl/automatic-gunfire-01.mp3":"https://sfxmint.com/dl/impact-gunshot-08.mp3";
+    const url=index===7?"https://sfxmint.com/dl/shotgun-01.mp3":index>=4?"https://sfxmint.com/dl/automatic-gunfire-01.mp3":"https://sfxmint.com/dl/impact-gunshot-08.mp3";
     let player=this.soundPlayers.get(index);
     if(!player){player=new Audio(url);player.preload="auto";player.volume=.58;this.soundPlayers.set(index,player);}
     player.currentTime=0;
