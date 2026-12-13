@@ -161,7 +161,7 @@ function resolveObstacles(car, world, scratch) {
   let hit = false
   for (const o of near) {
     const base = o.ref?.y ?? (o.kind === 'lamp' ? surfaceHeight(o.x, -o.y) : groundHeight(o.x, -o.y))
-    const height = o.kind === 'tree' || o.kind === 'forest' ? 20 : o.kind === 'lamp' ? 8 : 4
+    const height = o.kind === 'bridge_rail' ? 1.1 : o.kind === 'bench' ? 1 : o.kind === 'tree' || o.kind === 'forest' ? 20 : o.kind === 'lamp' ? 8 : 4
     if (car.elevation !== undefined && (car.elevation > base + height || car.elevation + 1.8 < base)) continue
     if (o.broken) continue           // a stump or a lamp lying in the gutter is not a standing post
     const dx = car.x - o.x, dy = car.y - o.y

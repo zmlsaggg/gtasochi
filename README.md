@@ -52,3 +52,20 @@ The imported simulation now runs traffic, pedestrian movement/ragdolls, signal p
 - **Terrain:** AWS Terrain Tiles / Mapzen Terrarium elevation tiles. See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for source and terms.
 
 This is an independent parody project and is not affiliated with or endorsed by Rockstar Games or Take-Two Interactive.
+
+## Coastal graphics update
+
+- Camera-centred gradient sky with a sun disc, warm twilight and a night palette. Sunlight, hemisphere lighting and coastal haze follow the existing game clock.
+- A tighter, texel-snapped shadow window follows the player instead of remaining at the map origin.
+- Rear tyres leave ground/bridge-sampled ribbons when drifting above 18 km/h. A fixed 768-segment buffer bounds memory; no marks are emitted on foot, airborne or in water.
+- Low quality disables tyre marks and shadows and shortens the fog range. The selected pixel ratio now survives window resizing.
+
+Design references inspected: [GTA Luxembourg renderer](https://github.com/donmutti/city/blob/main/src/render/scene.js) (coherent time-of-day palette) and [Sketchbook sky](https://github.com/swift502/Sketchbook/blob/master/src/ts/world/Sky.ts) (camera-centred sky / local sunlight). The new atmosphere and tyre-ribbon modules are original implementations, not ports of these sources; no assets or extra dependencies were imported. Existing upstream notices remain applicable to `src/lux/`.
+
+Visual acceptance check (requires generated `public/data/`): drive at sunset, drift on a road and bridge, leave the car, then resize on Low quality. Check that marks stop in air/water and shadows follow well beyond the initial chunk. The map bake cannot be replaced by the code-only build/test checks.
+
+## OSM detail and retro UI pass
+
+Retail footprints now receive procedural storefronts from explicit OSM shop/name/brand tags; a bake-time containment join carries recognised shop-node identity onto buildings. Mapped bridge segments get railings, mapped benches get wooden geometry, and draped park/beach polygons no longer receive a duplicate height offset. Re-run `npm run world:chunks` to enrich existing data. No external model download is needed.
+
+The interface uses a muted retro palette and local system-font fallbacks, not original GTA fonts. Navigation/click effects are original synthesised tones; radio/music are unchanged. See [references, limitations and acceptance checks](docs/OPEN_WORLD_REFERENCES.md).

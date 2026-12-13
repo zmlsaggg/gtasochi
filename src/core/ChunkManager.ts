@@ -1,6 +1,6 @@
 import * as THREE from "three";
+import { retailDetails, bridgeDetails, parkBench } from "../world/MapDetails";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { AssetFactory } from "./AssetFactory";
 import type { WorldPosition } from "../types";
 import { TerrainBuilder } from "../world/TerrainBuilder";
@@ -21,7 +21,6 @@ type WorldIndex = { chunks: string[]; chunkSize?: number };
 type CollisionWorld = { onRoad?: (x: number, y: number, margin?: number) => boolean };
 type RoadSegment = { a: Point; b: Point; tags?: Record<string, string> };
 type Loaded = { group: THREE.Group; features: number; data: ChunkData; roads: RoadSegment[]; detailed: boolean };
-type BuildingTemplate = { geometry: THREE.BufferGeometry; material: THREE.Material; bounds: THREE.Box3 };
 type GeometryBatch = {
   material: THREE.Material | THREE.Material[];
   geometries: THREE.BufferGeometry[];
@@ -90,8 +89,6 @@ export class ChunkManager {
   private chunkSize = 500;
   private startup = true;
   private collisionWorld: CollisionWorld | null = null;
-  private buildingTemplates: Partial<Record<BuildingEra, BuildingTemplate>> = {};
-  private buildingTemplatePromise: Promise<void> | null = null;
 
   constructor(private scene: THREE.Scene) {}
 
@@ -106,7 +103,6 @@ export class ChunkManager {
   }
 
   async loadAround(position: WorldPosition) {
-    await this.loadBuildingTemplates();
     await this.update(position, true);
     return this.totalFeatures;
   }
@@ -249,7 +245,6 @@ export class ChunkManager {
 
       for (const feature of data.features ?? []) {
         if (this.skipMappedFeature(feature)) continue;
-        if (feature.type === "building" && this.hasRealBuildingModel(feature)) { count++; continue; }
         if (feature.type === "road" && feature.geometry.length >= 2) {
           roads.push({ a: feature.geometry[0], b: feature.geometry[1], tags: feature.tags });
         }
@@ -261,7 +256,6 @@ export class ChunkManager {
       }
 
       this.flushBatches(group, batches);
-      this.addRealBuildingModels(group, data.features ?? []);
       const entry: Loaded = { group, features: count, data, roads, detailed };
       this.loaded.set(id, entry);
       this.totalFeatures += count;
@@ -269,86 +263,6 @@ export class ChunkManager {
       group.visible = this.isVisible(id);
     } catch (error) {
       console.warn(`Could not load Greater Sochi chunk ${id}`, error);
-    }
-  }
-
-  private async loadBuildingTemplates() {
-    if (this.buildingTemplatePromise) return this.buildingTemplatePromise;
-    this.buildingTemplatePromise = (async () => {
-      const loader = new GLTFLoader();
-      const sources: Record<BuildingEra,string> = {
-        soviet: "https://cdn.mint.gg/owned-artifacts/7192c96255d7a95feab2973f259a05be3d76d726f2df40e2fa0286d9210ebfa6",
-        modern: "https://cdn.mint.gg/owned-artifacts/6023ae2d514a445951aad8bdb6e796e9c606302a8f38ab305e0a274d6867666a",
-        historic: "https://cdn.mint.gg/owned-artifacts/4e3fcec31a9b0e51ce0489946937eb07067b7c132d2bf82d80fe1179b632bdfc"
-      };
-      await Promise.all((Object.entries(sources) as [BuildingEra,string][]).map(async ([era,url]) => {
-        try {
-          const gltf = await loader.loadAsync(url);
-          let source: THREE.Mesh | null = null;
-          gltf.scene.traverse(object => { if (!source && object instanceof THREE.Mesh) source = object; });
-          if (!source) return;
-          const mesh = source as THREE.Mesh;
-          const geometry = mesh.geometry.clone();
-          geometry.computeBoundingBox();
-          const bounds = geometry.boundingBox?.clone();
-          if (!bounds) { geometry.dispose(); return; }
-          const center = bounds.getCenter(new THREE.Vector3());
-          geometry.translate(-center.x,-bounds.min.y,-center.z);
-          this.buildingTemplates[era] = { geometry, material: Array.isArray(mesh.material) ? mesh.material[0] : mesh.material, bounds };
-        } catch (error) {
-          console.warn(`Real ${era} building model unavailable; keeping the procedural fallback`, error);
-        }
-      }));
-    })();
-    return this.buildingTemplatePromise;
-  }
-
-  private shouldUseRealBuildingModel(feature: Feature) {
-    let seed = 7;
-    for (const char of String(feature.id)) seed = (Math.imul(seed, 31) + char.charCodeAt(0)) >>> 0;
-    return seed % 4 === 0;
-  }
-
-  private hasRealBuildingModel(feature: Feature) {
-    return !!this.buildingTemplates[classifyBuilding(feature)] && feature.geometry.length >= 4 && this.shouldUseRealBuildingModel(feature);
-  }
-  private addRealBuildingModels(group: THREE.Group, features: Feature[]) {
-    const byEra: Record<BuildingEra,Feature[]> = { soviet:[], modern:[], historic:[] };
-    for (const feature of features) {
-      if (feature.type !== "building" || feature.geometry.length < 4 || !this.shouldUseRealBuildingModel(feature)) continue;
-      const era = classifyBuilding(feature);
-      if (this.buildingTemplates[era]) byEra[era].push(feature);
-    }
-    const dummy = new THREE.Object3D();
-    for (const era of Object.keys(byEra) as BuildingEra[]) {
-      const template = this.buildingTemplates[era], items = byEra[era];
-      if (!template || !items.length) continue;
-      const mesh = new THREE.InstancedMesh(template.geometry.clone(), template.material, items.length);
-      mesh.castShadow = true; mesh.receiveShadow = true;
-      mesh.frustumCulled = false;
-      items.forEach((feature,index) => {
-        const points = feature.geometry;
-        let minX=Infinity,minZ=Infinity,maxX=-Infinity,maxZ=-Infinity;
-        let x=0,z=0;
-        for (const point of points) {
-          minX=Math.min(minX,point.x); maxX=Math.max(maxX,point.x);
-          minZ=Math.min(minZ,point.z); maxZ=Math.max(maxZ,point.z);
-          x+=point.x/points.length; z+=point.z/points.length;
-        }
-        const sourceSize = template.bounds.getSize(new THREE.Vector3());
-        const width=Math.max(7,maxX-minX), depth=Math.max(7,maxZ-minZ);
-        const height=THREE.MathUtils.clamp(feature.height ?? (Number(feature.tags?.["building:levels"] ?? 0) || 5)*3,7,72);
-        const seed=Math.abs(Number(feature.id)||index+1);
-        const rotation=(seed%2)*Math.PI/2;
-        const ground=TerrainBuilder.heightAt(x,z);
-        dummy.position.set(x,ground,z);
-        dummy.rotation.set(0,rotation,0);
-        dummy.scale.set(width/sourceSize.x,height/sourceSize.y,depth/sourceSize.z);
-        dummy.updateMatrix();
-        mesh.setMatrixAt(index,dummy.matrix);
-      });
-      mesh.instanceMatrix.needsUpdate = true;
-      group.add(mesh);
     }
   }
 
@@ -487,6 +401,7 @@ export class ChunkManager {
       post.position.set(point.x, y + 1.7, point.z);
       return post;
     }
+    if (feature.type === "poi" && feature.tags?.amenity === "bench") return parkBench(point.x, point.z);
     if (feature.type === "poi") {
       const marker = new THREE.Group();
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 2.2, 6), lampMaterial);
@@ -597,6 +512,8 @@ export class ChunkManager {
       else geometry.computeVertexNormals();
       group.add(new THREE.Mesh(geometry, roadMarking));
     }
+    const bridge = bridgeDetails(a,b,width,tags);
+    if (bridge) group.add(bridge);
     return group;
   }
 
@@ -657,7 +574,9 @@ export class ChunkManager {
       mesh.position.y = base;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
-      return mesh;
+      const details = retailDetails(points, feature.tags ?? {}, feature.name ?? "", base, feature.height ?? 9);
+      if (!details) return mesh;
+      const building = new THREE.Group(); building.add(mesh, details); return building;
     }
 
     const geometry = new THREE.ShapeGeometry(shape);
@@ -666,7 +585,7 @@ export class ChunkManager {
     const isBeach = feature.type === "beach";
     if (!isWater) drapeSurface(geometry, isBeach ? 0.035 : 0.11);
     const mesh = new THREE.Mesh(geometry, isWater ? waterMaterial : isBeach ? sandMaterial : parkMaterial);
-    mesh.position.y = TerrainBuilder.heightAt(center.x, center.z) + (isWater ? 0.25 : isBeach ? 0.045 : 0.11);
+    mesh.position.y = isWater ? TerrainBuilder.heightAt(center.x, center.z) + 0.25 : 0;
     mesh.receiveShadow = true;
     return mesh;
   }

@@ -1,4 +1,7 @@
 import * as THREE from "three";
+import { Atmosphere } from "./Atmosphere";
+import { benchColliders, railColliders } from "../world/map-style.js";
+import { SkidMarks } from "../game/SkidMarks";
 import { ChunkManager } from "./ChunkManager";
 import { TerrainBuilder } from "../world/TerrainBuilder";
 import { Player } from "../entities/Player";
@@ -19,6 +22,7 @@ import type { WorldPosition } from "../types";
 type CityData = {
   roads: Array<{ pts: [number, number][]; kind: string; width?: number; name?: string | null; oneway?: boolean; bridge?: boolean; tunnel?: boolean; layer?: number; id?: number }>;
   buildings: Array<{ pts: [number, number][]; h: number }>;
+  benches?: [number, number][];
   trees?: [number, number][];
   lamps?: [number, number][];
   signals?: [number, number][];
@@ -78,6 +82,9 @@ export class Engine {
   readonly camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 5200);
   readonly renderer: THREE.WebGLRenderer;
   private clock = new THREE.Clock();
+  private atmosphere: Atmosphere;
+  private skidMarks: SkidMarks;
+  private quality: "low" | "medium" | "high" = "high";
   private player: Player;
   private chunks: ChunkManager;
   private callback?: (position: GameHudState) => void;
@@ -122,28 +129,14 @@ export class Engine {
     this.scene.add(this.player.object);
     this.scene.add(this.player.pedestrian);
     addEventListener("resize", this.resize);
-    this.lights();
+    this.atmosphere = new Atmosphere(this.scene);
+    this.skidMarks = new SkidMarks(this.scene);
     addEventListener("keydown", this.onEconomyKey);
   }
 
   private onEconomyKey = (event: KeyboardEvent) => {
     if (event.code === "KeyE" && !event.repeat && !(event.target instanceof HTMLInputElement)) this.walletPickupRequested = true;
   };
-
-  private lights() {
-    this.scene.add(new THREE.HemisphereLight(0xd8efff, 0x65705c, 1.8));
-    const sun = new THREE.DirectionalLight(0xffe2b0, 2.8);
-    sun.position.set(-180, 260, 120);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.camera.left = -300;
-    sun.shadow.camera.right = 300;
-    sun.shadow.camera.top = 300;
-    sun.shadow.camera.bottom = -300;
-    sun.shadow.camera.far = 700;
-    sun.shadow.bias = -0.00015;
-    this.scene.add(sun);
-  }
 
   async loadWorld(progress: (message: string) => void) {
     const base = import.meta.env.BASE_URL;
@@ -178,6 +171,16 @@ export class Engine {
       if (!this.world.onRoad(x, y, 0.15)) props.push({ x, y, kind: "lamp" });
     }
     this.world.registerProps(props);
+    // Register once from canonical data, not from streamed meshes (no duplicates on revisits).
+    for (const [x,y] of city.benches ?? []) this.world.registerProps(benchColliders(x,y));
+    for (const road of city.roads) {
+      if (!road.bridge || road.tunnel) continue;
+      for (let i=1; i<road.pts.length; i++) {
+        const a=road.pts[i-1], b=road.pts[i];
+        this.world.registerProps(railColliders({x:a[0],z:-a[1]}, {x:b[0],z:-b[1]}, road.width ?? 5,
+          (x: number,z: number) => surfaceHeight(x,z)));
+      }
+    }
     this.player.setWorld(this.world);
     this.chunks.setCollisionWorld(this.world);
 
@@ -206,11 +209,13 @@ export class Engine {
   setSensitivity(value: number) { this.player.setSensitivity(value); }
 
   setGraphicsQuality(quality: "low" | "medium" | "high") {
+    this.quality = quality;
+    this.atmosphere.setQuality(quality);
     const ratio = quality === "low" ? 1 : quality === "medium" ? Math.min(devicePixelRatio, 1.25) : Math.min(devicePixelRatio, 1.5);
     this.renderer.setPixelRatio(ratio);
     this.renderer.shadowMap.enabled = quality !== "low";
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.scene.fog = new THREE.Fog(0x9bbbc1, quality === "low" ? 800 : 1000, quality === "low" ? 3200 : 4200);
+
   }
 
   requestService(type: "police" | "ambulance" | "fire" | "taxi") {
@@ -322,6 +327,9 @@ export class Engine {
       isOnFoot: this.player.isOnFoot,
       nearVehicle: this.player.isOnFoot && Math.hypot(playerX - car.x, playerY - car.y) < 5.5
     });
+    this.atmosphere.update(this.gameHours, this.camera.position, this.player.isOnFoot ? this.player.pedestrian.position : this.player.object.position);
+    this.skidMarks.update(car.x, car.y, car.heading, this.player.object.position.y,
+      this.quality !== "low" && !this.player.isOnFoot && this.player.isDrifting && this.player.speedKmh > 18 && !car.inWater && !car.airborne);
     this.renderer.render(this.scene, this.camera);
   };
 
@@ -329,6 +337,6 @@ export class Engine {
     this.camera.aspect = innerWidth / innerHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(innerWidth, innerHeight);
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    this.setGraphicsQuality(this.quality);
   };
 }
