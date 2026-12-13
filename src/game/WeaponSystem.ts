@@ -26,7 +26,8 @@ export class WeaponSystem {
   private flash:THREE.PointLight;
   private onCrime:()=>void;
   private loader=new GLTFLoader();
-  private audio:AudioContext|null=null;\n  private soundPlayers=new Map<number,HTMLAudioElement>();
+  private audio:AudioContext|null=null;
+  private soundPlayers=new Map<number,HTMLAudioElement>();
 
   constructor(scene:THREE.Scene,vehicle:THREE.Group,onCrime:()=>void){
     this.scene=scene;this.vehicle=vehicle;this.onCrime=onCrime;
@@ -113,7 +114,15 @@ export class WeaponSystem {
     this.fire();
   };
 
-  private sound(){
+  private sound(index:number){
+    const url=index===6?"https://sfxmint.com/dl/shotgun-01.mp3":index>=4?"https://sfxmint.com/dl/automatic-gunfire-01.mp3":"https://sfxmint.com/dl/impact-gunshot-08.mp3";
+    let player=this.soundPlayers.get(index);
+    if(!player){player=new Audio(url);player.preload="auto";player.volume=.58;this.soundPlayers.set(index,player);}
+    player.currentTime=0;
+    void player.play().catch(()=>this.synthSound());
+  }
+
+  private synthSound(){
     try{
       this.audio??=new AudioContext();if(this.audio.state==="suspended")void this.audio.resume();
       const ctx=this.audio,now=ctx.currentTime;
@@ -127,7 +136,6 @@ export class WeaponSystem {
       low.gain.setValueAtTime(.22,now);low.gain.exponentialRampToValueAtTime(.001,now+.11);thump.connect(low).connect(ctx.destination);thump.start(now);thump.stop(now+.12);
     }catch{}
   }
-
   private fire(){
     if(this.cooldown>0)return;
     const weapon=WEAPONS[this.selected];this.cooldown=weapon.rate;
