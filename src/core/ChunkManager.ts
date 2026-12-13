@@ -16,7 +16,7 @@ type Feature = {
   tags?: Record<string, string>;
 };
 type ChunkData = { features?: Feature[] };
-type WorldIndex = { chunks: string[]; chunkSize?: number };
+type WorldIndex = { chunks: string[]; chunkSize?: number; bundles?: Record<string, string> };
 type CollisionWorld = { onRoad?: (x: number, y: number, margin?: number) => boolean };
 type RoadSegment = { a: Point; b: Point; tags?: Record<string, string> };
 type Loaded = { group: THREE.Group; features: number; data: ChunkData; roads: RoadSegment[]; detailed: boolean };
@@ -79,6 +79,8 @@ export class ChunkManager {
   private loaded = new Map<string, Loaded>();
   private pending = new Map<string, Promise<void>>();
   private available = new Set<string>();
+  private bundleFiles = new Map<string, string>();
+  private bundleCache = new Map<string, Promise<Record<string, ChunkData>>>();
   private indexReady = false;
   private useIndex = false;
   private center = "";
@@ -162,6 +164,7 @@ export class ChunkManager {
       if (!response.ok) return;
       const index = await response.json() as WorldIndex;
       this.available = new Set(index.chunks ?? []);
+      this.bundleFiles = new Map(Object.entries(index.bundles ?? {}));
       this.chunkSize = index.chunkSize ?? 500;
       this.useIndex = true;
     } catch (error) {
@@ -233,9 +236,30 @@ export class ChunkManager {
 
   private async load(id: string) {
     try {
-      const response = await fetch(`${import.meta.env.BASE_URL}data/chunks/${id.replace(":", "_")}.json`);
-      if (!response.ok) return;
-      const data = await response.json() as ChunkData;
+      const chunkKey = id.replace(":", "_");
+      let data: ChunkData | undefined;
+      const bundlePath = this.bundleFiles.get(chunkKey);
+      if (bundlePath) {
+        let bundleTask = this.bundleCache.get(bundlePath);
+        if (!bundleTask) {
+          bundleTask = fetch(`${import.meta.env.BASE_URL}data/${bundlePath}`).then(async response => {
+            if (!response.ok) throw new Error(`HTTP ${response.status} loading ${bundlePath}`);
+            return await response.json() as Record<string, ChunkData>;
+          }).catch(error => {
+            this.bundleCache.delete(bundlePath);
+            throw error;
+          });
+          this.bundleCache.set(bundlePath, bundleTask);
+        }
+        const bundle = await bundleTask;
+        data = bundle[chunkKey];
+      } else {
+        // Backward compatibility with older published world-index/chunk layouts.
+        const response = await fetch(`${import.meta.env.BASE_URL}data/chunks/${chunkKey}.json`);
+        if (!response.ok) return;
+        data = await response.json() as ChunkData;
+      }
+      if (!data) return;
       const group = new THREE.Group();
       const roads: RoadSegment[] = [];
       const batches = new Map<string, GeometryBatch>();
