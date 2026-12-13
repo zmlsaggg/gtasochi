@@ -12,6 +12,7 @@ import { createTraffic } from "../lux/game/traffic.js";
 import { createPolice } from "../lux/game/police.js";
 import { createPedestrians } from "../lux/game/pedestrians.js";
 import { createVehicleBodies } from "../lux/game/vehicle-bodies.js";
+import { createServices } from "../lux/game/services.js";
 import type { WorldPosition } from "../types";
 
 type CityData = {
@@ -81,6 +82,7 @@ export class Engine {
   private police: any = null;
   private crowd: any = null;
   private vehicleBodies: any = null;
+  private services: any = null;
   private spawn: { x: number; y: number; heading: number } | null = null;
   private clockSeconds = 0;
   private gameHours = 19.2;
@@ -162,9 +164,19 @@ export class Engine {
     this.police = createPolice(this.world, this.scene, makeCar, this.signals);
     this.traffic = createTraffic(this.world, this.scene, this.signals);
     this.vehicleBodies = createVehicleBodies(this.player.state, this.traffic, this.police);
+    this.services = createServices(this.world, this.scene, makeCar);
 
     progress(`Большой Сочи готов · ${count.toLocaleString("ru-RU")} объектов загружено`);
     progress("WASD — ехать · Space — ручник · C — камера сверху · колесо — зум");
+  }
+
+  requestService(type: "police" | "ambulance" | "fire" | "taxi") {
+    if (!this.services || !this.police) return { ok:false, message:"Городские службы ещё загружаются" };
+    if (type === "police") {
+      this.police.call(this.player.state);
+      return { ok:true, message:"Полиция приняла вызов и начала преследование" };
+    }
+    return this.services.call(type, this.player.state);
   }
 
   setUpdateCallback(fn: (position: GameHudState) => void) {
@@ -199,6 +211,7 @@ export class Engine {
     // 4. Police pursues and charges the player for collisions/red lights/speeding. Contacts are
     //    resolved before rendering so the car and NPCs never visually lag one physics step behind.
     this.police.update(dt, car, this.crowd, this.clockSeconds, this.traffic, nightFactor(this.gameHours));
+    this.services.update(dt, car, this.clockSeconds);
     this.police.resolveContacts(car, this.traffic);
     this.traffic.collideWith(car);
     bodies = this.vehicleBodies.update(true);
