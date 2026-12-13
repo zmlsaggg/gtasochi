@@ -39,7 +39,9 @@ export type GameHudState = WorldPosition & {
   gameHours: number;
   serviceStatus: string | null;
   cash: number;
-  nearbyWallet: boolean;\n  isOnFoot: boolean;\n  nearVehicle: boolean;
+  nearbyWallet: boolean;
+  isOnFoot: boolean;
+  nearVehicle: boolean;
 };
 
 function findSpawn(world: SochiWorld) {
@@ -117,7 +119,8 @@ export class Engine {
       return this.crowd?.shoot ? this.crowd.shoot(origin.x, -origin.z, Math.atan2(-direction.z, direction.x), range) : 0;
     });
     this.chunks = new ChunkManager(this.scene);
-    this.scene.add(this.player.object);\n    this.scene.add(this.player.pedestrian);
+    this.scene.add(this.player.object);
+    this.scene.add(this.player.pedestrian);
     addEventListener("resize", this.resize);
     this.lights();
     addEventListener("keydown", this.onEconomyKey);
@@ -148,7 +151,13 @@ export class Engine {
     this.scene.add(await TerrainBuilder.create());
 
     progress("Строим дорожный граф Большого Сочи…");
-    progress("Загружаем базу дорог и зданий…");\n    const controller = new AbortController();\n    const timeout = window.setTimeout(() => controller.abort(), 25000);\n    let response: Response;\n    try { response = await fetch(`${base}data/city.json`, { cache: "no-cache", signal: controller.signal }); }\n    catch (error) { throw new Error(error instanceof DOMException && error.name === "AbortError" ? "Загрузка карты превысила 25 секунд. Проверьте соединение и попробуйте ещё раз." : `Не удалось получить карту города: ${error instanceof Error ? error.message : String(error)}`); }\n    finally { clearTimeout(timeout); }
+    progress("Загружаем базу дорог и зданий…");
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 25000);
+    let response: Response;
+    try { response = await fetch(`${base}data/city.json`, { cache: "no-cache", signal: controller.signal }); }
+    catch (error) { throw new Error(error instanceof DOMException && error.name === "AbortError" ? "Загрузка карты превысила 25 секунд. Проверьте соединение и попробуйте ещё раз." : `Не удалось получить карту города: ${error instanceof Error ? error.message : String(error)}`); }
+    finally { clearTimeout(timeout); }
     if (!response.ok) throw new Error(`Sochi world database is missing (HTTP ${response.status}). Rebuild the OSM snapshot before deploying.`);
     const city = await response.json() as CityData;
     this.world = buildWorld(city);
@@ -249,7 +258,8 @@ export class Engine {
       this.scene.add(mesh);
       this.wallets.push({ x: ped.x, y: ped.y, value, mesh });
     }
-    let nearbyWallet = false;\n    const playerX = this.player.position.x, playerY = -this.player.position.z;
+    let nearbyWallet = false;
+    const playerX = this.player.position.x, playerY = -this.player.position.z;
     for (let i = this.wallets.length - 1; i >= 0; i--) {
       const wallet = this.wallets[i];
       wallet.mesh.rotation.y += dt * 0.7;
