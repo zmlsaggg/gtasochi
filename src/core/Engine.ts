@@ -318,7 +318,9 @@ export class Engine {
       gameHours: this.gameHours,
       serviceStatus: latestService ? `${latestService.spec.label} · ${latestService.status === "arrived" ? "прибыла" : "в пути"}` : null,
       cash: this.cash,
-      nearbyWallet
+      nearbyWallet,
+      isOnFoot: this.player.isOnFoot,
+      nearVehicle: this.player.isOnFoot && Math.hypot(playerX - car.x, playerY - car.y) < 5.5
     });
     this.renderer.render(this.scene, this.camera);
   };
