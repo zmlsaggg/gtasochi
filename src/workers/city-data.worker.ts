@@ -1,12 +1,13 @@
 type CityData={roads:unknown[];buildings:unknown[];trees?:[number,number][];lamps?:[number,number][];signals?:[number,number][]};
-self.onmessage=async(event:MessageEvent<{url:string}>)=>{
+const workerScope=self as unknown as {onmessage:((event:MessageEvent<{url:string}>)=>void)|null;postMessage:(value:unknown)=>void};
+workerScope.onmessage=async(event)=>{
  const {url}=event.data;
  try{
   const response=await fetch(url,{cache:"force-cache"});
   if(!response.ok)throw new Error("HTTP "+response.status+" while loading city snapshot");
-  const text=await response.text();
-  const city=JSON.parse(text) as CityData;
+  const source=await response.text();
+  const city=JSON.parse(source) as CityData;
   if(!Array.isArray(city.roads)||!Array.isArray(city.buildings))throw new Error("City snapshot has an invalid schema");
-  self.postMessage({ok:true,city});
- }catch(error){self.postMessage({ok:false,error:error instanceof Error?error.message:String(error)});}
+  workerScope.postMessage({ok:true,city});
+ }catch(error){workerScope.postMessage({ok:false,error:error instanceof Error?error.message:String(error)});}
 };
