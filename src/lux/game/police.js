@@ -264,6 +264,14 @@ export function createPolice(world, scene, makeCar, signals) {
   return {
     state,
     cops,
+    call(player) {
+      state.heat = Math.max(state.heat, 30);
+      if (state.stars === 0) {
+        state.stars = 1;
+        dispatch(player);
+      }
+      say("Emergency call received — police responding");
+    },
 
     /** Called when the player's car is close enough to a pedestrian to have hit them. */
     knock(ped, player) {
