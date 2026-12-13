@@ -299,14 +299,19 @@ export class ChunkManager {
     return this.buildingTemplatePromise;
   }
 
-  private hasRealBuildingModel(feature: Feature) {
-    return !!this.buildingTemplates[classifyBuilding(feature)] && feature.geometry.length >= 4;
+  private shouldUseRealBuildingModel(feature: Feature) {
+    let seed = 7;
+    for (const char of String(feature.id)) seed = (Math.imul(seed, 31) + char.charCodeAt(0)) >>> 0;
+    return seed % 4 === 0;
   }
 
+  private hasRealBuildingModel(feature: Feature) {
+    return !!this.buildingTemplates[classifyBuilding(feature)] && feature.geometry.length >= 4 && this.shouldUseRealBuildingModel(feature);
+  }
   private addRealBuildingModels(group: THREE.Group, features: Feature[]) {
     const byEra: Record<BuildingEra,Feature[]> = { soviet:[], modern:[], historic:[] };
     for (const feature of features) {
-      if (feature.type !== "building" || feature.geometry.length < 4) continue;
+      if (feature.type !== "building" || feature.geometry.length < 4 || !this.shouldUseRealBuildingModel(feature)) continue;
       const era = classifyBuilding(feature);
       if (this.buildingTemplates[era]) byEra[era].push(feature);
     }
