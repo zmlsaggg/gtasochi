@@ -144,15 +144,19 @@ export class Engine {
 
     progress("Строим дорожный граф Большого Сочи…");
     progress("Получаем карту Сочи: дороги, кварталы и здания…");
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => controller.abort(), 25000);
-    let response: Response;
-    try { response = await fetch(`${base}data/city.json`, { cache: "force-cache", signal: controller.signal }); }
-    catch (error) { throw new Error(error instanceof DOMException && error.name === "AbortError" ? "Загрузка карты превысила 25 секунд. Проверьте соединение и попробуйте ещё раз." : `Не удалось получить карту города: ${error instanceof Error ? error.message : String(error)}`); }
-    finally { clearTimeout(timeout); }
-    if (!response.ok) throw new Error(`Sochi world database is missing (HTTP ${response.status}). Rebuild the OSM snapshot before deploying.`);
-    progress("Разбираем дорожную сеть и контуры кварталов…");
-    const city = await response.json() as CityData;
+    progress("Получаем снимок города в фоновом потоке…");
+    const city = await new Promise<CityData>((resolve,reject)=>{
+      const worker=new Worker(new URL("../workers/city-data.worker.ts",import.meta.url),{type:"module"});
+      const timeout=window.setTimeout(()=>{worker.terminate();reject(new Error("Загрузка карты превысила 45 секунд. Проверьте соединение и попробуйте ещё раз."));},45000);
+      worker.onmessage=(event:MessageEvent<{ok:boolean;city?:CityData;error?:string}>)=>{
+        clearTimeout(timeout);worker.terminate();
+        if(event.data.ok&&event.data.city)resolve(event.data.city);
+        else reject(new Error("Не удалось разобрать базу города: "+(event.data.error??"неизвестная ошибка")));
+      };
+      worker.onerror=event=>{clearTimeout(timeout);worker.terminate();reject(new Error("Фоновый обработчик карты завершился с ошибкой: "+event.message));};
+      worker.postMessage({url:`${base}data/city.json`});
+    });
+    progress("Город загружен в фоне. Строим дорожный граф и коллизии…");
     progress("Связываем перекрёстки и рассчитываем коллизии…");
     await new Promise<void>(resolve => setTimeout(resolve, 0));
     this.world = buildWorld(city);
