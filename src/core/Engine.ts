@@ -6,6 +6,12 @@ import { buildWorld } from "../lux/world/model.js";
 import { configureTerrain, surfaceHeight, surfaceNormal } from "../lux/world/terrain.js";
 import { setGroundSampler, setNormalSampler } from "../lux/world/ground.js";
 import { roadUnder } from "../lux/game/car.js";
+import { makeCar } from "../lux/render/car.js";
+import { createSignals } from "../lux/game/signals.js";
+import { createTraffic } from "../lux/game/traffic.js";
+import { createPolice } from "../lux/game/police.js";
+import { createPedestrians } from "../lux/game/pedestrians.js";
+import { createVehicleBodies } from "../lux/game/vehicle-bodies.js";
 import type { WorldPosition } from "../types";
 
 type CityData = {
@@ -13,9 +19,21 @@ type CityData = {
   buildings: Array<{ pts: [number, number][]; h: number }>;
   trees?: [number, number][];
   lamps?: [number, number][];
+  signals?: [number, number][];
 };
 
 type SochiWorld = ReturnType<typeof buildWorld>;
+export type GameHudState = WorldPosition & {
+  speedKmh: number;
+  stars: number;
+  message: string;
+  drifting: boolean;
+  bustProgress: number;
+  cars: number;
+  peds: number;
+  roadName: string | null;
+  gameHours: number;
+};
 
 function findSpawn(world: SochiWorld) {
   const nearest = roadUnder(world, 0, 0, 1800);
@@ -39,6 +57,13 @@ function findSpawn(world: SochiWorld) {
   return best;
 }
 
+function nightFactor(hours: number) {
+  if (hours < 5 || hours >= 21) return 1;
+  if (hours < 7) return (7 - hours) / 2;
+  if (hours < 18) return 0;
+  return (hours - 18) / 3;
+}
+
 export class Engine {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 5200);
@@ -46,9 +71,17 @@ export class Engine {
   private clock = new THREE.Clock();
   private player: Player;
   private chunks: ChunkManager;
-  private callback?: (position: WorldPosition) => void;
+  private callback?: (position: GameHudState) => void;
   private running = false;
   private world: SochiWorld | null = null;
+  private signals: any = null;
+  private traffic: any = null;
+  private police: any = null;
+  private crowd: any = null;
+  private vehicleBodies: any = null;
+  private spawn: { x: number; y: number; heading: number } | null = null;
+  private clockSeconds = 0;
+  private gameHours = 19.2;
 
   constructor(canvas: HTMLCanvasElement) {
     this.scene.background = new THREE.Color(0x9bbbc1);
@@ -94,12 +127,14 @@ export class Engine {
     const city = await response.json() as CityData;
     this.world = buildWorld(city);
     configureTerrain(this.world);
-    // The simulation and visual car alignment both read the exact same ground/bridge sampler.
+
+    // Every moving system and the ground renderer share the same ground/bridge height and normal.
     setGroundSampler((x, y, reference) => surfaceHeight(x, -y, reference));
     setNormalSampler((x, y, reference) => surfaceNormal(x, -y, reference));
 
-    // Every mapped tree and lamp that is rendered is also a physical obstacle. Keep those
-    // positions out of carriageways so an OSM tree node cannot become an invisible roadblock.
+    // What is rendered as a mapped tree/lamp is also registered as a collision obstacle. Objects
+    // inside the carriageway are excluded in both systems, so an OSM survey point cannot become
+    // an invisible roadblock.
     const props: Array<{ x: number; y: number; kind: string }> = [];
     for (const [x, y] of city.trees ?? []) {
       if (!this.world.onRoad(x, y, 0.25)) props.push({ x, y, kind: "tree" });
@@ -111,22 +146,26 @@ export class Engine {
     this.player.setWorld(this.world);
     this.chunks.setCollisionWorld(this.world);
 
-    progress("Открываем улицы, дома и окружение вокруг машины…");
-    const count = await this.chunks.loadAround(this.player.position);
+    progress("Подбираем точку старта на реальной дороге…");
     const spawn = findSpawn(this.world);
-    if (spawn) {
-      this.player.setSpawn(spawn.x, -spawn.y, spawn.heading);
-      await this.chunks.update(this.player.position, true);
-      progress(`Нашли настоящую улицу · ${Math.round(spawn.distance)} м от центра Сочи`);
-    } else {
-      throw new Error("No drivable OSM road was found near the Sochi spawn point.");
-    }
+    if (!spawn) throw new Error("No drivable OSM road was found near the Sochi spawn point.");
+    this.spawn = spawn;
+    this.player.setSpawn(spawn.x, -spawn.y, spawn.heading);
+    const count = await this.chunks.loadAround(this.player.position);
 
-    progress(`Большой Сочи готов · ${count.toLocaleString("ru-RU")} объектов предварительно загружено`);
-    progress("WASD — управление · Space — ручник · C — камера");
+    progress("Запускаем городской трафик, светофоры и пешеходов…");
+    this.signals = createSignals(this.world);
+    this.world.signalState = this.signals;
+    this.crowd = createPedestrians(this.world, this.scene, this.signals);
+    this.police = createPolice(this.world, this.scene, makeCar, this.signals);
+    this.traffic = createTraffic(this.world, this.scene, this.signals);
+    this.vehicleBodies = createVehicleBodies(this.player.state, this.traffic, this.police);
+
+    progress(`Большой Сочи готов · ${count.toLocaleString("ru-RU")} объектов загружено`);
+    progress("WASD — ехать · Space — ручник · C — камера сверху · колесо — зум");
   }
 
-  setUpdateCallback(fn: (position: WorldPosition) => void) {
+  setUpdateCallback(fn: (position: GameHudState) => void) {
     this.callback = fn;
   }
 
@@ -139,9 +178,55 @@ export class Engine {
 
   private frame = () => {
     const dt = Math.min(this.clock.getDelta(), 0.05);
-    this.player.update(dt);
-    void this.chunks.update(this.player.position);
-    this.callback?.(this.player.position);
+    this.gameHours = (this.gameHours + dt / 60) % 24;
+    this.clockSeconds += dt;
+
+    // 1. Player and vertical support use the shared road/terrain collision model.
+    this.player.updateSimulation(dt);
+    const car = this.player.state;
+    const eye = this.player.cameraEye;
+
+    // 2. People react to last frame's vehicle positions and rebuild their local spatial grid.
+    let bodies = this.vehicleBodies.update(true);
+    this.crowd.update(dt, car, this.clockSeconds, eye, bodies);
+
+    // 3. Traffic reads the pedestrian grid, follows real road edges, observes signal phases,
+    //    keeps headway and yields to police sirens.
+    this.traffic.update(dt, car, this.clockSeconds, eye, this.crowd);
+
+    // 4. Police pursues and charges the player for collisions/red lights/speeding. Contacts are
+    //    resolved before rendering so the car and NPCs never visually lag one physics step behind.
+    this.police.update(dt, car, this.crowd, this.clockSeconds, this.traffic, nightFactor(this.gameHours));
+    this.police.resolveContacts(car, this.traffic);
+    this.traffic.collideWith(car);
+    bodies = this.vehicleBodies.update(true);
+    this.crowd.resolveContacts(bodies);
+
+    // Busted is consumed here, just like the donor game's main loop. Keep the simulation object
+    // stable so vehicle-body snapshots retain their player reference through a respawn.
+    if (this.police.state.busted && this.spawn) {
+      this.police.state.busted = false;
+      this.player.setSpawn(this.spawn.x, -this.spawn.y, this.spawn.heading);
+    }
+
+    // 5. Publish final transforms, then render the streamed city and instanced traffic/crowd.
+    this.player.updatePresentation(dt);
+    const playerPosition = this.player.position;
+    void this.chunks.update(playerPosition);
+    this.traffic.render(this.player.cameraEye);
+    this.crowd.render(this.player.cameraEye);
+    this.callback?.({
+      ...playerPosition,
+      speedKmh: this.player.speedKmh,
+      stars: this.police.state.stars,
+      message: this.police.state.message,
+      drifting: this.player.isDrifting,
+      bustProgress: this.police.state.cornered / 8,
+      cars: this.traffic.cars.length,
+      peds: this.crowd.peds.length,
+      roadName: this.player.roadName,
+      gameHours: this.gameHours
+    });
     this.renderer.render(this.scene, this.camera);
   };
 
