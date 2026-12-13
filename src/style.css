@@ -22,3 +22,38 @@
 .gts-call-result{min-height:18px;margin:12px 0 0;color:#a8d7b5;font-size:12px}
 .gts-call-result.error{color:#ff9b88}
 @media(max-width:700px){.gts-minimap{width:132px;height:132px;left:12px;bottom:62px}.gts-map-panel.open{inset:2vh 2vw;padding:10px}.gts-phone.open{right:10px}.gts-map-panel header{font-size:12px}.gts-map-panel header span{font-size:8px}}
+
+.gts-menu{position:fixed;inset:0;z-index:40;display:none;overflow:hidden;color:#f5f0df;background:linear-gradient(110deg,rgba(6,12,16,.96) 0%,rgba(9,18,23,.82) 48%,rgba(17,29,30,.5) 100%),radial-gradient(ellipse at 75% 65%,#9b6b3b55,transparent 52%),linear-gradient(150deg,#263f43,#0b1115 72%);font-family:Oswald,Arial,sans-serif}
+.gts-menu.open{display:block}.gts-menu:before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,transparent 0 3px,#ffffff06 4px),linear-gradient(90deg,transparent 49.9%,#ffffff12 50%,transparent 50.1%);pointer-events:none}
+.gts-menu-top,.gts-menu-bottom{position:absolute;left:4vw;right:4vw;display:flex;justify-content:space-between;font:10px 'Roboto Mono',monospace;letter-spacing:.18em;color:#d4c49a}
+.gts-menu-top{top:28px}.gts-menu-top a,.gts-menu a{color:#e7c56e;text-decoration:none}.gts-menu-bottom{bottom:25px;color:#aab5ad}
+.gts-menu-main{position:absolute;left:10vw;top:50%;transform:translateY(-50%);max-width:660px}
+.gts-menu-kicker{font:11px 'Roboto Mono',monospace;letter-spacing:.3em;color:#d7b86d}
+.gts-menu-main h1{font-size:clamp(54px,9vw,116px);line-height:.82;letter-spacing:-.045em;margin:20px 0 16px;text-shadow:0 12px 50px #000}
+.gts-menu-main h1 em{font-style:normal;color:#e4c477}
+.gts-menu-main p{font:12px 'Roboto Mono',monospace;letter-spacing:.55em;color:#d7d4c7}
+.gts-menu-actions{display:flex;flex-direction:column;align-items:flex-start;gap:8px;margin-top:38px}
+.gts-menu button{cursor:pointer;color:#f4ecd8;background:transparent;border:1px solid #d5bd7770;padding:13px 22px;min-width:240px;text-align:left;font:600 13px Oswald,sans-serif;letter-spacing:.15em;transition:background .15s,border-color .15s}
+.gts-menu button:hover:not(:disabled){background:#d6b86c22;border-color:#e8c66e}
+.gts-menu button:disabled{opacity:.55;cursor:wait}
+.gts-settings,.gts-credits{display:none;position:absolute;right:7vw;top:50%;transform:translateY(-50%);width:min(390px,86vw);padding:24px;background:#0b1417ed;border:1px solid #d6bd7780;box-shadow:0 25px 80px #000b}
+.gts-settings.visible,.gts-credits.visible{display:block}
+.gts-settings header,.gts-credits header{display:flex;justify-content:space-between;align-items:center;margin-bottom:25px;color:#e8c66e;letter-spacing:.16em}
+.gts-settings header button,.gts-credits header button{min-width:auto;padding:7px 10px}
+.gts-settings label{display:block;margin:20px 0;color:#e8e2d4;font:11px 'Roboto Mono',monospace;letter-spacing:.1em}
+.gts-settings select,.gts-settings input{display:block;width:100%;margin-top:12px;background:#101d20;color:#f5f0df;border:1px solid #ffffff35;padding:10px}
+.gts-settings output{float:right;color:#e8c66e}.gts-settings p,.gts-credits p,.gts-credits small{font:11px/1.7 'Roboto Mono',monospace;color:#aeb8b1}
+.gts-credits a{color:#e8c66e}.gts-credits button{margin:12px 0}
+.gts-weapon-wheel{position:fixed;left:50%;bottom:12%;transform:translate(-50%,18px);opacity:0;pointer-events:none;transition:opacity .15s,transform .15s;background:#081114dd;border:1px solid #d6bd7780;padding:15px 20px;min-width:min(620px,92vw);text-align:center;backdrop-filter:blur(12px)}
+.gts-weapon-wheel.visible{opacity:1;transform:translate(-50%,0)}
+.gts-weapon-title,.gts-weapon-hint{font:9px 'Roboto Mono',monospace;letter-spacing:.2em;color:#d8c68f}
+.gts-weapon-slots{display:flex;justify-content:center;gap:6px;margin:12px 0}
+.gts-weapon-slot{display:flex;flex-direction:column;gap:7px;min-width:62px;padding:9px 5px;color:#c5c7bc;background:#ffffff09;border:1px solid #ffffff18;font-size:10px}
+.gts-weapon-slot b{font-size:16px;color:#e5c573}.gts-weapon-slot.selected{background:#d6b86c2b;border-color:#e8c66e;color:#fff}
+.gts-radio{display:none;position:fixed;right:26px;bottom:72px;z-index:24;width:min(330px,calc(100vw - 32px));padding:18px;background:#0b1518f2;border:1px solid #d6bd7780;box-shadow:0 16px 55px #000b;pointer-events:auto}
+.gts-radio.open{display:block}.gts-radio header{display:flex;justify-content:space-between;color:#e8c66e;letter-spacing:.18em}.gts-radio header button{background:transparent;color:#fff;border:0;font-size:23px}
+.gts-radio-sub,.gts-radio-status,.gts-radio small,.gts-radio label{font:10px/1.6 'Roboto Mono',monospace;color:#aab6ae}
+.gts-radio select{width:100%;padding:10px;background:#101d20;color:#f5f0df;border:1px solid #ffffff30}
+.gts-radio-controls{display:flex;gap:8px;margin:12px 0}.gts-radio-controls button{flex:1;padding:10px;background:#d4b568;color:#121719;border:0;font-weight:700;cursor:pointer}
+.gts-radio label{display:block}.gts-radio input{width:100%}
+@media(max-width:700px){.gts-menu-main{left:7vw;right:7vw}.gts-menu-main h1{font-size:clamp(48px,14vw,76px)}.gts-menu-top,.gts-menu-bottom{left:6vw;right:6vw;font-size:8px}.gts-settings,.gts-credits{left:5vw;right:5vw;width:90vw}.gts-weapon-wheel{bottom:18%}.gts-weapon-slots{flex-wrap:wrap}.gts-weapon-slot{min-width:50px}.gts-radio{right:12px;bottom:56px}}
