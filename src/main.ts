@@ -48,7 +48,7 @@ async function startGame(){
    const hud=new GtaHud(hudEl,type=>engine!.requestService(type));
    new RadioPlayer(hudEl);hud.setWorld(engine.getMapEdges());engine!.setUpdateCallback(position=>hud.update(position));
   };
-  await Promise.race([load(),new Promise<never>((_,reject)=>{timer=window.setTimeout(()=>{expired=true;reject(new Error("Не удалось загрузить город за 90 секунд. Нажмите «Повторить загрузку»."));},90000);})]);
+  await Promise.race([load(),new Promise<never>((_,reject)=>{timer=window.setTimeout(()=>{expired=true;reject(new Error("Подготовка города превысила 240 секунд. Проверьте соединение и попробуйте ещё раз."));},240000);})]);
   menu.hide();document.querySelector("#hud")!.classList.remove("hidden");audio.stop();engine!.start();active=true;
   pauseMenu=new PauseMenu({
    onResume:resumeGame,

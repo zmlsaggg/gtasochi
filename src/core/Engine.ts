@@ -198,7 +198,7 @@ export class Engine {
     this.spawn = spawn;
     this.player.setSpawn(spawn.x, -spawn.y, spawn.heading);
     progress("Прокладываем ближайшие улицы и собираем видимые здания…");
-    const count = await this.chunks.loadAround(this.player.position);
+    const count = await this.chunks.loadAround(this.player.position, message => progress(message));
 
     progress("Запускаем городской трафик, светофоры и пешеходов…");
     this.signals = createSignals(this.world);

@@ -333,25 +333,33 @@ function buildForest(bounds) {
   const outer = {minX: minX - FOREST_OUTER, minY: minY - FOREST_OUTER,
                  maxX: maxX + FOREST_OUTER, maxY: maxY + FOREST_OUTER}
   const trees = []
-  // A 3.6m forest grid is appropriate for a small city slice, but quadratic work over a
-  // 70km Greater Sochi bounding square would need billions of tests. Scale the boundary forest
-  // with the world extent; the ring remains impassable to a car without filling the whole square.
   const extent = Math.max(maxX - minX, maxY - minY)
   const spacing = Math.max(FOREST_SPACING, Math.min(60, extent / 1200))
   const jitter = Math.min(FOREST_JITTER, spacing * 0.32)
-  for (let x = outer.minX; x <= outer.maxX; x += spacing) {
-    for (let y = outer.minY; y <= outer.maxY; y += spacing) {
-      // Only the ring: everything strictly inside the inner rectangle is city, and stays city.
-      if (x > inner.minX && x < inner.maxX && y > inner.minY && y < inner.maxY) continue
-      // Thin the innermost rows so the treeline fades in rather than starting as a hedge.
+
+  // Visit only the perimeter band, not the millions of empty cells in the city interior.
+  const nx = Math.floor((outer.maxX - outer.minX) / spacing)
+  const ny = Math.floor((outer.maxY - outer.minY) / spacing)
+  const innerX0 = Math.ceil((inner.minX - outer.minX) / spacing)
+  const innerX1 = Math.floor((inner.maxX - outer.minX) / spacing)
+  const innerY0 = Math.ceil((inner.minY - outer.minY) / spacing)
+  const innerY1 = Math.floor((inner.maxY - outer.minY) / spacing)
+  for (let iy = 0; iy <= ny; iy++) {
+    const y = outer.minY + iy * spacing
+    const fullRow = iy < innerY0 || iy > innerY1
+    const addAt = (ix) => {
+      const x = outer.minX + ix * spacing
       const intoX = Math.min(inner.minX - x, x - inner.maxX)
       const intoY = Math.min(inner.minY - y, y - inner.maxY)
-      const depth = Math.max(intoX, intoY)                 // <0 inside the ring's inner lip
-      if (depth < 20 && rand() > 0.25 + Math.max(0, depth) / 26) continue
-      trees.push([
-        x + (rand() - 0.5) * 2 * jitter,
-        y + (rand() - 0.5) * 2 * jitter,
-      ])
+      const depth = Math.max(intoX, intoY)
+      if (depth < 20 && rand() > 0.25 + Math.max(0, depth) / 26) return
+      trees.push([x + (rand() - 0.5) * 2 * jitter, y + (rand() - 0.5) * 2 * jitter])
+    }
+    if (fullRow) {
+      for (let ix = 0; ix <= nx; ix++) addAt(ix)
+    } else {
+      for (let ix = 0; ix < innerX0; ix++) addAt(ix)
+      for (let ix = innerX1 + 1; ix <= nx; ix++) addAt(ix)
     }
   }
   return trees
@@ -359,7 +367,7 @@ function buildForest(bounds) {
 
 const weldKey = (x, y) => `${Math.round(x / WELD)}:${Math.round(y / WELD)}`
 
-export function buildWorld(city, findel = null) {
+function* buildWorldSteps(city, findel = null) {
   const drivable = city.roads.filter(r => ROAD_KINDS[r.kind]?.drivable && r.pts.length >= 2)
 
   // Junctions are NOT just polyline ends. In OSM a side road habitually meets a main road at a
@@ -367,14 +375,17 @@ export function buildWorld(city, findel = null) {
   // T-junction in the city invisible and the graph in disconnected stubs. A vertex shared by two
   // or more distinct ways is a junction wherever it falls, and roads are split there.
   const sharedBy = new Map()
-  drivable.forEach((road, roadIndex) => {
+  let work = 0
+  for (let roadIndex = 0; roadIndex < drivable.length; roadIndex++) {
+    const road = drivable[roadIndex]
     for (const [x, y] of road.pts) {
       const key = weldKey(x, y)
       const owners = sharedBy.get(key)
       if (owners) owners.add(roadIndex)
       else sharedBy.set(key, new Set([roadIndex]))
+      if (++work % 4096 === 0) yield "Индексируем перекрёстки и дорожные узлы…"
     }
-  })
+  }
   const isJunction = (x, y) => (sharedBy.get(weldKey(x, y))?.size ?? 0) > 1
 
   const nodeSet = new NodeSet()
@@ -421,6 +432,7 @@ export function buildWorld(city, findel = null) {
         addEdge(run, road)
         run = [pt]
       }
+      if (++work % 4096 === 0) yield "Собираем дорожный граф Большого Сочи…"
     }
     addEdge(run, road)
   }
@@ -442,6 +454,7 @@ export function buildWorld(city, findel = null) {
           const bucket = roadCells.get(key)
           if (bucket) bucket.push(seg)
           else roadCells.set(key, [seg])
+          if (++work % 4096 === 0) yield "Готовим коллизии дорог и проездов…"
         }
       }
     }
@@ -484,7 +497,12 @@ export function buildWorld(city, findel = null) {
   // it already hands back its synthetic townhouse footprints through `registerBuildings`. One source
   // of truth: what is drawn is what is collided with.
 
-  const buildings = city.buildings.map((b, id) => ({id, pts: b.pts, h: b.h, aabb: aabbOf(b.pts)}))
+  const buildings = []
+  for (let id = 0; id < city.buildings.length; id++) {
+    const b = city.buildings[id]
+    buildings.push({id, pts: b.pts, h: b.h, aabb: aabbOf(b.pts)})
+    if (id > 0 && id % 2048 === 0) yield "Подготавливаем контуры зданий и столкновения…"
+  }
 
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
   const stretch = (box) => {
@@ -559,6 +577,7 @@ export function buildWorld(city, findel = null) {
         if (bucket) bucket.push(segment)
         else coastCells.set(key, [segment])
       }
+      if (++work % 2048 === 0) yield "Связываем береговую линию и водные зоны…"
     }
   }
   function insidePolygon(x, y, polygon) {
@@ -690,4 +709,25 @@ export function buildWorld(city, findel = null) {
     fountains: city.fountains ?? [],
     squares: city.squares ?? [],
   }
+}
+
+
+// Keep the synchronous API for deterministic unit tests and offline tooling.
+export function buildWorld(city, findel = null) {
+  const iterator = buildWorldSteps(city, findel)
+  let step = iterator.next()
+  while (!step.done) step = iterator.next()
+  return step.value
+}
+
+// Browser startup drains the same deterministic builder in small slices.
+export async function buildWorldAsync(city, findel = null, onProgress = () => {}) {
+  const iterator = buildWorldSteps(city, findel)
+  let step = iterator.next()
+  while (!step.done) {
+    if (step.value) onProgress(step.value)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    step = iterator.next()
+  }
+  return step.value
 }
