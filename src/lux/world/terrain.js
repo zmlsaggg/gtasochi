@@ -122,21 +122,26 @@ export function configureTerrain(world) {
   }
   const groups = new Map();
   for (const edge of world.edges) {
-    edge.bridge = /^Pont /i.test(edge.name ?? '');
-    if (!edge.bridge) continue;
-    if (!groups.has(edge.name)) groups.set(edge.name, []);
-    groups.get(edge.name).push(edge);
+    edge.bridge = !!edge.bridge || /^Pont /i.test(edge.name ?? '');
+    if (!edge.bridge || edge.tunnel) continue;
+    // OSM often leaves bridges unnamed. Group all split graph edges by their source way ID;
+    // never put every unnamed bridge in one bucket (that would join unrelated spans).
+    const key = edge.name ? `name:${edge.name}` : `way:${edge.sourceId ?? edge.id}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(edge);
   }
   for (const edges of groups.values()) {
-    const points = edges.flatMap(e => e.pts);
-    let a = points[0], b = points[1], longest = 0;
-    for (const p of points) for (const q of points) {
-      const d = (p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2;
-      if (d > longest) { longest = d; a = p; b = q; }
-    }
+    const ordered = edges.slice().sort((a, b) => a.id - b.id);
+    const points = ordered.flatMap((edge, index) => index ? edge.pts.slice(1) : edge.pts);
+    if (points.length < 2) continue;
+    // A bridge way is an ordered polyline. Its first and last points are its banks; a linear
+    // interpolation is stable and O(n), unlike an all-pairs farthest-point search on long ways.
+    const a = points[0], b = points[points.length - 1];
+    const dx = b[0] - a[0], dy = b[1] - a[1], length2 = dx * dx + dy * dy;
+    if (length2 < 1) continue;
     const ha = groundHeight(a[0], -a[1]), hb = groundHeight(b[0], -b[1]);
     const height = p => {
-      const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / longest));
+      const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length2));
       return ha + (hb - ha) * t;
     };
     for (const edge of edges) {
