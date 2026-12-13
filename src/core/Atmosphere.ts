@@ -1,0 +1,77 @@
+import * as THREE from "three";
+
+/** Original coastal art direction; camera-centred sky and local shadow coverage. */
+export class Atmosphere {
+  private sun = new THREE.DirectionalLight(0xffdfac, 2.8);
+  private ambient = new THREE.HemisphereLight(0xc6e4ff, 0x536149, 1.6);
+  private fog = new THREE.Fog(0xb9b9b1, 700, 3500);
+  private uniforms = {
+    zenith: { value: new THREE.Color() },
+    horizon: { value: new THREE.Color() },
+    sunDirection: { value: new THREE.Vector3() },
+    sunTint: { value: new THREE.Color() }
+  };
+  private sky: THREE.Mesh;
+  private direction = new THREE.Vector3();
+  private quality: "low" | "medium" | "high" = "high";
+  private dayTop = new THREE.Color(0x599bd0);
+  private nightTop = new THREE.Color(0x080f24);
+  private dayHorizon = new THREE.Color(0xc3dce1);
+  private duskHorizon = new THREE.Color(0xd89d7d);
+  private nightHorizon = new THREE.Color(0x202c46);
+  private warm = new THREE.Color(0xffbc83);
+  private white = new THREE.Color(0xfff1d5);
+
+  constructor(scene: THREE.Scene) {
+    this.sky = new THREE.Mesh(new THREE.SphereGeometry(4800, 24, 12), new THREE.ShaderMaterial({
+      uniforms: this.uniforms, side: THREE.BackSide, depthWrite: false,
+      vertexShader: `varying vec3 ray; void main(){ray=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      fragmentShader: `varying vec3 ray; uniform vec3 zenith,horizon,sunDirection,sunTint;
+        void main(){ vec3 d=normalize(ray); float h=max(d.y,0.);
+          vec3 color=mix(horizon,zenith,pow(h,.48));
+          float s=max(dot(d,sunDirection),0.);
+          float above=smoothstep(-.04,.04,sunDirection.y);
+          color+=sunTint*(pow(s,3200.)*2.2+pow(s,24.)*.16)*above;
+          gl_FragColor=vec4(color,1.);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`
+    }));
+    this.sky.frustumCulled = false;
+    this.sky.renderOrder = -100;
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    Object.assign(this.sun.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 1, far: 650 });
+    this.sun.shadow.bias = -0.00015;
+    this.sun.shadow.normalBias = 0.12;
+    scene.fog = this.fog;
+    scene.add(this.sky, this.sun, this.sun.target, this.ambient);
+    this.update(19.2, new THREE.Vector3(), new THREE.Vector3());
+  }
+
+  setQuality(quality: "low" | "medium" | "high") { this.quality = quality; }
+
+  update(hours: number, eye: THREE.Vector3, focus: THREE.Vector3) {
+    const angle = (hours - 6) / 24 * Math.PI * 2;
+    const elevation = Math.sin(angle);
+    const daylight = THREE.MathUtils.smoothstep(elevation, -0.22, 0.35);
+    const twilight = (1 - THREE.MathUtils.smoothstep(Math.abs(elevation), 0.04, 0.45)) * daylight;
+    this.direction.set(Math.cos(angle), elevation, -0.45).normalize();
+    this.uniforms.zenith.value.copy(this.nightTop).lerp(this.dayTop, daylight);
+    this.uniforms.horizon.value.copy(this.nightHorizon).lerp(this.dayHorizon, daylight).lerp(this.duskHorizon, twilight * 0.8);
+    this.uniforms.sunDirection.value.copy(this.direction);
+    this.uniforms.sunTint.value.copy(this.warm).lerp(this.white, Math.max(0, elevation));
+    this.sky.position.copy(eye);
+    this.fog.color.copy(this.uniforms.horizon.value);
+    this.fog.near = this.quality === "low" ? 450 : 750;
+    this.fog.far = this.quality === "low" ? 2200 : 3600;
+    this.ambient.color.copy(this.nightHorizon).lerp(this.dayHorizon, daylight);
+    this.ambient.intensity = 0.65 + daylight * 1.05;
+    this.sun.color.copy(this.uniforms.sunTint.value);
+    this.sun.intensity = 3 * THREE.MathUtils.smoothstep(elevation, -0.06, 0.4);
+    // Snap the local shadow window to texels to reduce shimmer while driving.
+    const texel = 220 / 2048;
+    this.sun.target.position.set(Math.round(focus.x / texel) * texel, focus.y, Math.round(focus.z / texel) * texel);
+    this.sun.position.copy(this.sun.target.position).addScaledVector(this.direction, 300);
+  }
+}
