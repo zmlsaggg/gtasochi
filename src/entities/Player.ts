@@ -69,7 +69,9 @@ export class Player {
     zoomBird(this.bird, event.deltaY > 0 ? 1.12 : 1 / 1.12);
   };
 
-  setSensitivity(value: number) { this.sensitivity = Math.min(2, Math.max(0.5, value)); }\n\n  setWorld(world: CollisionWorld) {
+  setSensitivity(value: number) { this.sensitivity = Math.min(2, Math.max(0.5, value)); }
+
+  setWorld(world: CollisionWorld) {
     this.world = world;
   }
 
