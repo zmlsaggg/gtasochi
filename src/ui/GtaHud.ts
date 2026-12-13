@@ -153,7 +153,8 @@ export class GtaHud {
     this.coords.textContent = `${latitude.toFixed(4)}° N  ${longitude.toFixed(4)}° E`;
     this.speed.textContent = String(position.speedKmh);
     this.money.textContent = `${Math.max(0, position.cash ?? 0).toLocaleString("ru-RU")}`;
-    this.walletHint.classList.toggle("visible", !!position.nearbyWallet);
+    this.walletHint.textContent = position.nearbyWallet ? "E · PICK UP WALLET" : position.isOnFoot && position.nearVehicle ? "E · ENTER VEHICLE" : position.isOnFoot ? "WASD · WALK  /  SHIFT · RUN  /  E · ENTER NEAR CAR" : "E · EXIT VEHICLE";
+    this.walletHint.classList.toggle("visible", !!position.nearbyWallet || !!position.isOnFoot);
     this.wanted.textContent = "★".repeat(position.stars) + "☆".repeat(5 - position.stars);
     this.wantedMessage.textContent = position.message;
     this.population.textContent = `${position.cars} CARS · ${position.peds} PEOPLE`;
