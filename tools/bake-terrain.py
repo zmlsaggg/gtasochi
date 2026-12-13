@@ -42,7 +42,11 @@ def fetch_tile(x, y):
     for attempt in range(4):
         try:
             with urllib.request.urlopen(request, timeout=40) as response:
-                return Image.open(io.BytesIO(response.read())).convert("RGBA")
+                image = Image.open(io.BytesIO(response.read())).convert("RGBA")
+                # Mapzen/Tilezen may disclose the exact contributing raster files for this tile.
+                # Preserve the header for audit and source-specific attribution.
+                sources = response.headers.get("X-Imagery-Sources", "")
+                return image, sources
         except Exception as error:
             last_error = error
             print(f"[terrain] {url} attempt {attempt + 1}: {error}", flush=True)
@@ -63,10 +67,12 @@ def main():
 
     total_tiles = (tx1 - tx0 + 1) * (ty1 - ty0 + 1)
     fetched = 0
+    tile_sources = {}
     for y in range(ty0, ty1 + 1):
         for x in range(tx0, tx1 + 1):
-            tile = fetch_tile(x, y)
+            tile, sources = fetch_tile(x, y)
             mosaic.paste(tile, ((x - tx0) * TILE_SIZE, (y - ty0) * TILE_SIZE))
+            tile_sources[f"{ZOOM}/{x}/{y}"] = [s.strip() for s in sources.split(",") if s.strip()]
             fetched += 1
             if fetched % 10 == 0 or fetched == total_tiles:
                 print(f"[terrain] fetched {fetched}/{total_tiles} tiles", flush=True)
@@ -129,6 +135,16 @@ def main():
     encoded = np.clip(np.rint(sampled * 10.0), -32768, 32767).astype("<i2")
     OUTPUT.mkdir(parents=True, exist_ok=True)
     (OUTPUT / "heightfield.bin").write_bytes(encoded.tobytes(order="C"))
+    source_manifest = {
+        "service": "AWS Terrain Tiles / Mapzen Terrarium",
+        "urlTemplate": TILE_URL,
+        "zoom": ZOOM,
+        "tiles": tile_sources,
+        "uniqueSources": sorted({source for values in tile_sources.values() for source in values}),
+        "sourceHeader": "X-Imagery-Sources",
+        "attributionGuide": "https://github.com/tilezen/joerd/blob/master/docs/attribution.md"
+    }
+    (OUTPUT / "terrain-sources.json").write_text(json.dumps(source_manifest, separators=(",", ":")), encoding="utf-8")
     metadata = {
         "nx": nx,
         "ny": ny,
@@ -140,13 +156,15 @@ def main():
         "encoding": "int16-decimeters",
         "file": "heightfield.bin",
         "source": "AWS Terrain Tiles / Mapzen Terrarium, zoom 12",
+        "sourceManifest": "terrain-sources.json",
         "bounds": {"south": SOUTH, "north": NORTH, "west": WEST, "east": EAST}
     }
     (OUTPUT / "heightfield.json").write_text(json.dumps(metadata, separators=(",", ":")), encoding="utf-8")
     print(
         f"[terrain] baked {nx}×{ny} ({nx * ny:,}) height samples at {STEP_METRES:g}m; "
         f"elevation range {sampled.min():.1f}..{sampled.max():.1f}m; "
-        f"binary {(OUTPUT / 'heightfield.bin').stat().st_size / 1024 / 1024:.2f} MiB",
+        f"binary {(OUTPUT / 'heightfield.bin').stat().st_size / 1024 / 1024:.2f} MiB; "
+        f"{len(source_manifest['uniqueSources'])} unique upstream source files recorded",
         flush=True
     )
 
