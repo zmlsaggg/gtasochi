@@ -388,7 +388,26 @@ function wrap(d) {
 export function createPedestrians(world, scene, signals) {
   const rand = mulberry(20260919)
   // Walkable edges: everything drivable, plus the pedestrian streets, which is where they belong.
-  const walkable = world.edges.filter(e => e.length > 8)
+  const walkable = world.edges.filter(e => {
+    if (e.length <= 8) return false
+    if (typeof world.isWater !== 'function') return true
+    // Reject a whole road edge if its centreline or either sidewalk falls into water.
+    for (let i = 0; i < e.pts.length; i++) {
+      const [x, y] = e.pts[i]
+      if (world.isWater(x, y)) return false
+      if (i > 0) {
+        const [px, py] = e.pts[i - 1]
+        const dx = x - px, dy = y - py, length = Math.hypot(dx, dy) || 1
+        const offset = e.width * 0.5 + SIDEWALK
+        for (const side of [-1, 1]) {
+          const sx = (x + px) * 0.5 - dy / length * offset * side
+          const sy = (y + py) * 0.5 + dx / length * offset * side
+          if (world.isWater(sx, sy)) return false
+        }
+      }
+    }
+    return true
+  })
   if (walkable.length === 0) return {update() {}, peds: []}
 
   const geo = buildParts()
@@ -727,9 +746,17 @@ export function createPedestrians(world, scene, signals) {
         const from = ped.side
         const to = -ped.side
         const lane = ped.crossing > 0 ? from + (to - from) * ped.crossing : from
-        const off = lane * (ped.edge.width * 0.5 + SIDEWALK)
-        ped.x = ax + dx * (f * seg) - dy * off
-        ped.y = ay + dy * (f * seg) + dx * off
+        let off = lane * (ped.edge.width * 0.5 + SIDEWALK)
+        let px = ax + dx * (f * seg) - dy * off
+        let py = ay + dy * (f * seg) + dx * off
+        if (world.isWater?.(px, py)) {
+          off = lane * (ped.edge.width * 0.5 + 0.25)
+          px = ax + dx * (f * seg) - dy * off
+          py = ay + dy * (f * seg) + dx * off
+          if (world.isWater?.(px, py)) { px = ax + dx * (f * seg); py = ay + dy * (f * seg) }
+        }
+        ped.x = px
+        ped.y = py
         ped.heading = Math.atan2(dy * ped.dir, dx * ped.dir)
         return
       }
