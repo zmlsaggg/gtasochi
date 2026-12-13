@@ -16,6 +16,7 @@ type Feature = {
 };
 type ChunkData = { features?: Feature[] };
 type WorldIndex = { chunks: string[]; chunkSize?: number };
+type CollisionWorld = { onRoad?: (x: number, y: number, margin?: number) => boolean };
 type RoadSegment = { a: Point; b: Point; tags?: Record<string, string> };
 type Loaded = { group: THREE.Group; features: number; data: ChunkData; roads: RoadSegment[]; detailed: boolean };
 type GeometryBatch = {
@@ -63,8 +64,19 @@ export class ChunkManager {
   private loading: Promise<void> | null = null;
   private totalFeatures = 0;
   private chunkSize = 500;
+  private collisionWorld: CollisionWorld | null = null;
 
   constructor(private scene: THREE.Scene) {}
+
+  setCollisionWorld(world: CollisionWorld) {
+    this.collisionWorld = world;
+  }
+
+  private skipMappedFeature(feature: Feature) {
+    if (!this.collisionWorld?.onRoad || !["tree", "lamp"].includes(feature.type)) return false;
+    const point = feature.geometry[0];
+    return !!point && this.collisionWorld.onRoad(point.x, -point.z, feature.type === "tree" ? 0.1 : 0.05);
+  }
 
   async loadAround(position: WorldPosition) {
     await this.update(position, true);
@@ -183,6 +195,7 @@ export class ChunkManager {
       const detailed = this.isVisible(id);
 
       for (const feature of data.features ?? []) {
+        if (this.skipMappedFeature(feature)) continue;
         if (feature.type === "road" && feature.geometry.length >= 2) {
           roads.push({ a: feature.geometry[0], b: feature.geometry[1], tags: feature.tags });
         }
@@ -274,7 +287,7 @@ export class ChunkManager {
     const batches = new Map<string, GeometryBatch>();
     let added = 0;
     for (const feature of entry.data.features ?? []) {
-      if (!this.isDetailFeature(feature)) continue;
+      if (!this.isDetailFeature(feature) || this.skipMappedFeature(feature)) continue;
       const object = this.buildFeature(feature);
       if (!object) continue;
       this.collectGeometry(object, batches);
@@ -389,7 +402,7 @@ export class ChunkManager {
     const at = (distance: number, side: number, yOffset = 0.16) => {
       const x = a.x + dx / length * distance + nx * half * side;
       const z = a.z + dz / length * distance + nz * half * side;
-      return { x, y: TerrainBuilder.heightAt(x, z) + yOffset, z };
+      return { x, y: TerrainBuilder.roadHeightAt(x, z, tags) + yOffset, z };
     };
     const leftA = at(0, 1), rightA = at(0, -1), leftB = at(length, 1), rightB = at(length, -1);
     const group = new THREE.Group();
@@ -414,8 +427,8 @@ export class ChunkManager {
       const z1 = a.z + dz / length * start + nz * offset;
       const x2 = a.x + dx / length * end + nx * offset;
       const z2 = a.z + dz / length * end + nz * offset;
-      const y1 = TerrainBuilder.heightAt(x1, z1) + 0.205;
-      const y2 = TerrainBuilder.heightAt(x2, z2) + 0.205;
+      const y1 = TerrainBuilder.roadHeightAt(x1, z1, tags) + 0.205;
+      const y2 = TerrainBuilder.roadHeightAt(x2, z2, tags) + 0.205;
       const base = linePositions.length / 3;
       linePositions.push(
         x1 + nx * thickness / 2, y1, z1 + nz * thickness / 2,
