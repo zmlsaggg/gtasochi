@@ -27,9 +27,19 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y osmium-tool python3-numpy python3-pil
+      - name: Restore cached OSM source and city snapshot
+        if: github.event_name != 'pull_request'
+        uses: actions/cache@v4
+        with:
+          path: |
+            build-data/south-fed-district-latest.osm.pbf
+            build-data/osm-sochi.json
+          key: sochi-osm-v2-${{ runner.os }}-${{ hashFiles('tools/geojson-to-osm.py') }}
+          restore-keys: |
+            sochi-osm-v2-${{ runner.os }}-
       - name: Fetch and bake Greater Sochi map data
         if: github.event_name != 'pull_request'
-        timeout-minutes: 60
+        timeout-minutes: 90
         run: npm run world:build
       - name: Run simulation and terrain regression tests
         run: |
