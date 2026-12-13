@@ -250,6 +250,7 @@ export class Player {
     removeEventListener("keydown", this.onKeyDown);
     removeEventListener("keyup", this.onKeyUp);
     removeEventListener("blur", this.clearKeys);
-    removeEventListener("wheel", this.onWheel);\n    this.pedestrian.traverse(object => { if (object instanceof THREE.Mesh) { object.geometry.dispose(); if (Array.isArray(object.material)) object.material.forEach(m=>m.dispose()); else object.material.dispose(); } });
+    removeEventListener("wheel", this.onWheel);
+    this.pedestrian.traverse(object => { if (object instanceof THREE.Mesh) { object.geometry.dispose(); if (Array.isArray(object.material)) object.material.forEach(m=>m.dispose()); else object.material.dispose(); } });
   }
 }
