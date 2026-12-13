@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { AssetFactory } from "./AssetFactory";
 import type { WorldPosition } from "../types";
 import { TerrainBuilder } from "../world/TerrainBuilder";
@@ -17,6 +18,12 @@ type ChunkData = { features?: Feature[] };
 type WorldIndex = { chunks: string[]; chunkSize?: number };
 type RoadSegment = { a: Point; b: Point; tags?: Record<string, string> };
 type Loaded = { group: THREE.Group; features: number; data: ChunkData; roads: RoadSegment[]; detailed: boolean };
+type GeometryBatch = {
+  material: THREE.Material | THREE.Material[];
+  geometries: THREE.BufferGeometry[];
+  castShadow: boolean;
+  receiveShadow: boolean;
+};
 export type RoadSpawn = { x: number; z: number; yaw: number; distance: number };
 
 const roadMaterial = new THREE.MeshStandardMaterial({ map: AssetFactory.asphalt(), roughness: 0.98 });
@@ -40,8 +47,10 @@ const treeMaterials = [
 const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x70533b, roughness: 1 });
 const lampMaterial = new THREE.MeshStandardMaterial({ color: 0x394244, metalness: 0.55, roughness: 0.5 });
 const poiMaterial = new THREE.MeshStandardMaterial({ color: 0xe4bd67, emissive: 0x332008 });
-const preloadRadius = 2;
-const renderRadius = 1;
+
+// A 5×5 visible area keeps roads in view for longer; a 7×7 outer ring is loaded ahead of the car.
+const preloadRadius = 3;
+const renderRadius = 2;
 
 export class ChunkManager {
   private loaded = new Map<string, Loaded>();
@@ -50,13 +59,14 @@ export class ChunkManager {
   private indexReady = false;
   private useIndex = false;
   private center = "";
+  private target = "";
+  private loading: Promise<void> | null = null;
   private totalFeatures = 0;
   private chunkSize = 500;
 
   constructor(private scene: THREE.Scene) {}
 
   async loadAround(position: WorldPosition) {
-    await this.ensureIndex();
     await this.update(position, true);
     return this.totalFeatures;
   }
@@ -65,33 +75,27 @@ export class ChunkManager {
     await this.ensureIndex();
     const cx = Math.floor(position.x / this.chunkSize);
     const cz = Math.floor(position.z / this.chunkSize);
-    const key = `${cx}:${cz}`;
-    if (!force && key === this.center) {
-      this.refreshVisibility();
+    this.target = `${cx}:${cz}`;
+
+    // A caller arriving mid-transition joins the same load operation. The transition loop
+    // will observe the latest target and finish there, leaving the previous visible area intact.
+    if (this.loading) {
+      await this.loading;
       return;
     }
-    this.center = key;
-
-    const tasks: Promise<void>[] = [];
-    for (let x = cx - preloadRadius; x <= cx + preloadRadius; x++) {
-      for (let z = cz - preloadRadius; z <= cz + preloadRadius; z++) {
-        const id = `${x}:${z}`;
-        if (this.useIndex && !this.available.has(id.replace(":", "_"))) continue;
-        if (this.loaded.has(id)) continue;
-
-        let task = this.pending.get(id);
-        if (!task) {
-          task = this.load(id).finally(() => this.pending.delete(id));
-          this.pending.set(id, task);
-        }
-        tasks.push(task);
-      }
+    if (!force && this.target === this.center) {
+      this.refreshVisibility();
+      this.prune();
+      return;
     }
 
-    this.refreshVisibility();
-    await Promise.all(tasks);
-    this.refreshVisibility();
-    this.prune();
+    const task = this.loadTargetRing();
+    this.loading = task;
+    try {
+      await task;
+    } finally {
+      if (this.loading === task) this.loading = null;
+    }
   }
 
   nearestRoad(x: number, z: number, maxDistance = 1500): RoadSpawn | null {
@@ -130,6 +134,43 @@ export class ChunkManager {
     }
   }
 
+  private async loadTargetRing() {
+    // Don't move the visibility window until the complete next ring is ready. This avoids
+    // exposing the map boundary while a player crosses a 500m chunk seam.
+    while (this.target && this.target !== this.center) {
+      const target = this.target;
+      const [cx, cz] = target.split(":").map(Number);
+      const tasks: Promise<void>[] = [];
+
+      for (let x = cx - preloadRadius; x <= cx + preloadRadius; x++) {
+        for (let z = cz - preloadRadius; z <= cz + preloadRadius; z++) {
+          const id = `${x}:${z}`;
+          if (this.useIndex && !this.available.has(id.replace(":", "_"))) continue;
+          if (this.loaded.has(id)) continue;
+
+          let task = this.pending.get(id);
+          if (!task) {
+            task = this.load(id).finally(() => this.pending.delete(id));
+            this.pending.set(id, task);
+          }
+          tasks.push(task);
+        }
+      }
+
+      await Promise.all(tasks);
+      // The player may have driven into another chunk while this ring was loading.
+      // In that case, keep the old visible ring and load directly around the newest position.
+      if (this.target !== target) continue;
+
+      this.center = target;
+      this.refreshVisibility();
+      this.prune();
+    }
+
+    this.refreshVisibility();
+    this.prune();
+  }
+
   private async load(id: string) {
     try {
       const response = await fetch(`${import.meta.env.BASE_URL}data/chunks/${id.replace(":", "_")}.json`);
@@ -137,6 +178,7 @@ export class ChunkManager {
       const data = await response.json() as ChunkData;
       const group = new THREE.Group();
       const roads: RoadSegment[] = [];
+      const batches = new Map<string, GeometryBatch>();
       let count = 0;
       const detailed = this.isVisible(id);
 
@@ -147,10 +189,11 @@ export class ChunkManager {
         if (!detailed && this.isDetailFeature(feature)) continue;
         const object = this.buildFeature(feature);
         if (!object) continue;
-        group.add(object);
+        this.collectGeometry(object, batches);
         count++;
       }
 
+      this.flushBatches(group, batches);
       const entry: Loaded = { group, features: count, data, roads, detailed };
       this.loaded.set(id, entry);
       this.totalFeatures += count;
@@ -158,6 +201,64 @@ export class ChunkManager {
       group.visible = this.isVisible(id);
     } catch (error) {
       console.warn(`Could not load Greater Sochi chunk ${id}`, error);
+    }
+  }
+
+  private collectGeometry(object: THREE.Object3D, batches: Map<string, GeometryBatch>) {
+    object.updateMatrixWorld(true);
+    object.traverse(child => {
+      if (!(child instanceof THREE.Mesh)) return;
+
+      const geometry = child.geometry.clone();
+      geometry.applyMatrix4(child.matrixWorld);
+      const material = child.material;
+      const materialKey = Array.isArray(material) ? material.map(item => item.uuid).join(",") : material.uuid;
+      const attributeKey = Object.keys(geometry.attributes).sort().join(",");
+      const key = `${materialKey}|${attributeKey}|${geometry.index ? "indexed" : "non-indexed"}`;
+      let batch = batches.get(key);
+      if (!batch) {
+        batch = { material, geometries: [], castShadow: false, receiveShadow: false };
+        batches.set(key, batch);
+      }
+      batch.geometries.push(geometry);
+      batch.castShadow ||= child.castShadow;
+      batch.receiveShadow ||= child.receiveShadow;
+      child.geometry.dispose();
+    });
+  }
+
+  private flushBatches(group: THREE.Group, batches: Map<string, GeometryBatch>) {
+    for (const batch of batches.values()) {
+      const merged = mergeGeometries(batch.geometries, false);
+      if (!merged) {
+        for (const geometry of batch.geometries) geometry.dispose();
+        continue;
+      }
+
+      // mergeGeometries deliberately omits source groups unless useGroups is enabled.
+      // Rebuild the original material groups so building facades and roofs keep separate materials.
+      let offset = 0;
+      if (Array.isArray(batch.material)) {
+        for (const source of batch.geometries) {
+          const vertexCount = source.index?.count ?? source.getAttribute("position").count;
+          if (source.groups.length) {
+            for (const sourceGroup of source.groups) {
+              merged.addGroup(offset + sourceGroup.start, sourceGroup.count, sourceGroup.materialIndex);
+            }
+          } else {
+            merged.addGroup(offset, vertexCount, 0);
+          }
+          offset += vertexCount;
+        }
+      }
+      for (const geometry of batch.geometries) geometry.dispose();
+
+      merged.computeBoundingBox();
+      merged.computeBoundingSphere();
+      const mesh = new THREE.Mesh(merged, batch.material);
+      mesh.castShadow = batch.castShadow;
+      mesh.receiveShadow = batch.receiveShadow;
+      group.add(mesh);
     }
   }
 
@@ -170,14 +271,18 @@ export class ChunkManager {
   }
 
   private addDetailObjects(entry: Loaded) {
+    const batches = new Map<string, GeometryBatch>();
+    let added = 0;
     for (const feature of entry.data.features ?? []) {
       if (!this.isDetailFeature(feature)) continue;
       const object = this.buildFeature(feature);
       if (!object) continue;
-      entry.group.add(object);
-      entry.features++;
-      this.totalFeatures++;
+      this.collectGeometry(object, batches);
+      added++;
     }
+    this.flushBatches(entry.group, batches);
+    entry.features += added;
+    this.totalFeatures += added;
     entry.detailed = true;
   }
 
@@ -186,8 +291,9 @@ export class ChunkManager {
   }
 
   private isVisible(id: string) {
-    if (!this.center) return true;
-    const [cx, cz] = this.center.split(":").map(Number);
+    const target = this.target || this.center;
+    if (!target) return true;
+    const [cx, cz] = target.split(":").map(Number);
     const [x, z] = id.split(":").map(Number);
     return Math.abs(x - cx) <= renderRadius && Math.abs(z - cz) <= renderRadius;
   }
@@ -291,7 +397,6 @@ export class ChunkManager {
     surface.receiveShadow = true;
     group.add(surface);
 
-    // Low curbs and narrow sidewalks keep the street from looking like a flat black ribbon.
     if (width >= 4.5 && !["footway", "path", "steps"].includes(tags?.highway ?? "")) {
       for (const side of [-1, 1]) {
         const innerA = at(0, side * 0.96, 0.19), innerB = at(length, side * 0.96, 0.19);
@@ -345,8 +450,7 @@ export class ChunkManager {
   private buildCoast(a: Point, b: Point, width: number) {
     const dx = b.x - a.x, dz = b.z - a.z, length = Math.hypot(dx, dz);
     if (length < 0.5) return null;
-    // OpenStreetMap coastline ways keep land on their left and sea on their right.
-    // In local coordinates (+X east, +Z south), the right-hand normal is (-dz, +dx).
+    // OSM coastline ways keep land on their left and sea on their right.
     const nx = -dz / length, nz = dx / length;
     const seaA = { x: a.x + nx * width, z: a.z + nz * width };
     const seaB = { x: b.x + nx * width, z: b.z + nz * width };
