@@ -297,7 +297,7 @@ export class ChunkManager {
         const innerA = at(0, side * 0.96, 0.19), innerB = at(length, side * 0.96, 0.19);
         const outerA = at(0, side * (half + 0.72) / half, 0.13);
         const outerB = at(length, side * (half + 0.72) / half, 0.13);
-        group.add(this.quad([innerA, outerA, innerB, outerB], curbMaterial));
+        group.add(this.quad(side === 1 ? [outerA, innerA, outerB, innerB] : [innerA, outerA, innerB, outerB], curbMaterial));
       }
     }
 
