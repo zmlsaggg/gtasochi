@@ -1,6 +1,8 @@
 # Grand Theft Sochi
 
-**Grand Theft Sochi** is a browser-based 3D open-world driving prototype set in real Central Sochi, Russia. It uses Vite, TypeScript and Three.js. Streets, building footprints, parks, mapped trees, lamps and traffic signals are baked from OpenStreetMap into local 250 m chunks; elevation is sampled into a local height grid.
+**Grand Theft Sochi** is a browser-based open-world driving game built around a real OpenStreetMap snapshot of Greater Sochi. The playable coastal corridor is baked from Magri and Lazarevskoye through Loo, Dagomys and Central Sochi to Khosta, Kudepsta, Adler and Imeretinka.
+
+The client uses TypeScript and Three.js. The city is not rendered as one giant scene: roads, building footprints, parks, water and street objects are split into 500 m world chunks. Nearby chunks are visible, the next ring is prefetched, and distant geometry is released as the player travels.
 
 ## Run locally
 
@@ -12,26 +14,28 @@ npm run dev
 
 Build with `npm run build`. The app can still start without generated map data, using the small procedural fallback scene.
 
-## Real-world data pipeline
-
-The initial play area covers Riviera Park → Seaport → Winter Theatre → Svetlana district (43.568–43.595 N, 39.712–39.748 E).
+## World data pipeline
 
 ```bash
-npm run world:osm       # Overpass → public/data/osm-sochi.json
-npm run world:elevation # Open-Elevation → public/data/elevation-grid.json
-npm run world:chunks    # OSM geometry → public/data/chunks/*.json
-npm run world:build     # run all three in order
+npm run world:osm       # tiled Overpass snapshot of the Greater Sochi coast
+npm run world:elevation # regional terrain + detailed Central Sochi height grid
+npm run world:chunks    # OSM geometry → 500 m chunk files and world index
+npm run world:build     # run the complete pipeline
 ```
 
-Generated files are local build inputs and are not required in Git. GitHub Pages builds bake fresh data before deployment; pull-request checks skip remote data downloads and verify the TypeScript/Vite build against the fallback scene.
+The map snapshot is assembled from overlapping coastal tiles, deduplicated by OSM element ID, and projected into local metres around Central Sochi. Terrain uses a regional elevation grid for the full corridor and a 25 m detail patch around the starting district. Generated map files are build inputs and are not required in Git; GitHub Actions fetches and bakes them before a production deployment.
 
-## Current implementation
+## Current gameplay and rendering
 
-- Third-person arcade driving with a visible car, acceleration, reverse, steering and handbrake.
-- Streaming 3×3 grid of 250 m world chunks around the player.
-- OSM road segments, extruded building footprints, park/water polygons, mapped trees, lamps, traffic-signal posts and amenity markers.
-- Terrain mesh and height sampling from the elevation grid, with road surfaces sampled against the same heightfield.
-- Procedural fallback world when generated OSM data is unavailable.
+- A detailed procedural sedan with separate body panels, glass, lights, mirrors, alloy wheels and animated steering.
+- Four-point terrain sampling for wheel contact, chassis pitch/roll and stable road-height alignment.
+- Road spawn selection: the player starts on a real mapped drivable street rather than at an arbitrary coordinate.
+- Streaming 500 m chunks: a 3×3 visible area with a prefetched outer ring, so the city continues as the player moves.
+- OSM roads, wider road classes, lane markings, curbs, building footprints and heights, parks, water, mapped trees, lamps, signals and POIs.
+- Procedural facade textures and varied roof/wall materials, instead of identical untextured blocks.
+- OSM coastline converted into sea geometry, with regional terrain fading into the fog.
+
+This is an evolving browser game, not a finished AAA-scale simulation. Traffic, pedestrians, missions, enter/exit vehicle and full rigid-body collision are still future gameplay systems.
 
 ## Data attribution
 
