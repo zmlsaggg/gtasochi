@@ -30,7 +30,7 @@ npm test                # simulation/terrain regression tests
 
 The build downloads one regional PBF snapshot and extracts the populated Sochi coastal corridor with Osmium; it no longer sends 18 separate requests to public Overpass instances. The resulting `city.json` is the canonical OSM model for the driving simulation. The same source is split into 500 m display chunks for streaming, so unloaded geometry remains known to collision and road queries without being rendered.
 
-Terrain is baked into a compact signed-decimetre heightfield from AWS Terrain Tiles / Mapzen Terrarium. `groundHeight`, `surfaceHeight`, the terrain mesh and draped roads use the same triangulation. Named and OSM-tagged bridges get a deck surface; tunnels are not treated as bridge decks.
+Terrain is baked into a compact signed-decimetre heightfield from AWS Terrain Tiles / Mapzen Terrarium. `groundHeight`, `surfaceHeight`, the terrain mesh and draped roads use the same triangulation. Named and OSM-tagged bridges get a deck surface; tunnels are not treated as bridge decks. The bake stores the `X-Imagery-Sources` response headers per tile in `terrain-sources.json` when supplied, so the exact contributing raster sources can be audited.
 
 Generated data under `public/data/` is a build input and is intentionally not committed. GitHub Actions installs the bake tools, fetches the source snapshot, bakes the terrain, builds the browser bundle and then publishes Pages.
 
@@ -43,7 +43,7 @@ Generated data under `public/data/` is a build input and is intentionally not co
 - Streamed 500 m map chunks with a 5×5 visible region and 7×7 prefetched area; static geometry is batched per material and old visible chunks remain until the next ring is ready.
 - OSM roads, buildings, parks, water, mapped trees, lamps, signals and POIs; facade and asphalt textures are generated for the browser.
 
-The donor's broader traffic/pedestrian/police systems are staged in `src/lux/game/` but are not yet all connected to the Sochi renderer. This is an active integration, not a finished AAA simulation. Full rigid-body suspension, enter/exit vehicle, missions and populated traffic are future integration stages.
+The imported simulation now runs traffic, pedestrian movement/ragdolls, signal phases and police pursuit against the shared Sochi road graph and terrain model. The current vehicle dynamics are an arcade/bicycle model rather than a full four-wheel rigid-body suspension simulation. Enter/exit vehicle, missions, hand-authored Sochi landmarks and interiors remain future integration stages.
 
 ## Attribution and licenses
 
