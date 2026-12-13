@@ -9,7 +9,7 @@ const loading = document.querySelector<HTMLDivElement>("#loading-screen")!;
 const hudEl = document.querySelector<HTMLDivElement>("#hud")!;
 const status = document.querySelector<HTMLDivElement>("#loading-status")!;
 
-async function start() {
+async function boot() {
   const engine = new Engine(canvas);
   const hud = new GtaHud(hudEl, type => engine.requestService(type));
   new RadioPlayer(hudEl);
@@ -21,15 +21,19 @@ async function start() {
     }
   );
 
-  await engine.loadWorld(message => status.textContent = message);
-  hud.setWorld(engine.getMapEdges());
-  engine.setUpdateCallback(position => hud.update(position));
-  loading.classList.add("fade-out");
-  hudEl.classList.remove("hidden");
-  menu.setReady();
+  try {
+    const timeout = new Promise<never>((_, reject) => window.setTimeout(() => reject(new Error("Загрузка города заняла больше 90 секунд. Проверьте соединение и нажмите Retry.")), 90000));
+    await Promise.race([engine.loadWorld(message => status.textContent = message), timeout]);
+    hud.setWorld(engine.getMapEdges());
+    engine.setUpdateCallback(position => hud.update(position));
+    loading.classList.add("fade-out");
+    hudEl.classList.remove("hidden");
+    menu.setReady();
+  } catch (error) {
+    console.error("GTS world boot failed:", error);
+    const message = error instanceof Error ? error.message : "Неизвестная ошибка загрузки города.";
+    status.textContent = message;
+    menu.setError(message);
+  }
 }
-start().catch(error => {
-  console.error(error);
-  const status = document.querySelector<HTMLDivElement>("#loading-status");
-  if (status) status.textContent = "Не удалось запустить 3D-сцену. Проверьте поддержку WebGL и соединение.";
-});
+void boot();

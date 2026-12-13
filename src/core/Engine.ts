@@ -40,6 +40,8 @@ export type GameHudState = WorldPosition & {
   serviceStatus: string | null;
   cash: number;
   nearbyWallet: boolean;
+  isOnFoot: boolean;
+  nearVehicle: boolean;
 };
 
 function findSpawn(world: SochiWorld) {
@@ -118,6 +120,7 @@ export class Engine {
     });
     this.chunks = new ChunkManager(this.scene);
     this.scene.add(this.player.object);
+    this.scene.add(this.player.pedestrian);
     addEventListener("resize", this.resize);
     this.lights();
     addEventListener("keydown", this.onEconomyKey);
@@ -148,7 +151,13 @@ export class Engine {
     this.scene.add(await TerrainBuilder.create());
 
     progress("Строим дорожный граф Большого Сочи…");
-    const response = await fetch(`${base}data/city.json`, { cache: "force-cache" });
+    progress("Загружаем базу дорог и зданий…");
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 25000);
+    let response: Response;
+    try { response = await fetch(`${base}data/city.json`, { cache: "no-cache", signal: controller.signal }); }
+    catch (error) { throw new Error(error instanceof DOMException && error.name === "AbortError" ? "Загрузка карты превысила 25 секунд. Проверьте соединение и попробуйте ещё раз." : `Не удалось получить карту города: ${error instanceof Error ? error.message : String(error)}`); }
+    finally { clearTimeout(timeout); }
     if (!response.ok) throw new Error(`Sochi world database is missing (HTTP ${response.status}). Rebuild the OSM snapshot before deploying.`);
     const city = await response.json() as CityData;
     this.world = buildWorld(city);
@@ -250,11 +259,12 @@ export class Engine {
       this.wallets.push({ x: ped.x, y: ped.y, value, mesh });
     }
     let nearbyWallet = false;
+    const playerX = this.player.position.x, playerY = -this.player.position.z;
     for (let i = this.wallets.length - 1; i >= 0; i--) {
       const wallet = this.wallets[i];
       wallet.mesh.rotation.y += dt * 0.7;
       wallet.mesh.position.y += Math.sin(this.clockSeconds * 2.4 + i) * dt * 0.025;
-      const distance = Math.hypot(wallet.x - car.x, wallet.y - car.y);
+      const distance = Math.hypot(wallet.x - playerX, wallet.y - playerY);
       if (distance < 3.2) nearbyWallet = true;
       if (this.walletPickupRequested && distance < 3.2) {
         this.cash += wallet.value;
@@ -308,7 +318,9 @@ export class Engine {
       gameHours: this.gameHours,
       serviceStatus: latestService ? `${latestService.spec.label} · ${latestService.status === "arrived" ? "прибыла" : "в пути"}` : null,
       cash: this.cash,
-      nearbyWallet
+      nearbyWallet,
+      isOnFoot: this.player.isOnFoot,
+      nearVehicle: this.player.isOnFoot && Math.hypot(playerX - car.x, playerY - car.y) < 5.5
     });
     this.renderer.render(this.scene, this.camera);
   };
