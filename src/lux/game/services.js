@@ -76,12 +76,13 @@ export function createServices(world, scene, makeCar) {
   }
 
   function addBeacon(mesh,type) {
-    const bar=new THREE.Group();
-    const red=new THREE.Mesh(new THREE.BoxGeometry(.36,.13,.2),new THREE.MeshStandardMaterial({color:0x551111,emissive:0xff2020,emissiveIntensity:.08}));
-    const blue=new THREE.Mesh(new THREE.BoxGeometry(.36,.13,.2),new THREE.MeshStandardMaterial({color:0x101b55,emissive:0x204cff,emissiveIntensity:.08}));
-    red.position.x=-.21;blue.position.x=.21;bar.add(red,blue);bar.position.set(0,1.08,0);mesh.add(bar);
-    mesh.userData.lightbar={red:red.material,blue:blue.material,type};
-    if(type==="taxi"){
+    if(type!=="taxi"){
+      const bar=new THREE.Group();
+      const red=new THREE.Mesh(new THREE.BoxGeometry(.36,.13,.2),new THREE.MeshStandardMaterial({color:0x551111,emissive:0xff2020,emissiveIntensity:.08}));
+      const blue=new THREE.Mesh(new THREE.BoxGeometry(.36,.13,.2),new THREE.MeshStandardMaterial({color:0x101b55,emissive:0x204cff,emissiveIntensity:.08}));
+      red.position.x=-.21;blue.position.x=.21;bar.add(red,blue);bar.position.set(0,1.08,0);mesh.add(bar);
+      mesh.userData.lightbar={red:red.material,blue:blue.material,type};
+    } else {
       const sign=new THREE.Mesh(new THREE.BoxGeometry(.5,.12,.18),new THREE.MeshStandardMaterial({color:0xf5df79,emissive:0x9a6b0a,emissiveIntensity:.35}));
       sign.position.y=1.2;mesh.add(sign);
     }
