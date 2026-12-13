@@ -130,9 +130,3 @@
 .gts-menu,.gts-pause,.gts-map-panel,.gts-phone,.gts-radio,.gts-settings,.gts-credits,.gts-contacts,.gts-dial,.gts-wallet-hint,.gts-weapon-wheel{font-family:"GTA Russian",Impact,"Arial Black",sans-serif}
 .gts-menu-main h1,.gts-menu button,.gts-menu header,.gts-pause h2,.gts-pause button,.gts-pause h3,.gts-pause-kicker,.gts-save-slot,.gts-settings header,.gts-credits header,.gts-map-panel header,.gts-phone header,.gts-radio header,.gts-contacts button,.gts-dial button,.gts-wallet-hint,.gts-weapon-title,.gts-weapon-slot{font-family:"GTA Russian",Impact,"Arial Black",sans-serif}
 .gts-menu button,.gts-pause button,.gts-contacts button,.gts-dial button{font-weight:400;letter-spacing:.035em}
-
-
-/* Bundled GTA Russian font (Cyrillic + Latin). */
-@font-face{font-family:"GTA Russian";src:url("/fonts/GTA-Russian.ttf") format("truetype");font-style:normal;font-weight:400;font-display:swap}
-.gts-menu,.gts-pause,.gts-menu button,.gts-pause button,.gts-settings,.gts-credits,.gts-map-panel,.gts-phone,.gts-radio,.gts-wallet-hint,.gts-weapon-wheel{font-family:"GTA Russian",Impact,"Arial Black",sans-serif}
-.gts-menu-main h1,.loading-title,.loading-mark,.brand,.gts-pause-card h2{font-family:"GTA Russian",Impact,"Arial Black",sans-serif}
