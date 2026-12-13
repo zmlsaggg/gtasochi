@@ -28,6 +28,7 @@ type GeometryBatch = {
 };
 export type RoadSpawn = { x: number; z: number; yaw: number; distance: number };
 
+const drapeSurface = drapeGeometry as unknown as (geometry: THREE.BufferGeometry, offset?: number | null) => void;
 const roadMaterial = new THREE.MeshStandardMaterial({ map: AssetFactory.asphalt(), roughness: 0.98 });
 const roadMarking = new THREE.MeshBasicMaterial({ color: 0xe6dfc9, side: THREE.DoubleSide });
 const curbMaterial = new THREE.MeshStandardMaterial({ color: 0x777b76, roughness: 0.95 });
@@ -409,7 +410,7 @@ export class ChunkManager {
     const group = new THREE.Group();
     const isBridge = !!tags?.bridge && tags.bridge !== "no" && tags.bridge !== "false";
     const surface = this.quad([leftA, rightA, leftB, rightB], roadMaterial, [0, 0, 0, width / 7, length / 7, 0, length / 7, width / 7]);
-    if (!isBridge) drapeGeometry(surface.geometry, 0.02);
+    if (!isBridge) drapeSurface(surface.geometry, 0.02);
     surface.receiveShadow = true;
     group.add(surface);
 
@@ -419,7 +420,7 @@ export class ChunkManager {
         const outerA = at(0, side * (half + 0.72) / half, 0.02);
         const outerB = at(length, side * (half + 0.72) / half, 0.02);
         const curb = this.quad(side === 1 ? [outerA, innerA, outerB, innerB] : [innerA, outerA, innerB, outerB], curbMaterial);
-        if (!isBridge) drapeGeometry(curb.geometry, null);
+        if (!isBridge) drapeSurface(curb.geometry, null);
         group.add(curb);
       }
     }
@@ -459,7 +460,7 @@ export class ChunkManager {
       geometry.setAttribute("position", new THREE.Float32BufferAttribute(linePositions, 3));
       geometry.setAttribute("uv", new THREE.Float32BufferAttribute(lineUvs, 2));
       geometry.setIndex(lineIndices);
-      if (!isBridge) drapeGeometry(geometry, null);
+      if (!isBridge) drapeSurface(geometry, null);
       else geometry.computeVertexNormals();
       group.add(new THREE.Mesh(geometry, roadMarking));
     }
@@ -527,7 +528,7 @@ export class ChunkManager {
     const geometry = new THREE.ShapeGeometry(shape);
     geometry.rotateX(-Math.PI / 2);
     const isWater = feature.type === "water";
-    if (!isWater) drapeGeometry(geometry, 0.11);
+    if (!isWater) drapeSurface(geometry, 0.11);
     const mesh = new THREE.Mesh(geometry, isWater ? waterMaterial : parkMaterial);
     mesh.position.y = TerrainBuilder.heightAt(center.x, center.z) + (isWater ? 0.25 : 0.11);
     mesh.receiveShadow = true;
