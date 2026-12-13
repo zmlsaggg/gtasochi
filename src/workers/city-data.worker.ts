@@ -8,5 +8,5 @@ self.onmessage=async(event:MessageEvent<{url:string}>)=>{
   const city=JSON.parse(text) as CityData;
   if(!Array.isArray(city.roads)||!Array.isArray(city.buildings))throw new Error("City snapshot has an invalid schema");
   self.postMessage({ok:true,city});
- }catch(error){(self as DedicatedWorkerGlobalScope).postMessage({ok:false,error:error instanceof Error?error.message:String(error)});}
+ }catch(error){self.postMessage({ok:false,error:error instanceof Error?error.message:String(error)});}
 };
