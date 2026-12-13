@@ -121,7 +121,7 @@ export class Player {
     this.syncPosition();
     updateCarVisual(this.visual, this.simulation, dt);
     if (this.cameraMode === "bird") updateBird(this.bird, this.simulation, this.camera, dt);
-    else updateChase(this.chase, this.simulation, this.camera, dt, this.world);
+    else updateChase(this.chase, this.simulation, this.camera, dt, this.world as never);
   }
 
   private syncPosition() {
