@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 
 type OsmElement = { type: "node" | "way" | "relation"; id: number; lat?: number; lon?: number; nodes?: number[]; tags?: Record<string, string> };
-type OsmResponse = { elements: OsmElement[] };
+type OsmResponse = { elements: OsmElement[]; osm3s?: { timestamp_osm_base?: string } };
 
 const tiles = [
   ["Магри", 44.0187, 39.1627], ["Макопсе", 43.9908, 39.2187], ["Лазаревское-1", 43.9500, 39.2700],
@@ -14,11 +14,16 @@ const tiles = [
 
 const latRadius = 0.027;
 const lonRadius = 0.037;
+// These are documented public global Overpass instances. The Russian VK Maps mirror is first
+// because it explicitly welcomes use from projects; Private.coffee is the second failover.
 const endpoints = [
+  "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+  "https://overpass.private.coffee/api/interpreter",
+  "https://lz4.overpass-api.de/api/interpreter",
   "https://overpass-api.de/api/interpreter",
-  "https://overpass.kumi.systems/api/interpreter",
   "https://overpass.nchc.org.tw/api/interpreter"
 ];
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 async function fetchTile(name: string, lat: number, lon: number): Promise<OsmElement[]> {
   const bbox = [
@@ -37,62 +42,76 @@ async function fetchTile(name: string, lat: number, lon: number): Promise<OsmEle
     node["amenity"](${bbox}); node["shop"](${bbox}); node["tourism"](${bbox});
   );out body;>;out skel qt;`;
 
-  let lastError: unknown;
+  const errors: string[] = [];
   for (const endpoint of endpoints) {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const response = await fetch(endpoint, {
-          method: "POST",
-          headers: { "content-type": "application/x-www-form-urlencoded" },
-          body: new URLSearchParams({ data: query }),
-          signal: AbortSignal.timeout(120_000)
-        });
-        if (!response.ok) throw new Error(`Overpass HTTP ${response.status}`);
-        const data = await response.json() as OsmResponse;
-        console.log(`[${name}] ${data.elements.length.toLocaleString("en-US")} OSM elements`);
-        return data.elements;
-      } catch (error) {
-        lastError = error;
-        console.warn(`[${name}] ${endpoint} attempt ${attempt + 1}: ${String(error)}`);
-        await new Promise(resolve => setTimeout(resolve, 900 * (attempt + 1)));
+    try {
+      const response = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "content-type": "application/x-www-form-urlencoded",
+          "accept": "application/json",
+          "user-agent": "GrandTheftSochi/0.1 (https://github.com/zmlsaggg/gtasochi; OpenStreetMap snapshot builder)"
+        },
+        body: new URLSearchParams({ data: query }),
+        signal: AbortSignal.timeout(120_000)
+      });
+      const body = await response.text();
+      if (!response.ok) {
+        const retryAfter = response.headers.get("retry-after");
+        throw new Error(`HTTP ${response.status}${retryAfter ? ` retry-after=${retryAfter}s` : ""}: ${body.slice(0, 180).replace(/\\s+/g, " ")}`);
       }
+
+      let data: OsmResponse;
+      try {
+        data = JSON.parse(body) as OsmResponse;
+      } catch {
+        throw new Error(`non-JSON response: ${body.slice(0, 180).replace(/\\s+/g, " ")}`);
+      }
+      if (!Array.isArray(data.elements)) {
+        throw new Error(`Overpass returned no elements array: ${body.slice(0, 240).replace(/\\s+/g, " ")}`);
+      }
+
+      console.log(
+        `[${name}] ${data.elements.length.toLocaleString("en-US")} OSM elements` +
+        (data.osm3s?.timestamp_osm_base ? ` (snapshot ${data.osm3s.timestamp_osm_base})` : "")
+      );
+      return data.elements;
+    } catch (error) {
+      const message = String(error);
+      errors.push(`${endpoint}: ${message}`);
+      console.warn(`[${name}] ${message}`);
+      // A cool-down is important: immediately retrying after 429 makes public mirrors less reliable.
+      await sleep(message.includes("429") ? 8_000 : 2_500);
     }
   }
-  throw new Error(`Could not fetch ${name}: ${String(lastError)}`);
+  throw new Error(`All Overpass endpoints failed for ${name}: ${errors.join(" | ")}`);
 }
 
 const collected = new Map<string, OsmElement>();
 const failed: string[] = [];
-let cursor = 0;
-let completed = 0;
-
-async function worker() {
-  while (true) {
-    const index = cursor++;
-    if (index >= tiles.length) return;
-    const [name, lat, lon] = tiles[index];
-    try {
-      const elements = await fetchTile(name, lat, lon);
-      for (const element of elements) {
-        const key = `${element.type}/${element.id}`;
-        // Recursive "out skel" responses must not erase tags returned by another tile's "out body".
-        const previous = collected.get(key);
-        if (!previous || element.tags || !previous.tags) collected.set(key, element);
-      }
-    } catch (error) {
-      failed.push(name);
-      console.error(String(error));
+for (let index = 0; index < tiles.length; index++) {
+  const [name, lat, lon] = tiles[index];
+  try {
+    const elements = await fetchTile(name, lat, lon);
+    for (const element of elements) {
+      const key = `${element.type}/${element.id}`;
+      // Recursive "out skel" responses must not erase tags returned by "out body".
+      const previous = collected.get(key);
+      if (!previous || element.tags || !previous.tags) collected.set(key, element);
     }
-    completed++;
-    console.log(`Map tiles: ${completed}/${tiles.length}; unique OSM elements: ${collected.size.toLocaleString("en-US")}`);
+  } catch (error) {
+    failed.push(name);
+    console.error(String(error));
   }
+
+  console.log(`Map tiles: ${index + 1}/${tiles.length}; unique OSM elements: ${collected.size.toLocaleString("en-US")}`);
+  // One request at a time, with a pause between tiles: these are community-run public services.
+  if (index < tiles.length - 1) await sleep(5_000);
 }
 
-// Two concurrent Overpass requests are deliberately used to avoid hammering public mirrors.
-await Promise.all([worker(), worker()]);
 const succeeded = tiles.length - failed.length;
-if (succeeded < Math.ceil(tiles.length * 0.75)) {
-  throw new Error(`Only ${succeeded}/${tiles.length} Sochi map tiles succeeded. Refusing to publish an incomplete city snapshot.`);
+if (succeeded < Math.ceil(tiles.length * 0.75) || collected.size === 0) {
+  throw new Error(`Only ${succeeded}/${tiles.length} Greater Sochi tiles succeeded. Refusing to publish an incomplete city snapshot.`);
 }
 
 await mkdir("build-data", { recursive: true });
