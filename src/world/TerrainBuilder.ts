@@ -16,7 +16,6 @@ type GridBounds = { minX: number; maxX: number; minZ: number; maxZ: number };
 export class TerrainBuilder {
   private static worldGrid: ElevationGrid | null = null;
   private static detailGrid: ElevationGrid | null = null;
-  private static worldBounds: GridBounds | null = null;
   private static detailBounds: GridBounds | null = null;
   private static readonly detailBlendDistance = 350;
 
@@ -29,10 +28,8 @@ export class TerrainBuilder {
 
     if (worldResponse?.ok) {
       this.worldGrid = await worldResponse.json() as ElevationGrid;
-      this.worldBounds = this.bounds(this.worldGrid);
     } else {
       this.worldGrid = null;
-      this.worldBounds = null;
     }
     if (detailResponse?.ok) {
       this.detailGrid = await detailResponse.json() as ElevationGrid;
