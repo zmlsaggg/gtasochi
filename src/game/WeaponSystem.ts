@@ -25,12 +25,13 @@ export class WeaponSystem {
   private models=new Map<number,THREE.Object3D>();
   private tracers:{line:THREE.Line;life:number}[]=[];
   private flash:THREE.PointLight;
-  private onShot:(origin:THREE.Vector3,direction:THREE.Vector3,range:number)=>void;
+  private onShot:(origin:THREE.Vector3,direction:THREE.Vector3,range:number)=>number;
+  private raycaster=new THREE.Raycaster();
   private loader=new GLTFLoader();
   private audio:AudioContext|null=null;
   private soundPlayers=new Map<number,HTMLAudioElement>();
 
-  constructor(scene:THREE.Scene,vehicle:THREE.Group,onShot:(origin:THREE.Vector3,direction:THREE.Vector3,range:number)=>void){
+  constructor(scene:THREE.Scene,vehicle:THREE.Group,onShot:(origin:THREE.Vector3,direction:THREE.Vector3,range:number)=>number){
     this.scene=scene;this.vehicle=vehicle;this.onShot=onShot;
     this.mount=new THREE.Group();this.mount.position.set(0,1.32,1.42);vehicle.add(this.mount);
     this.flash=new THREE.PointLight(0xffc46a,0,8,2);this.flash.position.set(0,.1,1.1);this.mount.add(this.flash);
@@ -149,8 +150,14 @@ export class WeaponSystem {
     if(weapon.kind==="firearm"){this.sound(this.selected);this.flash.intensity=3.5;}
     const origin=new THREE.Vector3();this.mount.getWorldPosition(origin);
     const direction=new THREE.Vector3(0,0,1).applyQuaternion(this.vehicle.quaternion).normalize();
-    this.onShot(origin,direction,weapon.range);
-    const end=origin.clone().addScaledVector(direction,weapon.range);
+    this.raycaster.set(origin,direction);
+    this.raycaster.far=weapon.range;
+    const intersections=this.raycaster.intersectObjects(this.scene.children.filter(child=>child!==this.vehicle),true);
+    const firstHit=intersections.find(hit=>hit.distance>.8);
+    const effectiveRange=firstHit?.distance??weapon.range;
+    const hits=this.onShot(origin,direction,effectiveRange);
+    if(hits>0){const hitSound=new Audio("https://sfxmint.com/dl/hitmarker-01.mp3");hitSound.volume=.45;void hitSound.play().catch(()=>{});}
+    const end=origin.clone().addScaledVector(direction,effectiveRange);
     const geometry=new THREE.BufferGeometry().setFromPoints([origin,end]);
     const material=new THREE.LineBasicMaterial({color:weapon.kind==="melee"?0xe8c66e:0xffdca1,transparent:true,opacity:.85});
     const line=new THREE.Line(geometry,material);this.scene.add(line);this.tracers.push({line,life:.075});
