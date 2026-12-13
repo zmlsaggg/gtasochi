@@ -47,7 +47,9 @@ export function createServices(world, scene, makeCar) {
 
   function routeBetween(from,to) {
     if(!from?.edge||!to?.edge)return null;
-    const start=from.edge.oneway?[from.edge.a]:[from.edge.a,from.edge.b];
+    // A unit already on a one-way segment must continue toward its downstream node.
+    // Starting at edge.a sent it backwards to the junction on the wrong side of the road.
+    const start=from.edge.oneway?[from.edge.b]:[from.edge.a,from.edge.b];
     const goals=new Set(to.edge.oneway?[to.edge.a]:[to.edge.a,to.edge.b]);
     const goalPoints=[...goals].map(id=>world.nodes[id]);
     const heuristic=id=>Math.min(...goalPoints.map(p=>Math.hypot(p.x-world.nodes[id].x,p.y-world.nodes[id].y)));
@@ -132,6 +134,11 @@ export function createServices(world, scene, makeCar) {
         }
       }
       unit.age+=dt;
+      if(unit.status==="arrived"&&unit.age>38){
+        unit.status="finished";
+        scene.remove(unit.mesh);
+        continue;
+      }
       orientToGround(unit.mesh,unit.car.x,unit.car.y,unit.car.heading,groundAt(unit.car.x,unit.car.y));
       const light=unit.mesh.userData.lightbar;
       if(light){
