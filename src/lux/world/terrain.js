@@ -15,7 +15,8 @@ export function setHeightfield(hf) {
   if (!hf) { FIELD = null; return; }
   if (hf.nx < 2 || hf.ny < 2 || hf.heights.length !== hf.nx * hf.ny ||
       !hf.heights.every(Number.isFinite) || hf.maxX <= hf.minX || hf.maxY <= hf.minY) throw new Error('Invalid terrain grid');
-  FIELD = {...hf, heights: [...hf.heights]};
+  const heights = ArrayBuffer.isView(hf.heights) ? hf.heights : Float32Array.from(hf.heights);
+  FIELD = {...hf, heights};
 }
 
 /** True once a real field is loaded — callers can cheaply skip terrain math before then. */
