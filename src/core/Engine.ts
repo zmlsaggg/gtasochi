@@ -13,6 +13,7 @@ import { createPolice } from "../lux/game/police.js";
 import { createPedestrians } from "../lux/game/pedestrians.js";
 import { createVehicleBodies } from "../lux/game/vehicle-bodies.js";
 import { createServices } from "../lux/game/services.js";
+import { WeaponSystem } from "../game/WeaponSystem";
 import type { WorldPosition } from "../types";
 
 type CityData = {
@@ -83,6 +84,7 @@ export class Engine {
   private crowd: any = null;
   private vehicleBodies: any = null;
   private services: any = null;
+  private weapons: WeaponSystem;
   private spawn: { x: number; y: number; heading: number } | null = null;
   private clockSeconds = 0;
   private gameHours = 19.2;
@@ -170,7 +172,7 @@ export class Engine {
     progress("WASD — ехать · Space — ручник · C — камера сверху · колесо — зум");
   }
 
-  getMapEdges() { return this.world?.edges ?? []; }
+  getMapEdges() { return this.world?.edges ?? []; }\n\n  setSensitivity(value: number) { this.player.setSensitivity(value); }\n\n  setGraphicsQuality(quality: "low" | "medium" | "high") {\n    const ratio = quality === "low" ? 1 : quality === "medium" ? Math.min(devicePixelRatio, 1.25) : Math.min(devicePixelRatio, 1.5);\n    this.renderer.setPixelRatio(ratio);\n    this.renderer.shadowMap.enabled = quality !== "low";\n    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;\n    this.scene.fog = new THREE.Fog(0x9bbbc1, quality === "low" ? 800 : 1000, quality === "low" ? 3200 : 4200);\n  }
 
   requestService(type: "police" | "ambulance" | "fire" | "taxi") {
     if (!this.services || !this.police) return { ok:false, message:"Городские службы ещё загружаются" };
@@ -213,7 +215,7 @@ export class Engine {
     // 4. Police pursues and charges the player for collisions/red lights/speeding. Contacts are
     //    resolved before rendering so the car and NPCs never visually lag one physics step behind.
     this.police.update(dt, car, this.crowd, this.clockSeconds, this.traffic, nightFactor(this.gameHours));
-    this.services.update(dt, car, this.clockSeconds);
+    this.services.update(dt, car, this.clockSeconds);\n    this.weapons.update(dt);
     this.police.resolveContacts(car, this.traffic);
     this.traffic.collideWith(car);
     bodies = this.vehicleBodies.update(true);
