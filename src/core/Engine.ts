@@ -3,7 +3,8 @@ import { ChunkManager } from "./ChunkManager";
 import { TerrainBuilder } from "../world/TerrainBuilder";
 import { Player } from "../entities/Player";
 import { buildWorld } from "../lux/world/model.js";
-import { configureTerrain } from "../lux/world/terrain.js";
+import { configureTerrain, surfaceHeight, surfaceNormal } from "../lux/world/terrain.js";
+import { setGroundSampler, setNormalSampler } from "../lux/world/ground.js";
 import { roadUnder } from "../lux/game/car.js";
 import type { WorldPosition } from "../types";
 
@@ -93,6 +94,9 @@ export class Engine {
     const city = await response.json() as CityData;
     this.world = buildWorld(city);
     configureTerrain(this.world);
+    // The simulation and visual car alignment both read the exact same ground/bridge sampler.
+    setGroundSampler((x, y, reference) => surfaceHeight(x, -y, reference));
+    setNormalSampler((x, y, reference) => surfaceNormal(x, -y, reference));
 
     // Every mapped tree and lamp that is rendered is also a physical obstacle. Keep those
     // positions out of carriageways so an OSM tree node cannot become an invisible roadblock.
