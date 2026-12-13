@@ -262,7 +262,7 @@ export class Engine {
       peds: this.crowd.peds.length,
       roadName: this.player.roadName,
       gameHours: this.gameHours,
-      serviceStatus: this.services.active.length ? `${this.services.active[this.services.active.length - 1].spec.label} · ${this.services.active[this.services.active.length - 1].status === "arrived" ? "прибыла" : "в пути"}` : null
+      serviceStatus: latestService ? `${latestService.spec.label} · ${latestService.status === "arrived" ? "прибыла" : "в пути"}` : null
     });
     this.renderer.render(this.scene, this.camera);
   };
