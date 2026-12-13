@@ -174,17 +174,20 @@ export class ChunkManager {
 
   private async ensureIndex() {
     if (this.indexReady) return;
-    this.indexReady = true;
     try {
-      const response = await fetch(`${import.meta.env.BASE_URL}data/world-index.json`);
-      if (!response.ok) return;
+      const response = await fetch(`${import.meta.env.BASE_URL}data/world-index.json`, { cache: "force-cache" });
+      if (!response.ok) throw new Error(`HTTP ${response.status} loading world-index.json`);
       const index = await response.json() as WorldIndex;
-      this.available = new Set(index.chunks ?? []);
+      if (!Array.isArray(index.chunks)) throw new Error("world-index.json has an invalid chunks list");
+      this.available = new Set(index.chunks);
       this.bundleFiles = new Map(Object.entries(index.bundles ?? {}));
       this.chunkSize = index.chunkSize ?? 500;
       this.useIndex = true;
+      this.indexReady = true;
     } catch (error) {
-      console.warn("Sochi world index is unavailable; trying nearby chunk URLs directly.", error);
+      // Keep indexReady false: a transient network failure must be retryable on the next attempt.
+      this.indexReady = false;
+      throw new Error(`Не удалось загрузить индекс карты: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
@@ -282,10 +285,10 @@ export class ChunkManager {
       } else {
         // Backward compatibility with older published world-index/chunk layouts.
         const response = await fetch(`${import.meta.env.BASE_URL}data/chunks/${chunkKey}.json`);
-        if (!response.ok) return;
+        if (!response.ok) throw new Error(`HTTP ${response.status} loading chunk ${chunkKey}`);
         data = await response.json() as ChunkData;
       }
-      if (!data) return;
+      if (!data || !Array.isArray(data.features)) throw new Error(`Chunk ${chunkKey} is missing or has an invalid feature list`);
       await this.scheduleBuild(async () => {
         const group = new THREE.Group();
         const roads: RoadSegment[] = [];
@@ -317,6 +320,9 @@ export class ChunkManager {
       });
     } catch (error) {
       console.warn(`Could not load Greater Sochi chunk ${id}`, error);
+      // Do not turn a failed request into a successful Promise<void>. The caller must keep
+      // the previous visible ring and surface the error so the loading screen can offer retry.
+      throw error;
     }
   }
 
