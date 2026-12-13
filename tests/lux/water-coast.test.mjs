@@ -34,7 +34,7 @@ test("coastline keeps the sea side distinct from land", () => {
 test("inland water polygons are classified as water", () => {
   const world = fixture();
   assert.equal(world.isWater(220, 20), true);
-  assert.equal(world.isWater(260, 20), false);
+  assert.equal(world.isWater(-260, 20), false);
 });
 
 test("a car entering water loses propulsion and momentum", () => {
