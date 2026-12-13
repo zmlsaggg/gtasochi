@@ -107,7 +107,6 @@ export class Player {
   private canWalk(x: number, y: number) {
     if (!this.world) return false;
     const w = this.world as any;
-    if (x < w.bounds.minX + 1 || x > w.bounds.maxX - 1 || y < w.bounds.minY + 1 || y > w.bounds.maxY - 1) return false;
     if (w.isWater?.(x, y)) return false;
     const near = w.grid?.near?.(x, y, 0.8, scratch) ?? [];
     for (const b of near) {
@@ -185,7 +184,7 @@ export class Player {
   }
 
   get cameraEye() {
-    return this.chase.ready ? this.chase : null;
+    return this.onFoot ? { x: this.footX, y: this.footY, ready: true } : (this.chase.ready ? this.chase : null);
   }
 
   update(dt: number) {
@@ -195,6 +194,7 @@ export class Player {
 
   updateSimulation(dt: number) {
     if (!this.world) return;
+    if (this.onFoot) { this.updateOnFoot(dt); return; }
 
     const throttle =
       Number(this.keys.has("KeyW") || this.keys.has("ArrowUp")) -
@@ -216,6 +216,22 @@ export class Player {
 
   updatePresentation(dt: number) {
     if (!this.world) return;
+    if (this.onFoot) {
+      this.object.visible = true; this.pedestrian.visible = true;
+      updateCarVisual(this.visual, this.simulation, dt);
+      const h = groundAt(this.footX, this.footY);
+      this.pedestrian.position.set(this.footX, h, -this.footY);
+      this.pedestrian.rotation.y = -this.footHeading + Math.PI / 2;
+      const swing = Math.sin(this.walkPhase) * (this.keys.size ? 0.48 : 0.04);
+      for (const part of this.pedestrian.children) {
+        if (part.name === "leftLeg" || part.name === "rightArm") part.rotation.x = swing;
+        if (part.name === "rightLeg" || part.name === "leftArm") part.rotation.x = -swing;
+      }
+      this.position.x = this.footX; this.position.y = h; this.position.z = -this.footY;
+      this.updateFootCamera(dt);
+      return;
+    }
+    this.object.visible = true; this.pedestrian.visible = false;
     this.syncPosition();
     updateCarVisual(this.visual, this.simulation, dt);
     if (this.cameraMode === "bird") updateBird(this.bird, this.simulation, this.camera, dt);
@@ -236,7 +252,7 @@ export class Player {
   }
 
   get speedKmh() {
-    return Math.round(Math.abs(this.simulation.speed ?? 0) * 3.6);
+    return this.onFoot ? 0 : Math.round(Math.abs(this.simulation.speed ?? 0) * 3.6);
   }
 
   get isDrifting() {
