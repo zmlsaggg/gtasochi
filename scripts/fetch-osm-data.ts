@@ -73,7 +73,12 @@ async function worker() {
     const [name, lat, lon] = tiles[index];
     try {
       const elements = await fetchTile(name, lat, lon);
-      for (const element of elements) collected.set(`${element.type}/${element.id}`, element);
+      for (const element of elements) {
+        const key = `${element.type}/${element.id}`;
+        // Recursive "out skel" responses must not erase tags returned by another tile's "out body".
+        const previous = collected.get(key);
+        if (!previous || element.tags || !previous.tags) collected.set(key, element);
+      }
     } catch (error) {
       failed.push(name);
       console.error(String(error));
