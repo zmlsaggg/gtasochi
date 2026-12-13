@@ -102,7 +102,10 @@ export class Engine {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
     this.player = new Player(this.camera);
-    this.weapons = new WeaponSystem(this.scene, this.player.object, () => { if (this.police) this.police.call(this.player.state); });
+    this.weapons = new WeaponSystem(this.scene, this.player.object, (origin, direction, range) => {
+      if (this.police) this.police.call(this.player.state);
+      if (this.crowd) this.crowd.shoot(origin.x, -origin.z, Math.atan2(-direction.z, direction.x), range);
+    });
     this.chunks = new ChunkManager(this.scene);
     this.scene.add(this.player.object);
     addEventListener("resize", this.resize);
