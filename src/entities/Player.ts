@@ -74,7 +74,7 @@ export class Player {
 
   setSpawn(x: number, threeZ: number, threeYaw: number) {
     const mapY = -threeZ;
-    this.simulation = createCar(x, mapY, toMapHeading(threeYaw));
+    Object.assign(this.simulation, createCar(x, mapY, toMapHeading(threeYaw)));
     this.simulation.elevation = undefined;
     this.simulation.airborne = false;
     this.simulation.verticalVelocity = 0;
@@ -83,7 +83,20 @@ export class Player {
     resetChase(this.chase);
   }
 
+  get state() {
+    return this.simulation;
+  }
+
+  get cameraEye() {
+    return this.chase.ready ? this.chase : null;
+  }
+
   update(dt: number) {
+    this.updateSimulation(dt);
+    this.updatePresentation(dt);
+  }
+
+  updateSimulation(dt: number) {
     if (!this.world) return;
 
     const throttle =
@@ -101,7 +114,10 @@ export class Player {
 
     stepCar(this.simulation, input, dt, this.world, scratch);
     stepVertical(this.simulation, dt);
+  }
 
+  updatePresentation(dt: number) {
+    if (!this.world) return;
     this.syncPosition();
     updateCarVisual(this.visual, this.simulation, dt);
     if (this.cameraMode === "bird") updateBird(this.bird, this.simulation, this.camera, dt);
