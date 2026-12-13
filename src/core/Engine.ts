@@ -142,15 +142,18 @@ export class Engine {
     this.scene.add(await TerrainBuilder.create());
 
     progress("Строим дорожный граф Большого Сочи…");
-    progress("Загружаем базу дорог и зданий…");
+    progress("Получаем карту Сочи: дороги, кварталы и здания…");
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 25000);
     let response: Response;
-    try { response = await fetch(`${base}data/city.json`, { cache: "no-cache", signal: controller.signal }); }
+    try { response = await fetch(`${base}data/city.json`, { cache: "force-cache", signal: controller.signal }); }
     catch (error) { throw new Error(error instanceof DOMException && error.name === "AbortError" ? "Загрузка карты превысила 25 секунд. Проверьте соединение и попробуйте ещё раз." : `Не удалось получить карту города: ${error instanceof Error ? error.message : String(error)}`); }
     finally { clearTimeout(timeout); }
     if (!response.ok) throw new Error(`Sochi world database is missing (HTTP ${response.status}). Rebuild the OSM snapshot before deploying.`);
+    progress("Разбираем дорожную сеть и контуры кварталов…");
     const city = await response.json() as CityData;
+    progress("Связываем перекрёстки и рассчитываем коллизии…");
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
     this.world = buildWorld(city);
     configureTerrain(this.world);
 
@@ -177,6 +180,7 @@ export class Engine {
     if (!spawn) throw new Error("No drivable OSM road was found near the Sochi spawn point.");
     this.spawn = spawn;
     this.player.setSpawn(spawn.x, -spawn.y, spawn.heading);
+    progress("Прокладываем ближайшие улицы и собираем видимые здания…");
     const count = await this.chunks.loadAround(this.player.position);
 
     progress("Запускаем городской трафик, светофоры и пешеходов…");
