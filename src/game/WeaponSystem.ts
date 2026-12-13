@@ -29,8 +29,8 @@ export class WeaponSystem {
   private audio:AudioContext|null=null;
   private soundPlayers=new Map<number,HTMLAudioElement>();
 
-  constructor(scene:THREE.Scene,vehicle:THREE.Group,onCrime:()=>void){
-    this.scene=scene;this.vehicle=vehicle;this.onCrime=onCrime;
+  constructor(scene:THREE.Scene,vehicle:THREE.Group,onShot:(origin:THREE.Vector3,direction:THREE.Vector3,range:number)=>void){
+    this.scene=scene;this.vehicle=vehicle;this.onShot=onShot;
     this.mount=new THREE.Group();this.mount.position.set(0,1.32,1.42);vehicle.add(this.mount);
     this.flash=new THREE.PointLight(0xffc46a,0,8,2);this.flash.position.set(0,.1,1.1);this.mount.add(this.flash);
     this.wheel=document.createElement("div");this.wheel.className="gts-weapon-wheel";
@@ -140,9 +140,9 @@ export class WeaponSystem {
     if(this.cooldown>0)return;
     const weapon=WEAPONS[this.selected];this.cooldown=weapon.rate;
     if(weapon.kind==="firearm"){this.sound(this.selected);this.flash.intensity=3.5;}
-    this.onCrime();
     const origin=new THREE.Vector3();this.mount.getWorldPosition(origin);
     const direction=new THREE.Vector3(0,0,1).applyQuaternion(this.vehicle.quaternion).normalize();
+    this.onShot(origin,direction,weapon.range);
     const end=origin.clone().addScaledVector(direction,weapon.range);
     const geometry=new THREE.BufferGeometry().setFromPoints([origin,end]);
     const material=new THREE.LineBasicMaterial({color:weapon.kind==="melee"?0xe8c66e:0xffdca1,transparent:true,opacity:.85});
