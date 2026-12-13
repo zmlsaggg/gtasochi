@@ -138,7 +138,7 @@ export class TerrainBuilder {
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-    texture.repeat.set(28, 28);
+    texture.repeat.set(1, 1);
     texture.anisotropy = 4;
     return new THREE.MeshStandardMaterial({ map: texture, color: 0xc3c6a9, roughness: 1 });
   }
