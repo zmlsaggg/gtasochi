@@ -90,8 +90,8 @@ if (succeeded < Math.ceil(tiles.length * 0.75)) {
   throw new Error(`Only ${succeeded}/${tiles.length} Sochi map tiles succeeded. Refusing to publish an incomplete city snapshot.`);
 }
 
-await mkdir("public/data", { recursive: true });
-await writeFile("public/data/osm-sochi.json", JSON.stringify({
+await mkdir("build-data", { recursive: true });
+await writeFile("build-data/osm-sochi.json", JSON.stringify({
   generatedAt: new Date().toISOString(),
   origin: { latitude: 43.5815, longitude: 39.73 },
   coverage: { tiles: tiles.length, succeeded, failed },
