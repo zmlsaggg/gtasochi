@@ -66,6 +66,7 @@ export class ChunkManager {
   private loading: Promise<void> | null = null;
   private totalFeatures = 0;
   private chunkSize = 500;
+  private startup = true;
   private collisionWorld: CollisionWorld | null = null;
 
   constructor(private scene: THREE.Scene) {}
@@ -156,8 +157,9 @@ export class ChunkManager {
       const [cx, cz] = target.split(":").map(Number);
       const tasks: Promise<void>[] = [];
 
-      for (let x = cx - preloadRadius; x <= cx + preloadRadius; x++) {
-        for (let z = cz - preloadRadius; z <= cz + preloadRadius; z++) {
+      const ring = this.startup ? 1 : preloadRadius;
+      for (let x = cx - ring; x <= cx + ring; x++) {
+        for (let z = cz - ring; z <= cz + ring; z++) {
           const id = `${x}:${z}`;
           if (this.useIndex && !this.available.has(id.replace(":", "_"))) continue;
           if (this.loaded.has(id)) continue;
@@ -177,12 +179,36 @@ export class ChunkManager {
       if (this.target !== target) continue;
 
       this.center = target;
+      const wasStartup = this.startup;
+      this.startup = false;
       this.refreshVisibility();
       this.prune();
+      if (wasStartup) void this.prefetchRing(target);
     }
 
     this.refreshVisibility();
     this.prune();
+  }
+
+  private async prefetchRing(target: string) {
+    const [cx, cz] = target.split(":").map(Number);
+    const tasks: Promise<void>[] = [];
+    for (let x = cx - preloadRadius; x <= cx + preloadRadius; x++) {
+      for (let z = cz - preloadRadius; z <= cz + preloadRadius; z++) {
+        if (Math.abs(x-cx) <= 1 && Math.abs(z-cz) <= 1) continue;
+        const id = `${x}:${z}`;
+        if (this.useIndex && !this.available.has(id.replace(":", "_"))) continue;
+        if (this.loaded.has(id)) continue;
+        let task = this.pending.get(id);
+        if (!task) {
+          task = this.load(id).finally(() => this.pending.delete(id));
+          this.pending.set(id, task);
+        }
+        tasks.push(task);
+      }
+    }
+    await Promise.all(tasks);
+    if (this.center === target) this.refreshVisibility();
   }
 
   private async load(id: string) {
