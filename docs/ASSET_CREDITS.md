@@ -16,7 +16,7 @@ Weapon GLBs are provided by [Vinish.Dev](https://vinish.dev/free-3d-models/weapo
 
 ## Audio
 
-Gunfire is currently synthesized in Web Audio so it has no external runtime download. A suitable drop-in CC0 source pack for replacing/augmenting it is [Modern Military Weapons Sound Pack](https://hamsunqiu.itch.io/modern-military-weapons-sound-pack-38-wav-cc0) (CC0; 66 WAVs). It has not been bundled into this repository.
+Pistol, automatic-fire and shotgun cues are hotlinked from [SFXMint FPS Shooter Sound Effects](https://sfxmint.com/sets/fps-shooter), CC0 1.0. Web Audio synthesis remains as an offline fallback. A larger optional CC0 source pack is [Modern Military Weapons Sound Pack](https://hamsunqiu.itch.io/modern-military-weapons-sound-pack-38-wav-cc0) (66 WAVs); it has not been bundled into this repository.
 
 ## Internet radio
 
