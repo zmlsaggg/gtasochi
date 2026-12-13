@@ -37,12 +37,25 @@ export function createSignals(world) {
 
   const candidates = []
   if (Array.isArray(world.signals) && world.signals.length) {
+    const roadScratch = []
     for (const [sx, sy] of world.signals) {
       let best = null
-      for (const node of world.nodes) {
-        if (node.edges.length < 2) continue
-        const d2 = (node.x - sx) ** 2 + (node.y - sy) ** 2
-        if (!best || d2 < best.d2) best = {node, d2}
+      const seen = new Set()
+      // The full Sochi graph is much larger than Luxembourg's original slice. Query nearby
+      // indexed road segments and inspect only their endpoint nodes instead of scanning every
+      // junction once per traffic-light node.
+      const nearby = world.roadGrid?.near(sx, sy, 30, roadScratch) ?? []
+      for (const segment of nearby) {
+        const edge = segment.edge
+        if (!edge) continue
+        for (const nodeId of [edge.a, edge.b]) {
+          if (seen.has(nodeId)) continue
+          seen.add(nodeId)
+          const node = world.nodes[nodeId]
+          if (!node || node.edges.length < 2) continue
+          const d2 = (node.x - sx) ** 2 + (node.y - sy) ** 2
+          if (!best || d2 < best.d2) best = {node, d2}
+        }
       }
       // A signal more than 30m from any junction is signalling something we did not model.
       if (best && best.d2 < 30 * 30) candidates.push(best.node)
