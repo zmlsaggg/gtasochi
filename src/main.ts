@@ -13,7 +13,7 @@ let active=false;
 let pauseMenu:PauseMenu|null=null;
 const audio=new AudioDirector();
 const menu=new GameMenu(()=>{void startGame();},value=>{
- settings=value;audio.setLevels({musicVolume:value.musicVolume,sfxVolume:value.sfxVolume});
+ settings=value;audio.setLevels({musicVolume:value.musicVolume,sfxVolume:value.sfxVolume});window.dispatchEvent(new CustomEvent("gts-audio-levels",{detail:{sfxVolume:value.sfxVolume}}));
  engine?.setGraphicsQuality(value.quality,value.rayTracing);engine?.setSensitivity(value.sensitivity);
 });
 document.addEventListener("pointerdown",event=>{
@@ -56,7 +56,7 @@ async function startGame(){
    onRestart:()=>{localStorage.removeItem("gts-autosave-v1");location.reload();},
    onSave:()=>engine!.saveState(),
    onLoad:state=>{try{engine!.restoreSaveState(state);saveAuto();resumeGame();}catch(error){alert(error instanceof Error?error.message:"Не удалось загрузить сохранение.");}},
-   onAudio:levels=>{audio.setLevels(levels);settings={...settings,...levels};},
+   onAudio:levels=>{audio.setLevels(levels);settings={...settings,...levels};window.dispatchEvent(new CustomEvent("gts-audio-levels",{detail:{sfxVolume:levels.sfxVolume}}));},
    onGraphics:(quality,rayTracing)=>{settings={...settings,quality,rayTracing};localStorage.setItem("gts-settings-v1",JSON.stringify(settings));engine?.setGraphicsQuality(quality,rayTracing);},
    audio:audio.settings,quality:settings.quality,rayTracing:settings.rayTracing
   });
