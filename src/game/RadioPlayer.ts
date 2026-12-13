@@ -6,20 +6,24 @@ export class RadioPlayer {
   private stations:{name:string;url_resolved:string;codec?:string;bitrate?:number}[]=[];
   private loaded=false;
   private openState=false;
+  private musicMaster=.55;
 
   constructor(root:HTMLElement){
-    this.audio.preload="none";this.audio.volume=.55;
+    this.audio.preload="none";try{this.musicMaster=Number(JSON.parse(localStorage.getItem("gts-audio-v1")||"{}").musicVolume??.55);}catch{this.musicMaster=.55;}this.audio.volume=.55*this.musicMaster;
     this.panel=document.createElement("section");this.panel.className="gts-radio";
     this.panel.innerHTML='<header>SOCHI FM <button data-close>×</button></header><p class="gts-radio-sub">ИНТЕРНЕТ-РАДИО · РОССИЯ</p><select aria-label="Радиостанция"><option>Загружаем эфиры…</option></select><div class="gts-radio-controls"><button data-play>▶ СЛУШАТЬ</button><button data-stop>■ СТОП</button></div><label>ГРОМКОСТЬ <input data-volume type="range" min="0" max="1" step=".05" value=".55"></label><p class="gts-radio-status">Нажми R, чтобы открыть радио</p><small>Потоки принадлежат радиостанциям; каталог — Radio Browser.</small>';
     root.append(this.panel);this.select=this.panel.querySelector("select")!;this.status=this.panel.querySelector(".gts-radio-status")!;
     this.panel.querySelector("[data-close]")!.addEventListener("click",()=>this.toggle(false));
     this.panel.querySelector("[data-play]")!.addEventListener("click",()=>this.play());
     this.panel.querySelector("[data-stop]")!.addEventListener("click",()=>this.stop());
-    this.panel.querySelector<HTMLInputElement>("[data-volume]")!.addEventListener("input",event=>this.audio.volume=Number((event.target as HTMLInputElement).value));
+    this.panel.querySelector<HTMLInputElement>("[data-volume]")!.addEventListener("input",event=>this.audio.volume=Number((event.target as HTMLInputElement).value)*this.musicMaster);
     this.audio.addEventListener("playing",()=>this.status.textContent="ЭФИР ВОСПРОИЗВОДИТСЯ");
     this.audio.addEventListener("error",()=>this.status.textContent="Поток недоступен. Выбери другую станцию.");
     addEventListener("keydown",this.onKey);
+    addEventListener("gts-audio-levels",this.onAudioLevels as EventListener);
   }
+
+  private onAudioLevels=(event:CustomEvent<{musicVolume:number}>)=>{this.musicMaster=event.detail.musicVolume;const slider=this.panel.querySelector<HTMLInputElement>("[data-volume]");this.audio.volume=Number(slider?.value??.55)*this.musicMaster;};
 
   private onKey=(event:KeyboardEvent)=>{
     if(event.code==="KeyR"&&!event.repeat&&!document.querySelector(".gts-menu.open")&&!(event.target instanceof HTMLInputElement)&&!(event.target instanceof HTMLSelectElement))this.toggle();
@@ -50,5 +54,5 @@ export class RadioPlayer {
   }
 
   private stop(){this.audio.pause();this.audio.removeAttribute("src");this.audio.load();this.status.textContent="Радио выключено";}
-  destroy(){removeEventListener("keydown",this.onKey);this.stop();this.panel.remove();}
+  destroy(){removeEventListener("keydown",this.onKey);removeEventListener("gts-audio-levels",this.onAudioLevels as EventListener);this.stop();this.panel.remove();}
 }
