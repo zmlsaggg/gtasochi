@@ -1,20 +1,23 @@
 import { execFileSync } from "node:child_process";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, rename, rm } from "node:fs/promises";
 import { existsSync, statSync } from "node:fs";
 
 const source = "build-data/south-fed-district-latest.osm.pbf";
 const extract = "build-data/sochi.osm.pbf";
 const geojson = "build-data/sochi.geojson";
 const output = "build-data/osm-sochi.json";
+const nextOutput = `${output}.next`;
 const url = "https://download.geofabrik.de/russia/south-fed-district-latest.osm.pbf";
-const bbox = "39.10,43.35,40.05,44.08";\nconst overpassBbox = "43.35,39.10,44.08,40.05";
+const bbox = "39.10,43.35,40.05,44.08";
+const overpassBbox = "43.35,39.10,44.08,40.05";
 await mkdir("build-data", { recursive: true });
 const valid = (path: string) => existsSync(path) && statSync(path).size > 1024;
 
 // Never delete a usable cached snapshot before a replacement has been downloaded and converted.
 const cachedSnapshot = valid(output);
 const cachedPbf = valid(source);
-let overpassXml = false;\nlet refreshAvailable = true;
+let overpassXml = false;
+let refreshAvailable = true;
 if (cachedSnapshot && process.env.FORCE_OSM_REFRESH !== "1") {
   console.log("Using cached Greater Sochi OSM snapshot. Set FORCE_OSM_REFRESH=1 to refresh.");
 } else {
@@ -39,7 +42,7 @@ if (cachedSnapshot && process.env.FORCE_OSM_REFRESH !== "1") {
   }
   if ((!cachedSnapshot || process.env.FORCE_OSM_REFRESH === "1") && refreshAvailable) {
     await rm(extract,{force:true}); await rm(geojson,{force:true});
-    await rm(output,{force:true});
+    await rm(nextOutput,{force:true});
     if (overpassXml) {
       console.log("Converting Overpass OSM XML to tagged GeoJSON…");
       execFileSync("osmium", ["export","--attributes=type,id,way_nodes","--add-unique-id=type_id","--output",geojson,"build-data/sochi.osm"], { stdio:"inherit" });
@@ -50,7 +53,9 @@ if (cachedSnapshot && process.env.FORCE_OSM_REFRESH !== "1") {
       execFileSync("osmium", ["export","--attributes=type,id,way_nodes","--add-unique-id=type_id","--output",geojson,extract], { stdio:"inherit" });
     }
     console.log("Rebuilding OSM node/way database…");
-    execFileSync("python3", ["tools/geojson-to-osm.py",geojson,output], { stdio:"inherit" });
+    execFileSync("python3", ["tools/geojson-to-osm.py",geojson,nextOutput], { stdio:"inherit" });
+    if (!valid(nextOutput)) throw new Error("The newly generated OSM snapshot is missing or empty; keeping the previous snapshot.");
+    await rename(nextOutput, output);
   }
 }
 if (!valid(output)) throw new Error("The Sochi OSM snapshot is missing or empty.");

@@ -5,6 +5,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      cold_build:
+        description: "Ignore all restored map caches and rebuild from upstream sources"
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
   pages: write
@@ -28,19 +34,33 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y osmium-tool python3-numpy python3-pil
       - name: Restore cached OSM source and city snapshot
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && !(github.event_name == 'workflow_dispatch' && inputs.cold_build)
         uses: actions/cache@v4
         with:
           path: |
             build-data/south-fed-district-latest.osm.pbf
             build-data/osm-sochi.json
-          key: sochi-osm-v2-${{ runner.os }}-${{ hashFiles('tools/geojson-to-osm.py') }}
+            public/data/heightfield.bin
+            public/data/heightfield.json
+            public/data/terrain-sources.json
+          key: sochi-world-v3-${{ runner.os }}-${{ hashFiles('tools/geojson-to-osm.py', 'tools/bake-terrain.py') }}
           restore-keys: |
-            sochi-osm-v2-${{ runner.os }}-
+            sochi-world-v3-${{ runner.os }}-
       - name: Fetch and bake Greater Sochi map data
         if: github.event_name != 'pull_request'
         timeout-minutes: 90
         run: npm run world:build
+      - name: Save freshly generated cold-build map cache
+        if: github.event_name == 'workflow_dispatch' && inputs.cold_build && success()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            build-data/south-fed-district-latest.osm.pbf
+            build-data/osm-sochi.json
+            public/data/heightfield.bin
+            public/data/heightfield.json
+            public/data/terrain-sources.json
+          key: sochi-world-v3-${{ runner.os }}-${{ hashFiles('tools/geojson-to-osm.py', 'tools/bake-terrain.py') }}
       - name: Run simulation and terrain regression tests
         run: |
           npm test
