@@ -13,6 +13,7 @@ import { createPolice } from "../lux/game/police.js";
 import { createPedestrians } from "../lux/game/pedestrians.js";
 import { createVehicleBodies } from "../lux/game/vehicle-bodies.js";
 import { createServices } from "../lux/game/services.js";
+import { WeaponSystem } from "../game/WeaponSystem";
 import type { WorldPosition } from "../types";
 
 type CityData = {
@@ -36,6 +37,7 @@ export type GameHudState = WorldPosition & {
   peds: number;
   roadName: string | null;
   gameHours: number;
+  serviceStatus: string | null;
 };
 
 function findSpawn(world: SochiWorld) {
@@ -83,6 +85,7 @@ export class Engine {
   private crowd: any = null;
   private vehicleBodies: any = null;
   private services: any = null;
+  private weapons: WeaponSystem;
   private spawn: { x: number; y: number; heading: number } | null = null;
   private clockSeconds = 0;
   private gameHours = 19.2;
@@ -99,6 +102,10 @@ export class Engine {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
     this.player = new Player(this.camera);
+    this.weapons = new WeaponSystem(this.scene, this.player.object, (origin, direction, range) => {
+      if (this.police) this.police.call(this.player.state);
+      return this.crowd?.shoot ? this.crowd.shoot(origin.x, -origin.z, Math.atan2(-direction.z, direction.x), range) : 0;
+    });
     this.chunks = new ChunkManager(this.scene);
     this.scene.add(this.player.object);
     addEventListener("resize", this.resize);
@@ -172,6 +179,16 @@ export class Engine {
 
   getMapEdges() { return this.world?.edges ?? []; }
 
+  setSensitivity(value: number) { this.player.setSensitivity(value); }
+
+  setGraphicsQuality(quality: "low" | "medium" | "high") {
+    const ratio = quality === "low" ? 1 : quality === "medium" ? Math.min(devicePixelRatio, 1.25) : Math.min(devicePixelRatio, 1.5);
+    this.renderer.setPixelRatio(ratio);
+    this.renderer.shadowMap.enabled = quality !== "low";
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.scene.fog = new THREE.Fog(0x9bbbc1, quality === "low" ? 800 : 1000, quality === "low" ? 3200 : 4200);
+  }
+
   requestService(type: "police" | "ambulance" | "fire" | "taxi") {
     if (!this.services || !this.police) return { ok:false, message:"Городские службы ещё загружаются" };
     if (type === "police") {
@@ -214,6 +231,7 @@ export class Engine {
     //    resolved before rendering so the car and NPCs never visually lag one physics step behind.
     this.police.update(dt, car, this.crowd, this.clockSeconds, this.traffic, nightFactor(this.gameHours));
     this.services.update(dt, car, this.clockSeconds);
+    this.weapons.update(dt);
     this.police.resolveContacts(car, this.traffic);
     this.traffic.collideWith(car);
     bodies = this.vehicleBodies.update(true);
@@ -233,6 +251,7 @@ export class Engine {
     void this.chunks.update(playerPosition);
     this.traffic.render(this.player.cameraEye);
     this.crowd.render(this.player.cameraEye);
+    const latestService = [...this.services.active].reverse().find((service: any) => service.status !== "finished");
     this.callback?.({
       ...playerPosition,
       speedKmh: this.player.speedKmh,
@@ -243,7 +262,8 @@ export class Engine {
       cars: this.traffic.cars.length,
       peds: this.crowd.peds.length,
       roadName: this.player.roadName,
-      gameHours: this.gameHours
+      gameHours: this.gameHours,
+      serviceStatus: latestService ? `${latestService.spec.label} · ${latestService.status === "arrived" ? "прибыла" : "в пути"}` : null
     });
     this.renderer.render(this.scene, this.camera);
   };

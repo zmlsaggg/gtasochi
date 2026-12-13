@@ -19,6 +19,7 @@ export class GtaHud {
   private phone: HTMLElement;
   private numberInput: HTMLInputElement;
   private callResult: HTMLElement;
+  private lastServiceStatus = "";
   private edges: MapEdge[] = [];
   private miniBase = document.createElement("canvas");
   private fullBase = document.createElement("canvas");
@@ -151,6 +152,10 @@ export class GtaHud {
     this.wantedMessage.textContent = position.message;
     this.population.textContent = `${position.cars} CARS · ${position.peds} PEOPLE`;
     this.street.textContent = position.roadName || (position.drifting ? "DRIFTING" : "СОЧИ");
+    if (position.serviceStatus && position.serviceStatus !== this.lastServiceStatus) {
+      this.lastServiceStatus = position.serviceStatus;
+      this.callResult.textContent = position.serviceStatus;
+    }
     if (position.drifting && position.roadName) this.street.textContent += " · DRIFT";
     this.drawPlayer(this.mini,this.miniBase,position,false);
     if(this.mapPanel.classList.contains("open"))this.drawPlayer(this.full,this.fullBase,position,true);

@@ -1114,6 +1114,26 @@ export function createPedestrians(world, scene, signals) {
      * are scenery. The box is the vehicle's OWN measured footprint, so a bus knocks people over
      * along ten metres of flank and a sedan does not.
      */
+    shoot(x, y, heading, range = 120) {
+      const fx = Math.cos(heading), fy = Math.sin(heading);
+      let hits = 0;
+      for (const ped of peds) {
+        if (ped.down > 0) continue;
+        const dx = ped.x - x, dy = ped.y - y;
+        const along = dx * fx + dy * fy;
+        if (along <= 0 || along > range) continue;
+        const side = Math.abs(dx * fy - dy * fx);
+        if (side > 0.72) continue;
+        const away = Math.atan2(dy, dx);
+        ped.down = 2.2;
+        ped.flipX = Math.cos(away) * 3.2;
+        ped.flipY = Math.sin(away) * 3.2;
+        ped.hitBy = { vx: fx * 42, vy: fy * 42, speed: 42 };
+        hits++;
+        break;
+      }
+      return hits;
+    },
     strike(x, y, heading, vx, vy, speed, box, elevation = groundAt(x, y)) {
       if (Math.abs(speed) < 2) return 0
       const reach = broadRadius(box, SHOULDER)

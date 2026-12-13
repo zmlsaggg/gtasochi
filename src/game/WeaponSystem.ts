@@ -1,0 +1,177 @@
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+
+type WeaponDef={name:string;kind:"melee"|"firearm";rate:number;range:number;url?:string;damage:number};
+const WEAPONS:WeaponDef[]=[
+  {name:"Кулаки",kind:"melee",rate:.42,range:2.6,damage:12},
+  {name:"Кастет",kind:"melee",rate:.34,range:2.8,damage:18},
+  {name:"Бита",kind:"melee",rate:.72,range:3.8,damage:28},
+  {name:"Пистолет",kind:"firearm",rate:.28,range:95,damage:24,url:"https://models.vinish.dev/weapons/pistol.glb"},
+  {name:"ПП",kind:"firearm",rate:.095,range:110,damage:14,url:"https://models.vinish.dev/weapons/submachine-gun.glb"},
+  {name:"Автомат",kind:"firearm",rate:.11,range:145,damage:19,url:"https://models.vinish.dev/weapons/assault-rifle.glb"},
+  {name:"Миниган",kind:"firearm",rate:.055,range:130,damage:11},
+  {name:"Дробовик",kind:"firearm",rate:.68,range:48,damage:42,url:"https://models.vinish.dev/weapons/pump-shotgun.glb"}
+];
+
+export class WeaponSystem {
+  private scene:THREE.Scene;
+  private vehicle:THREE.Group;
+  private mount:THREE.Group;
+  private wheel:HTMLElement;
+  private slot:HTMLElement;
+  private selected=0;
+  private cooldown=0;
+  private wheelTimer=0;
+  private models=new Map<number,THREE.Object3D>();
+  private tracers:{line:THREE.Line;life:number}[]=[];
+  private flash:THREE.PointLight;
+  private onShot:(origin:THREE.Vector3,direction:THREE.Vector3,range:number)=>number;
+  private raycaster=new THREE.Raycaster();
+  private loader=new GLTFLoader();
+  private audio:AudioContext|null=null;
+  private soundPlayers=new Map<number,HTMLAudioElement>();
+
+  constructor(scene:THREE.Scene,vehicle:THREE.Group,onShot:(origin:THREE.Vector3,direction:THREE.Vector3,range:number)=>number){
+    this.scene=scene;this.vehicle=vehicle;this.onShot=onShot;
+    this.mount=new THREE.Group();this.mount.position.set(0,1.32,1.42);vehicle.add(this.mount);
+    this.flash=new THREE.PointLight(0xffc46a,0,8,2);this.flash.position.set(0,.1,1.1);this.mount.add(this.flash);
+    this.wheel=document.createElement("div");this.wheel.className="gts-weapon-wheel";
+    this.wheel.innerHTML='<div class="gts-weapon-title">ВЫБОР ОРУЖИЯ</div><div class="gts-weapon-slots"></div><div class="gts-weapon-hint">1–8 · КОЛЁСИКО · ЛКМ — ИСПОЛЬЗОВАТЬ</div>';
+    document.querySelector("#hud")?.append(this.wheel);
+    this.slot=this.wheel.querySelector(".gts-weapon-slots")!;
+    this.renderWheel();
+    this.buildMelee();
+    addEventListener("keydown",this.onKey);
+    addEventListener("mousedown",this.onMouse);
+    addEventListener("wheel",this.onWheel,{passive:false});
+  }
+
+  private buildMelee(){
+    const fist=new THREE.Group();
+    const skin=new THREE.MeshStandardMaterial({color:0xb98463,roughness:.8});
+    const palm=new THREE.Mesh(new THREE.BoxGeometry(.24,.18,.3),skin);fist.add(palm);
+    for(let i=0;i<4;i++){const finger=new THREE.Mesh(new THREE.CapsuleGeometry(.035,.12,3,6),skin);finger.position.set(-.075+i*.05,.09,.11);fist.add(finger);}
+    const knuckles=fist.clone();const metal=new THREE.MeshStandardMaterial({color:0x9ba2a8,metalness:.8,roughness:.25});
+    const bar=new THREE.Mesh(new THREE.BoxGeometry(.3,.055,.11),metal);bar.position.set(0,.11,.08);knuckles.add(bar);
+    for(let i=0;i<4;i++){const ring=new THREE.Mesh(new THREE.TorusGeometry(.045,.012,5,10),metal);ring.position.set(-.075+i*.05,.11,.13);knuckles.add(ring);}
+    const bat=new THREE.Group();const wood=new THREE.MeshStandardMaterial({color:0x9b6538,roughness:.75});
+    const shaft=new THREE.Mesh(new THREE.CylinderGeometry(.035,.065,.82,8),wood);shaft.rotation.x=Math.PI/2;shaft.position.z=.12;bat.add(shaft);
+    const grip=new THREE.Mesh(new THREE.CylinderGeometry(.038,.038,.18,8),new THREE.MeshStandardMaterial({color:0x252525}));grip.rotation.x=Math.PI/2;grip.position.z=-.29;bat.add(grip);
+    const minigun=new THREE.Group();
+    const dark=new THREE.MeshStandardMaterial({color:0x252c31,metalness:.72,roughness:.34});
+    const barrelMat=new THREE.MeshStandardMaterial({color:0x343b40,metalness:.78,roughness:.28});
+    const gunBody=new THREE.Mesh(new THREE.BoxGeometry(.24,.22,.46),dark);gunBody.position.z=-.03;minigun.add(gunBody);
+    const hub=new THREE.Mesh(new THREE.CylinderGeometry(.13,.13,.16,12),barrelMat);hub.rotation.x=Math.PI/2;hub.position.z=.2;minigun.add(hub);
+    for(let i=0;i<6;i++){const angle=i*Math.PI/3;const barrel=new THREE.Mesh(new THREE.CylinderGeometry(.035,.035,.68,8),barrelMat);barrel.rotation.x=Math.PI/2;barrel.position.set(Math.cos(angle)*.09,Math.sin(angle)*.09,.55);minigun.add(barrel);}
+    this.models.set(0,fist);this.models.set(1,knuckles);this.models.set(2,bat);this.models.set(6,minigun);
+    this.showSelected();
+  }
+
+  private async loadModel(index:number){
+    const def=WEAPONS[index];if(!def.url||this.models.has(index))return;
+    try{
+      const gltf=await this.loader.loadAsync(def.url);
+      const model=gltf.scene;model.scale.setScalar(index===3?2.7:index===4?2.4:index===5?2.2:2.15);
+      model.rotation.set(0,0,0);model.position.set(0,-.08,.12);
+      model.traverse(o=>{if(o instanceof THREE.Mesh){o.castShadow=false;o.receiveShadow=false;}});
+      this.models.set(index,model);
+      if(this.selected===index)this.showSelected();
+    }catch(error){console.warn("Weapon model could not be loaded; using lightweight fallback",error);this.models.set(index,this.makeFallback(index));if(this.selected===index)this.showSelected();}
+  }
+
+  private makeFallback(index:number){
+    const group=new THREE.Group();const dark=new THREE.MeshStandardMaterial({color:0x242a2d,metalness:.65,roughness:.35});
+    const wood=new THREE.MeshStandardMaterial({color:0x79502d,roughness:.7});
+    const body=new THREE.Mesh(new THREE.BoxGeometry(index===6?.16:.13,.13,index===6?.78:.48),dark);body.position.z=.12;group.add(body);
+    const grip=new THREE.Mesh(new THREE.BoxGeometry(.1,.22,.13),wood);grip.position.set(0,-.15,-.03);group.add(grip);
+    return group;
+  }
+
+  private showSelected(){
+    for(const child of [...this.mount.children])if(child!==this.flash)this.mount.remove(child);
+    const model=this.models.get(this.selected);
+    if(model)this.mount.add(model);
+    else void this.loadModel(this.selected);
+    this.renderWheel();
+  }
+
+  private renderWheel(){
+    this.slot.innerHTML=WEAPONS.map((weapon,i)=>`<div class="gts-weapon-slot ${i===this.selected?"selected":""}"><b>${i+1}</b><span>${weapon.name}</span></div>`).join("");
+  }
+
+  private select(index:number){
+    this.selected=(index+WEAPONS.length)%WEAPONS.length;
+    this.showSelected();this.wheel.classList.add("visible");
+    if(this.wheelTimer)clearTimeout(this.wheelTimer);
+    this.wheelTimer=window.setTimeout(()=>this.wheel.classList.remove("visible"),1100);
+  }
+
+  private onKey=(event:KeyboardEvent)=>{
+    if(event.repeat||document.querySelector(".gts-menu.open")||event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement||event.target instanceof HTMLSelectElement)return;
+    const match=/^Digit([1-8])$/.exec(event.code);
+    if(match)this.select(Number(match[1])-1);
+  };
+
+  private onWheel=(event:WheelEvent)=>{
+    if(event.target instanceof HTMLInputElement||event.target instanceof HTMLSelectElement||document.querySelector(".gts-menu.open")||document.querySelector(".gts-radio.open")||document.querySelector(".gts-phone.open")||document.querySelector(".gts-map-panel.open"))return;
+    event.preventDefault();this.select(this.selected+(event.deltaY>0?1:-1));
+  };
+
+  private onMouse=(event:MouseEvent)=>{
+    if(event.button!==0||document.querySelector(".gts-menu.open")||document.querySelector(".gts-phone.open")||document.querySelector(".gts-map-panel.open")||document.querySelector(".gts-radio.open"))return;
+    this.fire();
+  };
+
+  private sound(index:number){
+    const url=index===7?"https://sfxmint.com/dl/shotgun-01.mp3":index>=4?"https://sfxmint.com/dl/automatic-gunfire-01.mp3":"https://sfxmint.com/dl/impact-gunshot-08.mp3";
+    let player=this.soundPlayers.get(index);
+    if(!player){player=new Audio(url);player.preload="auto";player.volume=.58;this.soundPlayers.set(index,player);}
+    player.currentTime=0;
+    void player.play().catch(()=>this.synthSound());
+  }
+
+  private synthSound(){
+    try{
+      this.audio??=new AudioContext();if(this.audio.state==="suspended")void this.audio.resume();
+      const ctx=this.audio,now=ctx.currentTime;
+      const buffer=ctx.createBuffer(1,Math.floor(ctx.sampleRate*.16),ctx.sampleRate),data=buffer.getChannelData(0);
+      for(let i=0;i<data.length;i++)data[i]=(Math.random()*2-1)*Math.pow(1-i/data.length,3);
+      const noise=ctx.createBufferSource();noise.buffer=buffer;
+      const filter=ctx.createBiquadFilter();filter.type="lowpass";filter.frequency.value=1500;
+      const gain=ctx.createGain();gain.gain.setValueAtTime(.42,now);gain.gain.exponentialRampToValueAtTime(.001,now+.14);
+      noise.connect(filter).connect(gain).connect(ctx.destination);noise.start(now);
+      const thump=ctx.createOscillator(),low=ctx.createGain();thump.frequency.setValueAtTime(105,now);thump.frequency.exponentialRampToValueAtTime(38,now+.1);
+      low.gain.setValueAtTime(.22,now);low.gain.exponentialRampToValueAtTime(.001,now+.11);thump.connect(low).connect(ctx.destination);thump.start(now);thump.stop(now+.12);
+    }catch{}
+  }
+  private fire(){
+    if(this.cooldown>0)return;
+    const weapon=WEAPONS[this.selected];this.cooldown=weapon.rate;
+    if(weapon.kind==="firearm"){this.sound(this.selected);this.flash.intensity=3.5;}
+    const origin=new THREE.Vector3();this.mount.getWorldPosition(origin);
+    const direction=new THREE.Vector3(0,0,1).applyQuaternion(this.vehicle.quaternion).normalize();
+    this.raycaster.set(origin,direction);
+    this.raycaster.far=weapon.range;
+    const intersections=this.raycaster.intersectObjects(this.scene.children.filter(child=>child!==this.vehicle),true);
+    const firstHit=intersections.find(hit=>hit.distance>.8);
+    const effectiveRange=firstHit?.distance??weapon.range;
+    const hits=this.onShot(origin,direction,effectiveRange);
+    if(hits>0){const hitSound=new Audio("https://sfxmint.com/dl/hitmarker-01.mp3");hitSound.volume=.45;void hitSound.play().catch(()=>{});}
+    const end=origin.clone().addScaledVector(direction,effectiveRange);
+    const geometry=new THREE.BufferGeometry().setFromPoints([origin,end]);
+    const material=new THREE.LineBasicMaterial({color:weapon.kind==="melee"?0xe8c66e:0xffdca1,transparent:true,opacity:.85});
+    const line=new THREE.Line(geometry,material);this.scene.add(line);this.tracers.push({line,life:.075});
+  }
+
+  update(dt:number){
+    this.cooldown=Math.max(0,this.cooldown-dt);this.flash.intensity=Math.max(0,this.flash.intensity-dt*30);
+    for(let i=this.tracers.length-1;i>=0;i--){const item=this.tracers[i];item.life-=dt;if(item.life<=0){this.scene.remove(item.line);item.line.geometry.dispose();(item.line.material as THREE.Material).dispose();this.tracers.splice(i,1);}}
+  }
+
+  destroy(){
+    removeEventListener("keydown",this.onKey);removeEventListener("mousedown",this.onMouse);removeEventListener("wheel",this.onWheel);
+    this.vehicle.remove(this.mount);this.wheel.remove();
+    for(const item of this.tracers){this.scene.remove(item.line);item.line.geometry.dispose();(item.line.material as THREE.Material).dispose();}
+    this.tracers=[];
+  }
+}
