@@ -20,8 +20,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
+      - uses: actions/configure-pages@v5
       - run: npm install
+      - name: Fetch and bake real Sochi map data
+        if: github.event_name != 'pull_request'
+        run: npm run world:build
       - run: npm run build
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
   deploy:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     needs: build
@@ -30,13 +38,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npm install
-      - run: npm run build
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/download-pages-artifact@v3
         with:
           path: dist
       - id: deployment

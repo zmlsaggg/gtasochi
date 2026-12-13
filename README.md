@@ -1,38 +1,40 @@
 # Grand Theft Sochi
 
-**Grand Theft Sochi** is a browser-based 3D open-world prototype set in the real Central Sochi, Russia. It uses Vite, TypeScript and Three.js with a deliberately lightweight, engine-like architecture rather than a heavyweight UI framework.
+**Grand Theft Sochi** is a browser-based 3D open-world driving prototype set in real Central Sochi, Russia. It uses Vite, TypeScript and Three.js. Streets, building footprints, parks, mapped trees, lamps and traffic signals are baked from OpenStreetMap into local 250 m chunks; elevation is sampled into a local height grid.
 
 ## Run locally
 
 ```bash
 npm install
+npm run world:build
 npm run dev
 ```
 
-Build for production with `npm run build`.
+Build with `npm run build`. The app can still start without generated map data, using the small procedural fallback scene.
 
 ## Real-world data pipeline
 
-The initial target area is Riviera Park → Seaport → Winter Theatre → Svetlana district (43.568–43.595 N, 39.712–39.748 E).
+The initial play area covers Riviera Park → Seaport → Winter Theatre → Svetlana district (43.568–43.595 N, 39.712–39.748 E).
 
 ```bash
-npm run world:osm       # Overpass API → public/data/osm-sochi.json
+npm run world:osm       # Overpass → public/data/osm-sochi.json
 npm run world:elevation # Open-Elevation → public/data/elevation-grid.json
-npm run world:chunks    # OSM → public/data/chunks/*.json
+npm run world:chunks    # OSM geometry → public/data/chunks/*.json
 npm run world:build     # run all three in order
 ```
 
-The data-generation scripts are intentionally separate from the frontend build: public Overpass/elevation endpoints can rate-limit large extracts, and the generated data should be cached as build artifacts or committed deliberately rather than fetched on every deployment. OSM data is © OpenStreetMap contributors and is available under the ODbL; retain attribution when distributing derived map data.
+Generated files are local build inputs and are not required in Git. GitHub Pages builds bake fresh data before deployment; pull-request checks skip remote data downloads and verify the TypeScript/Vite build against the fallback scene.
 
-## Architecture
+## Current implementation
 
-- `src/core`: renderer lifecycle, chunk streaming and procedural assets.
-- `src/world`: terrain, road network, building batches, foliage and street props.
-- `src/entities`: player controller and vehicle/traffic primitives.
-- `src/api`: Open-Meteo weather and OpenSky aircraft adapters.
-- `src/ui`: HTML HUD.
-- `scripts`: reproducible OSM, elevation and chunk generation.
+- Third-person arcade driving with a visible car, acceleration, reverse, steering and handbrake.
+- Streaming 3×3 grid of 250 m world chunks around the player.
+- OSM road segments, extruded building footprints, park/water polygons, mapped trees, lamps, traffic-signal posts and amenity markers.
+- Terrain mesh and height sampling from the elevation grid, with road surfaces sampled against the same heightfield.
+- Procedural fallback world when generated OSM data is unavailable.
 
-## Current prototype scope
+## Data attribution
 
-The initial commit establishes the playable third-person camera/controller, renderer, procedural placeholder city, world-data pipeline and GitHub Pages build workflow. It is an architectural foundation, not yet a faithful GTA-scale simulation: generated OSM geometry, terrain-conforming roads/buildings, traffic AI, flight visualization, full minimap and production-grade LOD/collision are follow-up milestones. The browser build remains usable before data generation via a small fallback landscape.
+© OpenStreetMap contributors. OpenStreetMap data is available under the Open Database License (ODbL): https://www.openstreetmap.org/copyright. Derived database extracts and generated map data must retain the applicable attribution and ODbL notices. Elevation data is provided by Open-Elevation; see its service and underlying dataset terms.
+
+This is an independent parody project and is not affiliated with or endorsed by Rockstar Games or Take-Two Interactive.
