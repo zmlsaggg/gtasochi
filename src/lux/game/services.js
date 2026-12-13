@@ -4,85 +4,140 @@ import { groundAt } from "../world/ground.js";
 import { orientToGround } from "./carvisual.js";
 
 const TYPES = {
-  police: { color: 0x244d9c, label: "Полиция" },
-  ambulance: { color: 0xe9e9e4, label: "Скорая помощь" },
-  fire: { color: 0xc52c20, label: "Пожарная служба" },
-  taxi: { color: 0xe4b82f, label: "Такси" },
+  ambulance: { color:0xf0f0eb, label:"Скорая помощь", body:"van", roof:0xfff4e8 },
+  fire: { color:0xb92b22, label:"Пожарная служба", body:"van", roof:0xffdf35 },
+  taxi: { color:0xe4b82f, label:"Такси", body:"wagon", roof:0xf6d66a }
 };
 
-export function createServices(world, scene, makeCar) {
-  const active = [];
-  const scratch = [];
-  let nextId = 1;
+function makeHeap() {
+  const values=[];
+  return {
+    push(item) {
+      values.push(item); let i=values.length-1;
+      while(i>0){const p=(i-1)>>1;if(values[p].score<=item.score)break;values[i]=values[p];i=p;}
+      values[i]=item;
+    },
+    pop() {
+      if(!values.length)return null;
+      const first=values[0],last=values.pop();
+      if(values.length){let i=0;while(true){let c=i*2+1;if(c>=values.length)break;if(c+1<values.length&&values[c+1].score<values[c].score)c++;if(values[c].score>=last.score)break;values[i]=values[c];i=c;}values[i]=last;}
+      return first;
+    },
+    get length(){return values.length;}
+  };
+}
 
-  function nearestRoad(x, y) {
-    const candidates = world.roadGrid?.near(x, y, 1200, scratch) ?? [];
-    let best = null;
-    for (const edge of candidates) {
-      const dx = edge.bx - edge.ax, dy = edge.by - edge.ay;
-      const length2 = dx * dx + dy * dy;
-      const t = length2 ? Math.max(0, Math.min(1, ((x-edge.ax)*dx+(y-edge.ay)*dy)/length2)) : 0;
-      const px = edge.ax + dx*t, py = edge.ay + dy*t;
-      const d2 = (x-px)**2 + (y-py)**2;
-      if (!best || d2 < best.d2) best = { x:px, y:py, d2, heading:Math.atan2(dy,dx) };
+export function createServices(world, scene, makeCar) {
+  const active=[];
+  const scratch=[];
+  let nextId=1;
+
+  function nearestRoad(x,y) {
+    const candidates=world.roadGrid?.near(x,y,1200,scratch)??[];
+    let best=null;
+    for(const segment of candidates){
+      const dx=segment.bx-segment.ax,dy=segment.by-segment.ay;
+      const length2=dx*dx+dy*dy;
+      const t=length2?Math.max(0,Math.min(1,((x-segment.ax)*dx+(y-segment.ay)*dy)/length2)):0;
+      const px=segment.ax+dx*t,py=segment.ay+dy*t,d2=(x-px)**2+(y-py)**2;
+      if(!best||d2<best.d2)best={x:px,y:py,d2,edge:segment.edge,heading:Math.atan2(dy,dx)};
     }
     return best;
   }
 
-  function addBeacon(mesh) {
-    const bar = new THREE.Group();
-    const red = new THREE.Mesh(new THREE.BoxGeometry(0.34,0.12,0.18), new THREE.MeshStandardMaterial({color:0x551111, emissive:0xff2020, emissiveIntensity:0.08}));
-    const blue = new THREE.Mesh(new THREE.BoxGeometry(0.34,0.12,0.18), new THREE.MeshStandardMaterial({color:0x101b55, emissive:0x204cff, emissiveIntensity:0.08}));
-    red.position.x = -0.2; blue.position.x = 0.2;
-    bar.add(red,blue); bar.position.set(0,1.05,0);
-    mesh.add(bar);
-    mesh.userData.lightbar = {red:red.material,blue:blue.material};
+  function routeBetween(from,to) {
+    if(!from?.edge||!to?.edge)return null;
+    const start=[from.edge.a,from.edge.b], goals=new Set([to.edge.a,to.edge.b]);
+    const goalPoints=[...goals].map(id=>world.nodes[id]);
+    const heuristic=id=>Math.min(...goalPoints.map(p=>Math.hypot(p.x-world.nodes[id].x,p.y-world.nodes[id].y)));
+    const dist=new Map(),previous=new Map(),heap=makeHeap();
+    for(const id of start){const cost=Math.hypot(world.nodes[id].x-from.x,world.nodes[id].y-from.y);dist.set(id,cost);heap.push({id,score:cost+heuristic(id)});}
+    let reached=null,iterations=0;
+    while(heap.length&&iterations++<180000){
+      const current=heap.pop(),known=dist.get(current.id);
+      if(current.score>known+heuristic(current.id)+0.01)continue;
+      if(goals.has(current.id)){reached=current.id;break;}
+      const node=world.nodes[current.id];
+      for(const edgeId of node.edges){
+        const edge=world.edges[edgeId];
+        if(!edge)continue;
+        if(edge.oneway&&edge.a!==current.id)continue;
+        const next=edge.a===current.id?edge.b:edge.a;
+        const cost=known+edge.length;
+        if(cost>=(dist.get(next)??Infinity))continue;
+        dist.set(next,cost);previous.set(next,current.id);
+        heap.push({id:next,score:cost+heuristic(next)});
+      }
+    }
+    if(reached===null)return null;
+    const ids=[reached];while(previous.has(ids[0]))ids.unshift(previous.get(ids[0]));
+    return ids.map(id=>({x:world.nodes[id].x,y:world.nodes[id].y}));
   }
 
-  function call(type, player) {
-    const spec = TYPES[type];
-    if (!spec) return { ok:false, message:"Неизвестный номер" };
-    const road = nearestRoad(player.x, player.y);
-    if (!road) return { ok:false, message:"Не удалось определить ближайшую улицу" };
-    const away = Math.atan2(player.y-road.y, player.x-road.x);
-    const spawn = nearestRoad(road.x + Math.cos(away+Math.PI)*55, road.y + Math.sin(away+Math.PI)*55) ?? road;
-    const car = createCar(spawn.x, spawn.y, spawn.heading);
-    const mesh = makeCar(spec.color, type === "police" ? { police:true } : {});
-    if (type !== "police") addBeacon(mesh);
-    scene.add(mesh);
-    const unit = { id:nextId++, type, spec, car, mesh, status:"responding", age:0 };
+  function addBeacon(mesh,type) {
+    const bar=new THREE.Group();
+    const red=new THREE.Mesh(new THREE.BoxGeometry(.36,.13,.2),new THREE.MeshStandardMaterial({color:0x551111,emissive:0xff2020,emissiveIntensity:.08}));
+    const blue=new THREE.Mesh(new THREE.BoxGeometry(.36,.13,.2),new THREE.MeshStandardMaterial({color:0x101b55,emissive:0x204cff,emissiveIntensity:.08}));
+    red.position.x=-.21;blue.position.x=.21;bar.add(red,blue);bar.position.set(0,1.08,0);mesh.add(bar);
+    mesh.userData.lightbar={red:red.material,blue:blue.material,type};
+    if(type==="taxi"){
+      const sign=new THREE.Mesh(new THREE.BoxGeometry(.5,.12,.18),new THREE.MeshStandardMaterial({color:0xf5df79,emissive:0x9a6b0a,emissiveIntensity:.35}));
+      sign.position.y=1.2;mesh.add(sign);
+    }
+  }
+
+  function call(type,player) {
+    if(type==="police")return {ok:false,message:"Полиция вызывается через 102"};
+    const spec=TYPES[type];
+    if(!spec)return {ok:false,message:"Номер не найден"};
+    const destination=nearestRoad(player.x,player.y);
+    if(!destination)return {ok:false,message:"Не удалось определить ближайшую улицу"};
+    const angle=Math.atan2(player.y-destination.y,player.x-destination.x);
+    const spawn=nearestRoad(destination.x+Math.cos(angle)*115,destination.y+Math.sin(angle)*115);
+    if(!spawn)return {ok:false,message:"Нет доступной дороги для отправки машины"};
+    const route=routeBetween(spawn,destination);
+    if(!route||route.length<2)return {ok:false,message:"Не удалось построить маршрут по дорогам"};
+    const car=createCar(spawn.x,spawn.y,spawn.heading);
+    const mesh=makeCar(spec.color,{body:spec.body});
+    addBeacon(mesh,type);scene.add(mesh);
+    const unit={id:nextId++,type,spec,car,mesh,route,index:1,status:"responding",age:0,repath:0};
     active.push(unit);
-    return { ok:true, message: spec.label + " выехала к вам", id:unit.id };
+    return {ok:true,message:spec.label+" приняла вызов · машина в пути",id:unit.id};
   }
 
-  function update(dt, player, clock = 0) {
-    for (const unit of active) {
-      if (unit.status === "responding") {
-        const dx = player.x-unit.car.x, dy = player.y-unit.car.y;
-        const distance = Math.hypot(dx,dy);
-        if (distance < 13) unit.status = "arrived";
-        else {
-          const desired = Math.atan2(dy,dx);
-          let diff = desired-unit.car.heading;
-          while(diff>Math.PI) diff-=Math.PI*2;
-          while(diff<-Math.PI) diff+=Math.PI*2;
-          stepCar(unit.car, {
-            throttle: Math.abs(diff)>1.5 ? 0.35 : (distance>20 ? 1 : 0.4),
-            steer: Math.max(-1,Math.min(1,diff*1.45)),
-            handbrake:false
-          }, dt, world, scratch);
+  function update(dt,player,clock=0) {
+    for(const unit of active){
+      if(unit.status==="responding"){
+        unit.repath-=dt;
+        if(unit.repath<=0){
+          unit.repath=3;
+          const destination=nearestRoad(player.x,player.y);
+          const current=nearestRoad(unit.car.x,unit.car.y);
+          const route=routeBetween(current,destination);
+          if(route?.length>1){unit.route=route;unit.index=1;}
+        }
+        let waypoint=unit.route[Math.min(unit.index,unit.route.length-1)];
+        while(waypoint&&Math.hypot(waypoint.x-unit.car.x,waypoint.y-unit.car.y)<9&&unit.index<unit.route.length-1){
+          waypoint=unit.route[++unit.index];
+        }
+        const distance=waypoint?Math.hypot(waypoint.x-unit.car.x,waypoint.y-unit.car.y):Infinity;
+        if(distance<11&&unit.index===unit.route.length-1&&Math.hypot(player.x-unit.car.x,player.y-unit.car.y)<22)unit.status="arrived";
+        else if(waypoint){
+          const desired=Math.atan2(waypoint.y-unit.car.y,waypoint.x-unit.car.x);
+          let diff=desired-unit.car.heading;while(diff>Math.PI)diff-=Math.PI*2;while(diff<-Math.PI)diff+=Math.PI*2;
+          stepCar(unit.car,{throttle:Math.abs(diff)>1.65?.25:1,steer:THREE.MathUtils.clamp(diff*1.35,-1,1),handbrake:false},dt,world,scratch);
         }
       }
-      unit.age += dt;
-      orientToGround(unit.mesh, unit.car.x, unit.car.y, unit.car.heading, groundAt(unit.car.x,unit.car.y));
-      const light = unit.mesh.userData.lightbar;
-      if (light) {
-        const flash = Math.floor(clock*6)%2===0;
-        if (light.blue) light.blue.emissiveIntensity = unit.status==="responding" && flash ? 3.2 : 0.08;
-        if (light.red) light.red.emissiveIntensity = unit.status==="responding" && !flash ? 3.2 : 0.08;
+      unit.age+=dt;
+      orientToGround(unit.mesh,unit.car.x,unit.car.y,unit.car.heading,groundAt(unit.car.x,unit.car.y));
+      const light=unit.mesh.userData.lightbar;
+      if(light){
+        const flash=Math.floor(clock*7)%2===0;
+        light.blue.emissiveIntensity=unit.status==="responding"&&flash?3.5:.05;
+        light.red.emissiveIntensity=unit.status==="responding"&&!flash?3.5:.05;
       }
     }
   }
 
-  return { call, update, get active(){ return active; } };
+  return {call,update,get active(){return active;}};
 }
