@@ -260,7 +260,7 @@ await writeFile("public/data/city.json", JSON.stringify(city));
 
 // GitHub Pages has to publish every artifact file. Pack 8x8 neighbouring 500m
 // chunks into one regional JSON file, while keeping per-chunk lazy loading in-game.
-const bundleSize = 8;
+const bundleSize = 2;
 const bundles = new Map<string, Record<string, { features: Feature[] }>>();
 const chunkBundles: Record<string, string> = {};
 for (const [key, features] of chunks) {
