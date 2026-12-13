@@ -31,6 +31,10 @@ jobs:
         if: github.event_name != 'pull_request'
         timeout-minutes: 60
         run: npm run world:build
+      - name: Run simulation and terrain regression tests
+        run: |
+          npm test
+          python3 tests/test_geojson_to_osm.py
       - name: Build browser game
         run: npm run build
       - uses: actions/upload-pages-artifact@v3
