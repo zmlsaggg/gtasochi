@@ -3,7 +3,7 @@ import { makeCar } from "../lux/render/car.js";
 import { createCar, stepCar } from "../lux/game/car.js";
 import { stepVertical } from "../lux/game/vertical.js";
 import { createCarVisual, updateCarVisual } from "../lux/game/carvisual.js";
-import { createChaseCamera, updateChase, resetChase } from "../lux/game/camera.js";
+import { createChaseCamera, updateChase, resetChase, createBirdCamera, updateBird, zoomBird, restoreUp } from "../lux/game/camera.js";
 import type { WorldPosition } from "../types";
 
 type DrivingInput = { throttle: number; steer: number; handbrake: boolean };
@@ -24,6 +24,8 @@ export class Player {
   private simulation: any = createCar(0, 0, 0);
   private world: CollisionWorld | null = null;
   private chase: any;
+  private bird: any;
+  private cameraMode: "chase" | "bird" = "chase";
   private visual: any;
   private keys = new Set<string>();
 
@@ -32,13 +34,20 @@ export class Player {
     this.object = makeCar(0xb72d25);
     this.visual = createCarVisual(this.object);
     this.chase = createChaseCamera();
+    this.bird = createBirdCamera();
 
     addEventListener("keydown", this.onKeyDown);
     addEventListener("keyup", this.onKeyUp);
     addEventListener("blur", this.clearKeys);
+    addEventListener("wheel", this.onWheel, { passive: false });
   }
 
   private onKeyDown = (event: KeyboardEvent) => {
+    if (event.code === "KeyC" && !event.repeat) {
+      this.cameraMode = this.cameraMode === "chase" ? "bird" : "chase";
+      if (this.cameraMode === "chase") restoreUp(this.camera);
+      resetChase(this.chase);
+    }
     this.keys.add(event.code);
     if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(event.code)) {
       event.preventDefault();
@@ -51,6 +60,12 @@ export class Player {
 
   private clearKeys = () => {
     this.keys.clear();
+  };
+
+  private onWheel = (event: WheelEvent) => {
+    if (this.cameraMode !== "bird") return;
+    event.preventDefault();
+    zoomBird(this.bird, event.deltaY > 0 ? 1.12 : 1 / 1.12);
   };
 
   setWorld(world: CollisionWorld) {
@@ -89,7 +104,8 @@ export class Player {
 
     this.syncPosition();
     updateCarVisual(this.visual, this.simulation, dt);
-    updateChase(this.chase, this.simulation, this.camera, dt, this.world);
+    if (this.cameraMode === "bird") updateBird(this.bird, this.simulation, this.camera, dt);
+    else updateChase(this.chase, this.simulation, this.camera, dt, this.world);
   }
 
   private syncPosition() {
@@ -117,5 +133,6 @@ export class Player {
     removeEventListener("keydown", this.onKeyDown);
     removeEventListener("keyup", this.onKeyUp);
     removeEventListener("blur", this.clearKeys);
+    removeEventListener("wheel", this.onWheel);
   }
 }
