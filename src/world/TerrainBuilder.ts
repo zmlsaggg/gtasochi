@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { setHeightfield, groundHeight, surfaceHeight, groundNormal, terrainField } from "../lux/world/terrain.js";
+import { setHeightfield, groundHeight, surfaceHeight, groundNormal } from "../lux/world/terrain.js";
 import { groundGeometry } from "../lux/render/terrain-mesh.js";
 
 type Heightfield = {
@@ -21,7 +21,6 @@ type HeightfieldMeta = Omit<Heightfield, "heights"> & {
 
 export class TerrainBuilder {
   private static loaded = false;
-  private static fallbackHeight = 0;
 
   static async create() {
     await this.loadHeightfield();
