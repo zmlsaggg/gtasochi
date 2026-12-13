@@ -7,14 +7,14 @@ const extract = "build-data/sochi.osm.pbf";
 const geojson = "build-data/sochi.geojson";
 const output = "build-data/osm-sochi.json";
 const url = "https://download.geofabrik.de/russia/south-fed-district-latest.osm.pbf";
-const bbox = "39.10,43.35,40.05,44.08";
+const bbox = "39.10,43.35,40.05,44.08";\nconst overpassBbox = "43.35,39.10,44.08,40.05";
 await mkdir("build-data", { recursive: true });
 const valid = (path: string) => existsSync(path) && statSync(path).size > 1024;
 
 // Never delete a usable cached snapshot before a replacement has been downloaded and converted.
 const cachedSnapshot = valid(output);
 const cachedPbf = valid(source);
-let overpassXml = false;
+let overpassXml = false;\nlet refreshAvailable = true;
 if (cachedSnapshot && process.env.FORCE_OSM_REFRESH !== "1") {
   console.log("Using cached Greater Sochi OSM snapshot. Set FORCE_OSM_REFRESH=1 to refresh.");
 } else {
@@ -24,7 +24,7 @@ if (cachedSnapshot && process.env.FORCE_OSM_REFRESH !== "1") {
       execFileSync("curl", ["--fail","--location","--show-error","--retry","5","--retry-delay","5","--retry-all-errors","--connect-timeout","20","--max-time","1800","--output",source,url], { stdio: "inherit" });
     } catch (error) {
       console.warn("Geofabrik is unreachable. Trying Overpass bbox mirrors instead.");
-      const query = `[out:xml][timeout:900];(node(${bbox});way(${bbox});relation(${bbox}););out body;>;out skel qt;`;
+      const query = `[out:xml][timeout:900];(node(${overpassBbox});way(${overpassBbox});relation(${overpassBbox}););out body;>;out skel qt;`;
       for (const endpoint of ["https://overpass-api.de/api/interpreter","https://overpass.kumi.systems/api/interpreter"]) {
         try {
           execFileSync("curl", ["--fail","--location","--show-error","--retry","2","--retry-delay","4","--connect-timeout","20","--max-time","1200","--get","--data-urlencode",`data=${query}`,"--output","build-data/sochi.osm",endpoint], { stdio: "inherit" });
@@ -32,12 +32,12 @@ if (cachedSnapshot && process.env.FORCE_OSM_REFRESH !== "1") {
         } catch { console.warn(`Overpass endpoint failed: ${endpoint}`); }
       }
       if (!overpassXml && !cachedPbf) {
-        if (cachedSnapshot) console.warn("Live OSM providers unavailable; keeping existing OSM snapshot.");
+        if (cachedSnapshot) { console.warn("Live OSM providers unavailable; keeping existing OSM snapshot."); refreshAvailable = false; }
         else throw new Error("Geofabrik and Overpass are unreachable and no cached OSM snapshot exists.", { cause: error });
       }
     }
   }
-  if (!cachedSnapshot || process.env.FORCE_OSM_REFRESH === "1") {
+  if ((!cachedSnapshot || process.env.FORCE_OSM_REFRESH === "1") && refreshAvailable) {
     await rm(extract,{force:true}); await rm(geojson,{force:true});
     await rm(output,{force:true});
     if (overpassXml) {
