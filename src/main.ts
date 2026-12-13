@@ -51,7 +51,7 @@ async function startGame(){
   pauseMenu=new PauseMenu({
    onResume:resumeGame,
    onMain:()=>{saveAuto();location.reload();},
-   onRestart:()=>{saveAuto();location.reload();},
+   onRestart:()=>{localStorage.removeItem("gts-autosave-v1");location.reload();},
    onSave:()=>engine!.saveState(),
    onLoad:state=>{try{engine!.restoreSaveState(state);saveAuto();resumeGame();}catch(error){alert(error instanceof Error?error.message:"Не удалось загрузить сохранение.");}},
    onAudio:levels=>{audio.setLevels(levels);settings={...settings,...levels};},
