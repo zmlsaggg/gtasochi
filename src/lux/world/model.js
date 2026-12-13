@@ -34,6 +34,13 @@ const WELD = 0.5
 /** Broad-phase cell size in metres. 6,196 buildings cannot be tested per frame. */
 const GRID = 32
 
+// Pack the common signed 16-bit grid coordinates into one integer Map key. Greater Sochi's
+// spatial cells stay far inside this range; the string fallback preserves correctness elsewhere.
+const cellKey = (cx, cy) => {
+  if (cx < -32768 || cx > 32767 || cy < -32768 || cy > 32767) return `${cx}:${cy}`
+  return (cx << 16) | (cy & 0xffff)
+}
+
 const hypot = (ax, ay, bx, by) => Math.hypot(bx - ax, by - ay)
 
 /**
@@ -89,7 +96,7 @@ class Grid {
       const {minX, minY, maxX, maxY} = item.aabb
       for (let cx = Math.floor(minX / GRID); cx <= Math.floor(maxX / GRID); cx++) {
         for (let cy = Math.floor(minY / GRID); cy <= Math.floor(maxY / GRID); cy++) {
-          const key = `${cx}:${cy}`
+          const key = cellKey(cx, cy)
           const bucket = this.cells.get(key)
           if (bucket) bucket.push(item)
           else this.cells.set(key, [item])
@@ -103,7 +110,7 @@ class Grid {
     out.length = 0
     for (let cx = Math.floor((x - r) / GRID); cx <= Math.floor((x + r) / GRID); cx++) {
       for (let cy = Math.floor((y - r) / GRID); cy <= Math.floor((y + r) / GRID); cy++) {
-        const bucket = this.cells.get(`${cx}:${cy}`)
+        const bucket = this.cells.get(cellKey(cx, cy))
         if (bucket) for (const item of bucket) out.push(item)
       }
     }
@@ -134,7 +141,7 @@ class PointGrid {
     for (const item of items) this.add(item)
   }
 
-  key(x, y) { return `${Math.floor(x / GRID)}:${Math.floor(y / GRID)}` }
+  key(x, y) { return cellKey(Math.floor(x / GRID), Math.floor(y / GRID)) }
 
   /**
    * Incremental, unlike the building `Grid`, which has to be rebuilt because a footprint spans
@@ -239,7 +246,7 @@ class PointGrid {
     out.length = 0
     for (let cx = Math.floor((x - r) / GRID); cx <= Math.floor((x + r) / GRID); cx++) {
       for (let cy = Math.floor((y - r) / GRID); cy <= Math.floor((y + r) / GRID); cy++) {
-        const bucket = this.cells.get(`${cx}:${cy}`)
+        const bucket = this.cells.get(cellKey(cx, cy))
         if (bucket) for (const item of bucket) out.push(item)
       }
     }
@@ -431,7 +438,7 @@ export function buildWorld(city, findel = null) {
       const cy0 = Math.floor(Math.min(ay, by) / GRID), cy1 = Math.floor(Math.max(ay, by) / GRID)
       for (let cx = cx0; cx <= cx1; cx++) {
         for (let cy = cy0; cy <= cy1; cy++) {
-          const key = `${cx}:${cy}`
+          const key = cellKey(cx, cy)
           const bucket = roadCells.get(key)
           if (bucket) bucket.push(seg)
           else roadCells.set(key, [seg])
@@ -448,7 +455,7 @@ export function buildWorld(city, findel = null) {
     const cx = Math.floor(x / GRID), cy = Math.floor(y / GRID)
     for (let i = cx - 1; i <= cx + 1; i++) {
       for (let j = cy - 1; j <= cy + 1; j++) {
-        const bucket = roadCells.get(`${i}:${j}`)
+        const bucket = roadCells.get(cellKey(i, j))
         if (!bucket) continue
         for (const s of bucket) {
           const dx = s.bx - s.ax, dy = s.by - s.ay
@@ -519,7 +526,7 @@ export function buildWorld(city, findel = null) {
       const minX = Math.floor((x - radius) / GRID), maxX = Math.floor((x + radius) / GRID)
       const minY = Math.floor((y - radius) / GRID), maxY = Math.floor((y + radius) / GRID)
       for (let cx = minX; cx <= maxX; cx++) for (let cy = minY; cy <= maxY; cy++) {
-        const bucket = roadCells.get(`${cx}:${cy}`)
+        const bucket = roadCells.get(cellKey(cx, cy))
         if (!bucket) continue
         for (const segment of bucket) {
           if (segment.stamp === stamp) continue
@@ -547,7 +554,7 @@ export function buildWorld(city, findel = null) {
       const minY = Math.floor(Math.min(a[1], b[1]) / COAST_CELL)
       const maxY = Math.floor(Math.max(a[1], b[1]) / COAST_CELL)
       for (let cx = minX; cx <= maxX; cx++) for (let cy = minY; cy <= maxY; cy++) {
-        const key = `${cx}:${cy}`
+        const key = cellKey(cx, cy)
         const bucket = coastCells.get(key)
         if (bucket) bucket.push(segment)
         else coastCells.set(key, [segment])
@@ -568,13 +575,13 @@ export function buildWorld(city, findel = null) {
     if (!coastSegments.length) return false
     // Cache only points comfortably away from the shoreline. Near the beach the exact point
     // matters, otherwise a coarse cache cell could classify both sand and surf identically.
-    const cacheKey = `${Math.floor(x / 24)}:${Math.floor(y / 24)}`
+    const cacheKey = cellKey(Math.floor(x / 24), Math.floor(y / 24))
     const cached = waterCache.get(cacheKey)
     if (cached !== undefined) return cached
     let best = null
     const cx = Math.floor(x / COAST_CELL), cy = Math.floor(y / COAST_CELL)
     for (let ix = cx - 1; ix <= cx + 1; ix++) for (let iy = cy - 1; iy <= cy + 1; iy++) {
-      const bucket = coastCells.get(`${ix}:${iy}`)
+      const bucket = coastCells.get(cellKey(ix, iy))
       if (!bucket) continue
       for (const s of bucket) {
         const dx = s.bx - s.ax, dy = s.by - s.ay
