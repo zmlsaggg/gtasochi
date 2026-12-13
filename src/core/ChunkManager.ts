@@ -562,7 +562,9 @@ export class ChunkManager {
       });
       geometry.rotateX(-Math.PI / 2);
       const seed = Math.abs(Number(feature.id) || 1);
-      const era = classifyBuilding(feature);\n      const palette = buildingStyles[era];\n      const material = palette[seed % palette.length];
+      const era = classifyBuilding(feature);
+      const palette = buildingStyles[era];
+      const material = palette[seed % palette.length];
       const mesh = new THREE.Mesh(geometry, material);
       mesh.position.y = base;
       mesh.castShadow = true;
