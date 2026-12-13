@@ -57,3 +57,9 @@
 .gts-radio-controls{display:flex;gap:8px;margin:12px 0}.gts-radio-controls button{flex:1;padding:10px;background:#d4b568;color:#121719;border:0;font-weight:700;cursor:pointer}
 .gts-radio label{display:block}.gts-radio input{width:100%}
 @media(max-width:700px){.gts-menu-main{left:7vw;right:7vw}.gts-menu-main h1{font-size:clamp(48px,14vw,76px)}.gts-menu-top,.gts-menu-bottom{left:6vw;right:6vw;font-size:8px}.gts-settings,.gts-credits{left:5vw;right:5vw;width:90vw}.gts-weapon-wheel{bottom:18%}.gts-weapon-slots{flex-wrap:wrap}.gts-weapon-slot{min-width:50px}.gts-radio{right:12px;bottom:56px}}
+
+/* Story/economy HUD */
+.gts-money{position:fixed;right:26px;top:24px;z-index:22;color:#9be0a5;font:700 25px 'Roboto Mono',monospace;text-shadow:0 2px 12px #000;pointer-events:none}
+.gts-wallet-hint{position:fixed;left:50%;bottom:8%;z-index:25;transform:translateX(-50%);padding:10px 16px;background:#071014dc;border:1px solid #d6bd7780;color:#e8c66e;font:11px 'Roboto Mono',monospace;letter-spacing:.12em;opacity:0;transition:opacity .15s;pointer-events:none}
+.gts-wallet-hint.visible{opacity:1}
+@media(max-width:700px){.gts-money{right:14px;top:12px;font-size:18px}.gts-wallet-hint{bottom:13%;font-size:9px}}

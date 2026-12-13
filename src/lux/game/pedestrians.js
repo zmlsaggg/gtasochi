@@ -1165,6 +1165,21 @@ export function createPedestrians(world, scene, signals) {
       target.hitBy = { vx: fx * 42, vy: fy * 42, speed: 42 };
       return 1;
     },
+    panicAt(x, y, radius = 42) {
+      let frightened = 0;
+      for (const ped of peds) {
+        if (ped.down > 0) continue;
+        const dx = ped.x - x, dy = ped.y - y, d = Math.hypot(dx, dy);
+        if (d < 0.1 || d > radius) continue;
+        const urgency = 1 - d / radius;
+        ped.fvx += dx / d * (12 + urgency * 14);
+        ped.fvy += dy / d * (12 + urgency * 14);
+        ped.flee = Math.max(ped.flee, 3.2 + urgency * 2.4);
+        ped.idle = 0;
+        frightened++;
+      }
+      return frightened;
+    },
     strike(x, y, heading, vx, vy, speed, box, elevation = groundAt(x, y)) {
       if (Math.abs(speed) < 2) return 0
       const reach = broadRadius(box, SHOULDER)

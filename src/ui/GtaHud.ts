@@ -13,6 +13,8 @@ export class GtaHud {
   private wantedMessage: HTMLElement;
   private population: HTMLElement;
   private street: HTMLElement;
+  private money: HTMLElement;
+  private walletHint: HTMLElement;
   private mini: HTMLCanvasElement;
   private full: HTMLCanvasElement;
   private mapPanel: HTMLElement;
@@ -35,6 +37,8 @@ export class GtaHud {
     this.wantedMessage = root.querySelector("#wanted-message")!;
     this.population = root.querySelector("#population")!;
     this.street = root.querySelector("#street-name")!;
+    this.money = document.createElement("div"); this.money.className = "gts-money"; this.money.textContent = "$250"; root.append(this.money);
+    this.walletHint = document.createElement("div"); this.walletHint.className = "gts-wallet-hint"; this.walletHint.textContent = "E · ПОДОБРАТЬ КОШЕЛЁК"; root.append(this.walletHint);
 
     this.mini = document.createElement("canvas");
     this.mini.className = "gts-minimap";
@@ -148,6 +152,8 @@ export class GtaHud {
     else this.district.textContent = "ЦЕНТРАЛЬНЫЙ СОЧИ";
     this.coords.textContent = `${latitude.toFixed(4)}° N  ${longitude.toFixed(4)}° E`;
     this.speed.textContent = String(position.speedKmh);
+    this.money.textContent = `${Math.max(0, position.cash ?? 0).toLocaleString("ru-RU")}`;
+    this.walletHint.classList.toggle("visible", !!position.nearbyWallet);
     this.wanted.textContent = "★".repeat(position.stars) + "☆".repeat(5 - position.stars);
     this.wantedMessage.textContent = position.message;
     this.population.textContent = `${position.cars} CARS · ${position.peds} PEOPLE`;
