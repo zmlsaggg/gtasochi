@@ -1,12 +1,13 @@
+import * as THREE from "three";
 import { createCar, stepCar } from "./car.js";
 import { groundAt } from "../world/ground.js";
 import { orientToGround } from "./carvisual.js";
 
 const TYPES = {
-  police: { color: 0x244d9c, label: "Полиция", speed: 15 },
-  ambulance: { color: 0xe9e9e4, label: "Скорая помощь", speed: 13 },
-  fire: { color: 0xc52c20, label: "Пожарная служба", speed: 12 },
-  taxi: { color: 0xe4b82f, label: "Такси", speed: 11 },
+  police: { color: 0x244d9c, label: "Полиция" },
+  ambulance: { color: 0xe9e9e4, label: "Скорая помощь" },
+  fire: { color: 0xc52c20, label: "Пожарная служба" },
+  taxi: { color: 0xe4b82f, label: "Такси" },
 };
 
 export function createServices(world, scene, makeCar) {
@@ -28,22 +29,28 @@ export function createServices(world, scene, makeCar) {
     return best;
   }
 
+  function addBeacon(mesh) {
+    const bar = new THREE.Group();
+    const red = new THREE.Mesh(new THREE.BoxGeometry(0.34,0.12,0.18), new THREE.MeshStandardMaterial({color:0x551111, emissive:0xff2020, emissiveIntensity:0.08}));
+    const blue = new THREE.Mesh(new THREE.BoxGeometry(0.34,0.12,0.18), new THREE.MeshStandardMaterial({color:0x101b55, emissive:0x204cff, emissiveIntensity:0.08}));
+    red.position.x = -0.2; blue.position.x = 0.2;
+    bar.add(red,blue); bar.position.set(0,1.05,0);
+    mesh.add(bar);
+    mesh.userData.lightbar = {red:red.material,blue:blue.material};
+  }
+
   function call(type, player) {
     const spec = TYPES[type];
     if (!spec) return { ok:false, message:"Неизвестный номер" };
     const road = nearestRoad(player.x, player.y);
     if (!road) return { ok:false, message:"Не удалось определить ближайшую улицу" };
-    const angle = Math.atan2(player.y-road.y, player.x-road.x);
-    const spawn = nearestRoad(road.x + Math.cos(angle+Math.PI)*55, road.y + Math.sin(angle+Math.PI)*55) ?? road;
+    const away = Math.atan2(player.y-road.y, player.x-road.x);
+    const spawn = nearestRoad(road.x + Math.cos(away+Math.PI)*55, road.y + Math.sin(away+Math.PI)*55) ?? road;
     const car = createCar(spawn.x, spawn.y, spawn.heading);
     const mesh = makeCar(spec.color, type === "police" ? { police:true } : {});
+    if (type !== "police") addBeacon(mesh);
     scene.add(mesh);
-    const beacon = new (mesh.constructor)();
-    const red = new (mesh.constructor)();
-    // Lightweight roof beacons; no external model download is needed.
-    const redLight = new (globalThis.THREE?.MeshBasicMaterial ?? Object)( { color:0xff2020 } );
-    void beacon; void red; void redLight;
-    const unit = { id:nextId++, type, spec, car, mesh, target:{x:player.x,y:player.y}, status:"responding", age:0 };
+    const unit = { id:nextId++, type, spec, car, mesh, status:"responding", age:0 };
     active.push(unit);
     return { ok:true, message: spec.label + " выехала к вам", id:unit.id };
   }
@@ -51,8 +58,7 @@ export function createServices(world, scene, makeCar) {
   function update(dt, player, clock = 0) {
     for (const unit of active) {
       if (unit.status === "responding") {
-        unit.target = { x:player.x, y:player.y };
-        const dx = unit.target.x-unit.car.x, dy = unit.target.y-unit.car.y;
+        const dx = player.x-unit.car.x, dy = player.y-unit.car.y;
         const distance = Math.hypot(dx,dy);
         if (distance < 13) unit.status = "arrived";
         else {
