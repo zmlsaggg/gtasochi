@@ -24,7 +24,7 @@ jobs:
       - run: npm install
       - name: Fetch and bake Greater Sochi map data
         if: github.event_name != 'pull_request'
-        timeout-minutes: 25
+        timeout-minutes: 45
         run: npm run world:build
       - name: Build browser game
         run: npm run build
