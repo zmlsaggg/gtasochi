@@ -346,7 +346,8 @@ export class ChunkManager {
     const dx = b.x - a.x, dz = b.z - a.z, length = Math.hypot(dx, dz);
     if (length < 0.5) return null;
     // OpenStreetMap coastline ways keep land on their left and sea on their right.
-    const nx = dz / length, nz = -dx / length;
+    // In local coordinates (+X east, +Z south), the right-hand normal is (-dz, +dx).
+    const nx = -dz / length, nz = dx / length;
     const seaA = { x: a.x + nx * width, z: a.z + nz * width };
     const seaB = { x: b.x + nx * width, z: b.z + nz * width };
     const points = [
