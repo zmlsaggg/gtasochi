@@ -28,6 +28,7 @@ export class Player {
   private cameraMode: "chase" | "bird" = "chase";
   private visual: any;
   private keys = new Set<string>();
+  private sensitivity = 1;
 
   constructor(camera: THREE.PerspectiveCamera) {
     this.camera = camera;
@@ -68,7 +69,7 @@ export class Player {
     zoomBird(this.bird, event.deltaY > 0 ? 1.12 : 1 / 1.12);
   };
 
-  setWorld(world: CollisionWorld) {
+  setSensitivity(value: number) { this.sensitivity = Math.min(2, Math.max(0.5, value)); }\n\n  setWorld(world: CollisionWorld) {
     this.world = world;
   }
 
