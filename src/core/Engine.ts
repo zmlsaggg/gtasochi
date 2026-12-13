@@ -214,6 +214,7 @@ export class Engine {
     // 5. Publish final transforms, then render the streamed city and instanced traffic/crowd.
     this.player.updatePresentation(dt);
     const playerPosition = this.player.position;
+    TerrainBuilder.update(playerPosition.x, playerPosition.z);
     void this.chunks.update(playerPosition);
     this.traffic.render(this.player.cameraEye);
     this.crowd.render(this.player.cameraEye);
