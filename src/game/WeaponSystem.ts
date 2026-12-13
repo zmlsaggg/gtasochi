@@ -99,7 +99,7 @@ export class WeaponSystem {
   }
 
   private onKey=(event:KeyboardEvent)=>{
-    if(event.repeat||document.querySelector(".gts-menu.open")||event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement)return;
+    if(event.repeat||document.querySelector(".gts-menu.open")||event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement||event.target instanceof HTMLSelectElement)return;
     const match=/^Digit([1-7])$/.exec(event.code);
     if(match)this.select(Number(match[1])-1);
   };
