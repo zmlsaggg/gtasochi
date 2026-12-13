@@ -8,3 +8,8 @@ public/data/elevation-grid.json
 public/data/elevation-detail.json
 public/data/chunks/
 public/data/world-index.json
+public/data/city.json
+public/data/heightfield.json
+public/data/heightfield.bin
+build-data/*.geojson
+build-data/*.osm.pbf
