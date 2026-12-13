@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { Atmosphere } from "./Atmosphere";
+import { benchColliders, railColliders } from "../world/map-style.js";
 import { SkidMarks } from "../game/SkidMarks";
 import { ChunkManager } from "./ChunkManager";
 import { TerrainBuilder } from "../world/TerrainBuilder";
@@ -21,6 +22,7 @@ import type { WorldPosition } from "../types";
 type CityData = {
   roads: Array<{ pts: [number, number][]; kind: string; width?: number; name?: string | null; oneway?: boolean; bridge?: boolean; tunnel?: boolean; layer?: number; id?: number }>;
   buildings: Array<{ pts: [number, number][]; h: number }>;
+  benches?: [number, number][];
   trees?: [number, number][];
   lamps?: [number, number][];
   signals?: [number, number][];
@@ -177,6 +179,16 @@ export class Engine {
       if (!this.world.onRoad(x, y, 0.15)) props.push({ x, y, kind: "lamp" });
     }
     this.world.registerProps(props);
+    // Register once from canonical data, not from streamed meshes (no duplicates on revisits).
+    for (const [x,y] of city.benches ?? []) this.world.registerProps(benchColliders(x,y));
+    for (const road of city.roads) {
+      if (!road.bridge || road.tunnel) continue;
+      for (let i=1; i<road.pts.length; i++) {
+        const a=road.pts[i-1], b=road.pts[i];
+        this.world.registerProps(railColliders({x:a[0],z:-a[1]}, {x:b[0],z:-b[1]}, road.width ?? 5,
+          (x: number,z: number) => surfaceHeight(x,z)));
+      }
+    }
     this.player.setWorld(this.world);
     this.chunks.setCollisionWorld(this.world);
 

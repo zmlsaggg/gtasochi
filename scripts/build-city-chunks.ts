@@ -1,5 +1,7 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 
+import { pointInFootprint, retailStyle } from "../src/world/map-style.js";
+
 type OsmElement = {
   type: "node" | "way" | "relation";
   id: number;
@@ -11,7 +13,7 @@ type OsmElement = {
 type Point3 = { x: number; z: number };
 type MapPoint = [number, number];
 type Feature = {
-  type: "road" | "building" | "park" | "water" | "coast" | "tree" | "lamp" | "signal" | "poi";
+  type: "road" | "building" | "park" | "water" | "beach" | "coast" | "tree" | "lamp" | "signal" | "poi";
   id: string;
   geometry: Point3[];
   height?: number;
@@ -103,6 +105,7 @@ const city = {
     oneway: boolean; bridge: boolean; tunnel: boolean; layer: number; surface: string | null;
   }>,
   buildings: [] as Array<{ pts: MapPoint[]; h: number; name?: string }>,
+  benches: [] as MapPoint[],
   trees: [] as MapPoint[],
   lamps: [] as MapPoint[],
   water: [] as MapPoint[][],
@@ -217,6 +220,25 @@ for (const element of raw.elements) {
   }
 }
 
+// Join shop POI nodes to their actual containing building, including chunk-edge neighbours.
+// A nearby shop outside a footprint must not rename an unrelated building.
+for (const element of raw.elements) {
+  if (element.type !== "node" || !retailStyle(element.tags)) continue;
+  const point = nodes.get(element.id);
+  if (!point) continue;
+  const cx = Math.floor(point.x / chunkSize), cz = Math.floor(point.z / chunkSize);
+  let matched = false;
+  for (let dx = -1; dx <= 1 && !matched; dx++) for (let dz = -1; dz <= 1 && !matched; dz++) {
+    for (const feature of chunks.get(`${cx+dx}_${cz+dz}`) ?? []) {
+      if (feature.type !== "building" || retailStyle(feature.tags, feature.name) || !pointInFootprint(point, feature.geometry)) continue;
+      feature.tags = { ...feature.tags, ...Object.fromEntries(Object.entries(element.tags ?? {}).filter(([key]) => ["shop", "brand", "name"].includes(key))) };
+      feature.name = element.tags?.name ?? element.tags?.brand ?? feature.name;
+      matched = true;
+      break;
+    }
+  }
+}
+
 let treeCount = 0, lampCount = 0, signalCount = 0, poiCount = 0;
 for (const element of raw.elements) {
   if (element.type !== "node" || !element.tags) continue;
@@ -225,7 +247,11 @@ for (const element of raw.elements) {
   const tags = element.tags;
   const mapPoint = toMap(point);
 
-  if (tags.natural === "tree") {
+  if (tags.amenity === "bench") {
+    city.benches.push(mapPoint);
+    put(point.x, point.z, { type: "poi", id: String(element.id), geometry: [point], tags });
+    poiCount++;
+  } else if (tags.natural === "tree") {
     city.trees.push(mapPoint);
     put(point.x, point.z, { type: "tree", id: String(element.id), geometry: [point], height: Number(tags.height ?? 7), tags });
     treeCount++;

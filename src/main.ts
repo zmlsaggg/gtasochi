@@ -1,4 +1,6 @@
 import "./style.css";
+import { installUiAudio } from "./ui/UiAudio";
+installUiAudio();
 import { GameMenu, type GameSettings } from "./ui/GameMenu";
 import { AudioDirector } from "./game/AudioDirector";
 import { PauseMenu } from "./ui/PauseMenu";
@@ -16,7 +18,7 @@ const menu=new GameMenu(()=>{void startGame();},value=>{
 });
 document.addEventListener("pointerdown",event=>{
  const target=event.target as HTMLElement|null;
- if(target?.closest("button"))audio.playUiClick();
+
  if(!active&&!starting&&document.querySelector(".gts-menu.open")&&!target?.closest("[data-start]"))void audio.playMenu();
 },true);
 

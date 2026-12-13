@@ -107,6 +107,14 @@ export class Player {
     if (!this.world) return false;
     const w = this.world as any;
     if (w.isWater?.(x, y)) return false;
+    const elevation = groundAt(x, y);
+    const obstacles = w.obstacles?.near?.(x, y, 1.2, []) ?? [];
+    for (const obstacle of obstacles) {
+      if (obstacle.broken || !["bench", "bridge_rail"].includes(obstacle.kind)) continue;
+      const base = obstacle.ref?.y ?? groundAt(obstacle.x, obstacle.y);
+      if (elevation + 1.7 < base || elevation > base + 1.1) continue;
+      if (Math.hypot(x-obstacle.x, y-obstacle.y) < .3 + obstacle.r) return false;
+    }
     const near = w.grid?.near?.(x, y, 0.8, scratch) ?? [];
     for (const b of near) {
       const pts = b.pts; if (!pts) continue;

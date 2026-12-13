@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { retailDetails, bridgeDetails, parkBench } from "../world/MapDetails";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { AssetFactory } from "./AssetFactory";
 import type { WorldPosition } from "../types";
@@ -461,6 +462,7 @@ export class ChunkManager {
       post.position.set(point.x, y + 1.7, point.z);
       return post;
     }
+    if (feature.type === "poi" && feature.tags?.amenity === "bench") return parkBench(point.x, point.z);
     if (feature.type === "poi") {
       const marker = new THREE.Group();
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 2.2, 6), lampMaterial);
@@ -571,6 +573,8 @@ export class ChunkManager {
       else geometry.computeVertexNormals();
       group.add(new THREE.Mesh(geometry, roadMarking));
     }
+    const bridge = bridgeDetails(a,b,width,tags);
+    if (bridge) group.add(bridge);
     return group;
   }
 
@@ -631,7 +635,9 @@ export class ChunkManager {
       mesh.position.y = base;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
-      return mesh;
+      const details = retailDetails(points, feature.tags ?? {}, feature.name ?? "", base, feature.height ?? 9);
+      if (!details) return mesh;
+      const building = new THREE.Group(); building.add(mesh, details); return building;
     }
 
     const geometry = new THREE.ShapeGeometry(shape);
@@ -640,7 +646,7 @@ export class ChunkManager {
     const isBeach = feature.type === "beach";
     if (!isWater) drapeSurface(geometry, isBeach ? 0.035 : 0.11);
     const mesh = new THREE.Mesh(geometry, isWater ? waterMaterial : isBeach ? sandMaterial : parkMaterial);
-    mesh.position.y = TerrainBuilder.heightAt(center.x, center.z) + (isWater ? 0.25 : isBeach ? 0.045 : 0.11);
+    mesh.position.y = isWater ? TerrainBuilder.heightAt(center.x, center.z) + 0.25 : 0;
     mesh.receiveShadow = true;
     return mesh;
   }
