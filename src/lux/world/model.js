@@ -534,11 +534,24 @@ export function buildWorld(city, findel = null) {
   // Coastline segments are spatially indexed once. OSM coastline direction keeps land on
   // the left and sea on the right; this lets physics reject ocean positions without a per-frame
   // scan of the full coastline. Inland water polygons are checked as well.
+  const COAST_CELL = 512
+  const coastCells = new Map()
   const coastSegments = []
   for (const line of (city.coastline ?? [])) {
     for (let i = 1; i < line.length; i++) {
       const a = line[i - 1], b = line[i]
-      coastSegments.push({ax: a[0], ay: a[1], bx: b[0], by: b[1]})
+      const segment = {ax: a[0], ay: a[1], bx: b[0], by: b[1]}
+      coastSegments.push(segment)
+      const minX = Math.floor(Math.min(a[0], b[0]) / COAST_CELL)
+      const maxX = Math.floor(Math.max(a[0], b[0]) / COAST_CELL)
+      const minY = Math.floor(Math.min(a[1], b[1]) / COAST_CELL)
+      const maxY = Math.floor(Math.max(a[1], b[1]) / COAST_CELL)
+      for (let cx = minX; cx <= maxX; cx++) for (let cy = minY; cy <= maxY; cy++) {
+        const key = `${cx}:${cy}`
+        const bucket = coastCells.get(key)
+        if (bucket) bucket.push(segment)
+        else coastCells.set(key, [segment])
+      }
     }
   }
   function insidePolygon(x, y, polygon) {
@@ -559,13 +572,30 @@ export function buildWorld(city, findel = null) {
     const cached = waterCache.get(cacheKey)
     if (cached !== undefined) return cached
     let best = null
-    for (const s of coastSegments) {
-      const dx = s.bx - s.ax, dy = s.by - s.ay
-      const len2 = dx * dx + dy * dy
-      const t = len2 ? Math.max(0, Math.min(1, ((x - s.ax) * dx + (y - s.ay) * dy) / len2)) : 0
-      const px = s.ax + dx * t, py = s.ay + dy * t
-      const d2 = (x - px) ** 2 + (y - py) ** 2
-      if (!best || d2 < best.d2) best = {d2, side: dx * (y - s.ay) - dy * (x - s.ax)}
+    const cx = Math.floor(x / COAST_CELL), cy = Math.floor(y / COAST_CELL)
+    for (let ix = cx - 1; ix <= cx + 1; ix++) for (let iy = cy - 1; iy <= cy + 1; iy++) {
+      const bucket = coastCells.get(`${ix}:${iy}`)
+      if (!bucket) continue
+      for (const s of bucket) {
+        const dx = s.bx - s.ax, dy = s.by - s.ay
+        const len2 = dx * dx + dy * dy
+        const t = len2 ? Math.max(0, Math.min(1, ((x - s.ax) * dx + (y - s.ay) * dy) / len2)) : 0
+        const px = s.ax + dx * t, py = s.ay + dy * t
+        const d2 = (x - px) ** 2 + (y - py) ** 2
+        if (!best || d2 < best.d2) best = {d2, side: dx * (y - s.ay) - dy * (x - s.ax)}
+      }
+    }
+    // A car can travel kilometres offshore, beyond the local shoreline cells. Fall back to the
+    // complete coast only there; far-from-shore answers are cached below.
+    if (!best || best.d2 > 2500 * 2500) {
+      for (const s of coastSegments) {
+        const dx = s.bx - s.ax, dy = s.by - s.ay
+        const len2 = dx * dx + dy * dy
+        const t = len2 ? Math.max(0, Math.min(1, ((x - s.ax) * dx + (y - s.ay) * dy) / len2)) : 0
+        const px = s.ax + dx * t, py = s.ay + dy * t
+        const d2 = (x - px) ** 2 + (y - py) ** 2
+        if (!best || d2 < best.d2) best = {d2, side: dx * (y - s.ay) - dy * (x - s.ax)}
+      }
     }
     const result = !!best && best.side < 0
     if (best && best.d2 > 50 * 50) {
