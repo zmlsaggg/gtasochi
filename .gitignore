@@ -13,3 +13,4 @@ public/data/heightfield.json
 public/data/heightfield.bin
 build-data/*.geojson
 build-data/*.osm.pbf
+public/data/terrain-sources.json
