@@ -562,24 +562,30 @@ export function buildWorld(city, findel = null) {
     }
     return inside
   }
+  const waterCache = new Map()
   function isWater(x, y) {
     for (const polygon of (city.water ?? [])) if (insidePolygon(x, y, polygon)) return true
     if (!coastSegments.length) return false
-    const cx = Math.floor(x / COAST_CELL), cy = Math.floor(y / COAST_CELL)
+    // Cache only points comfortably away from the shoreline. Near the beach the exact point
+    // matters, otherwise a coarse cache cell could classify both sand and surf identically.
+    const cacheKey = `${Math.floor(x / 24)}:${Math.floor(y / 24)}`
+    const cached = waterCache.get(cacheKey)
+    if (cached !== undefined) return cached
     let best = null
-    for (let ix = cx - 1; ix <= cx + 1; ix++) for (let iy = cy - 1; iy <= cy + 1; iy++) {
-      const bucket = coastCells.get(`${ix}:${iy}`)
-      if (!bucket) continue
-      for (const s of bucket) {
-        const dx = s.bx - s.ax, dy = s.by - s.ay
-        const len2 = dx * dx + dy * dy
-        const t = len2 ? Math.max(0, Math.min(1, ((x - s.ax) * dx + (y - s.ay) * dy) / len2)) : 0
-        const px = s.ax + dx * t, py = s.ay + dy * t
-        const d2 = (x - px) ** 2 + (y - py) ** 2
-        if (!best || d2 < best.d2) best = {d2, side: dx * (y - s.ay) - dy * (x - s.ax)}
-      }
+    for (const s of coastSegments) {
+      const dx = s.bx - s.ax, dy = s.by - s.ay
+      const len2 = dx * dx + dy * dy
+      const t = len2 ? Math.max(0, Math.min(1, ((x - s.ax) * dx + (y - s.ay) * dy) / len2)) : 0
+      const px = s.ax + dx * t, py = s.ay + dy * t
+      const d2 = (x - px) ** 2 + (y - py) ** 2
+      if (!best || d2 < best.d2) best = {d2, side: dx * (y - s.ay) - dy * (x - s.ax)}
     }
-    return !!best && best.d2 < 2500 * 2500 && best.side < 0
+    const result = !!best && best.side < 0
+    if (best && best.d2 > 50 * 50) {
+      if (waterCache.size > 50000) waterCache.clear()
+      waterCache.set(cacheKey, result)
+    }
+    return result
   }
 
   const obstacles = new PointGrid(forest.map(([x, y]) => ({
