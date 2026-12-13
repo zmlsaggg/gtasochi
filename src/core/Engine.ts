@@ -251,6 +251,7 @@ export class Engine {
     void this.chunks.update(playerPosition);
     this.traffic.render(this.player.cameraEye);
     this.crowd.render(this.player.cameraEye);
+    const latestService = [...this.services.active].reverse().find((service: any) => service.status !== "finished");
     this.callback?.({
       ...playerPosition,
       speedKmh: this.player.speedKmh,
