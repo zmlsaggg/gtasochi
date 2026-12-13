@@ -5,7 +5,7 @@ type Point = { x: number; z: number };
 type Feature = { type: "road" | "building" | "park" | "water" | "coast" | "tree" | "lamp" | "signal" | "poi"; id: string; geometry: Point[]; height?: number; width?: number; name?: string; tags?: Record<string, string> };
 type OSM = { elements: OsmElement[]; coverage?: { tiles?: number; succeeded?: number; failed?: string[] } };
 
-const raw = JSON.parse(await readFile("public/data/osm-sochi.json", "utf8")) as OSM;
+const raw = JSON.parse(await readFile("build-data/osm-sochi.json", "utf8")) as OSM;
 const originLat = 43.5815, originLon = 39.73, chunkSize = 500;
 const metresPerDegreeLon = 111320 * Math.cos(originLat * Math.PI / 180);
 const toLocal = (lat: number, lon: number): Point => ({ x: (lon - originLon) * metresPerDegreeLon, z: -(lat - originLat) * 111320 });
