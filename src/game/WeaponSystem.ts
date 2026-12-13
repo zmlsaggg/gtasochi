@@ -24,7 +24,7 @@ export class WeaponSystem {
   private models=new Map<number,THREE.Object3D>();
   private tracers:{line:THREE.Line;life:number}[]=[];
   private flash:THREE.PointLight;
-  private onCrime:()=>void;
+  private onShot:(origin:THREE.Vector3,direction:THREE.Vector3,range:number)=>void;
   private loader=new GLTFLoader();
   private audio:AudioContext|null=null;
   private soundPlayers=new Map<number,HTMLAudioElement>();
