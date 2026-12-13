@@ -534,24 +534,11 @@ export function buildWorld(city, findel = null) {
   // Coastline segments are spatially indexed once. OSM coastline direction keeps land on
   // the left and sea on the right; this lets physics reject ocean positions without a per-frame
   // scan of the full coastline. Inland water polygons are checked as well.
-  const COAST_CELL = 512
-  const coastCells = new Map()
   const coastSegments = []
   for (const line of (city.coastline ?? [])) {
     for (let i = 1; i < line.length; i++) {
       const a = line[i - 1], b = line[i]
-      const segment = {ax: a[0], ay: a[1], bx: b[0], by: b[1]}
-      coastSegments.push(segment)
-      const minX = Math.floor(Math.min(a[0], b[0]) / COAST_CELL)
-      const maxX = Math.floor(Math.max(a[0], b[0]) / COAST_CELL)
-      const minY = Math.floor(Math.min(a[1], b[1]) / COAST_CELL)
-      const maxY = Math.floor(Math.max(a[1], b[1]) / COAST_CELL)
-      for (let cx = minX; cx <= maxX; cx++) for (let cy = minY; cy <= maxY; cy++) {
-        const key = `${cx}:${cy}`
-        const bucket = coastCells.get(key)
-        if (bucket) bucket.push(segment)
-        else coastCells.set(key, [segment])
-      }
+      coastSegments.push({ax: a[0], ay: a[1], bx: b[0], by: b[1]})
     }
   }
   function insidePolygon(x, y, polygon) {
