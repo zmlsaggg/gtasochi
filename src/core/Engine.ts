@@ -149,11 +149,18 @@ export class Engine {
     progress("Получаем снимок города в фоновом потоке…");
     const city = await new Promise<CityData>((resolve,reject)=>{
       const worker=new Worker(new URL("../workers/city-data.worker.ts",import.meta.url),{type:"module"});
-      const timeout=window.setTimeout(()=>{worker.terminate();reject(new Error("Загрузка карты превысила 45 секунд. Проверьте соединение и попробуйте ещё раз."));},45000);
-      worker.onmessage=(event:MessageEvent<{ok:boolean;city?:CityData;error?:string}>)=>{
-        clearTimeout(timeout);worker.terminate();
-        if(event.data.ok&&event.data.city)resolve(event.data.city);
-        else reject(new Error("Не удалось разобрать базу города: "+(event.data.error??"неизвестная ошибка")));
+      const timeout=window.setTimeout(()=>{worker.terminate();reject(new Error("Загрузка карты превысила 120 секунд. Проверьте соединение и попробуйте ещё раз."));},120000);
+      worker.onmessage=(event:MessageEvent<{type?:"progress";message?:string;ok?:boolean;city?:CityData;error?:string}>)=>{
+        const data=event.data;
+        // Progress messages are not terminal: keep the Worker alive until it returns the parsed city.
+        if(data?.type==="progress"){
+          if(data.message)progress(data.message);
+          return;
+        }
+        clearTimeout(timeout);
+        worker.terminate();
+        if(data?.ok&&data.city)resolve(data.city);
+        else reject(new Error("Не удалось разобрать базу города: "+(data?.error??"фоновый обработчик вернул пустой ответ")));
       };
       worker.onerror=event=>{clearTimeout(timeout);worker.terminate();reject(new Error("Фоновый обработчик карты завершился с ошибкой: "+event.message));};
       worker.postMessage({url:`${base}data/city.json`});
