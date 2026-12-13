@@ -104,7 +104,7 @@ export class Engine {
     this.player = new Player(this.camera);
     this.weapons = new WeaponSystem(this.scene, this.player.object, (origin, direction, range) => {
       if (this.police) this.police.call(this.player.state);
-      if (this.crowd?.shoot) this.crowd.shoot(origin.x, -origin.z, Math.atan2(-direction.z, direction.x), range);
+      return this.crowd?.shoot ? this.crowd.shoot(origin.x, -origin.z, Math.atan2(-direction.z, direction.x), range) : 0;
     });
     this.chunks = new ChunkManager(this.scene);
     this.scene.add(this.player.object);
