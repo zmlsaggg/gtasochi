@@ -222,16 +222,29 @@ function resolveBounds(car, world, dt) {
 }
 
 /** Nearest drivable edge within `r`, and how far the car is from its centreline. */
-export function roadUnder(world, x, y, r = 24) {
+export function roadUnder(world, x, y, r = 24, scratch = []) {
   let best = null
-  for (const e of world.edges) {
-    // Cheap reject on the segment's own bounding interval before touching the geometry.
-    for (let i = 1; i < e.pts.length; i++) {
-      const [ax, ay] = e.pts[i - 1], [bx, by] = e.pts[i]
+  if (world.roadGrid) {
+    // The global road graph can contain tens of thousands of segments. Use its spatial hash rather
+    // than scanning every edge on every physics tick.
+    const candidates = world.roadGrid.near(x, y, r, scratch)
+    for (const segment of candidates) {
+      const {ax, ay, bx, by, edge} = segment
       if (Math.min(ax, bx) - r > x || Math.max(ax, bx) + r < x) continue
       if (Math.min(ay, by) - r > y || Math.max(ay, by) + r < y) continue
       const c = closestOnSegment(x, y, ax, ay, bx, by)
-      if (!best || c.d2 < best.d2) best = {edge: e, d2: c.d2}
+      if (!best || c.d2 < best.d2) best = {edge, d2: c.d2}
+    }
+  } else {
+    // Small synthetic/test worlds may not install the global index.
+    for (const e of world.edges) {
+      for (let i = 1; i < e.pts.length; i++) {
+        const [ax, ay] = e.pts[i - 1], [bx, by] = e.pts[i]
+        if (Math.min(ax, bx) - r > x || Math.max(ax, bx) + r < x) continue
+        if (Math.min(ay, by) - r > y || Math.max(ay, by) + r < y) continue
+        const c = closestOnSegment(x, y, ax, ay, bx, by)
+        if (!best || c.d2 < best.d2) best = {edge: e, d2: c.d2}
+      }
     }
   }
   if (!best) return null
@@ -339,7 +352,7 @@ export function stepCar(car, input, dt, world, scratch = []) {
   car.speed = car.vx * nfx + car.vy * nfy
   car.lateral = car.vx * -nfy + car.vy * nfx
 
-  const road = roadUnder(world, car.x, car.y, 30)
+  const road = roadUnder(world, car.x, car.y, 30, scratch)
   car.onRoad = !!road && road.distance <= road.edge.width * 0.5 + 1.2
   car.road = road ? road.edge : null
 
