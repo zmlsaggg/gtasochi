@@ -264,6 +264,7 @@ export class ChunkManager {
       const roads: RoadSegment[] = [];
       const batches = new Map<string, GeometryBatch>();
       let count = 0;
+      let processed = 0;
       const detailed = this.isVisible(id);
 
       for (const feature of data.features ?? []) {
@@ -276,6 +277,7 @@ export class ChunkManager {
         if (!object) continue;
         this.collectGeometry(object, batches);
         count++;
+        if (++processed % 180 === 0) await new Promise<void>(resolve => setTimeout(resolve, 0));
       }
 
       this.flushBatches(group, batches);
