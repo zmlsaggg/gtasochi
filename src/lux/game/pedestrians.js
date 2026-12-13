@@ -390,6 +390,8 @@ export function createPedestrians(world, scene, signals) {
   // Walkable edges: everything drivable, plus the pedestrian streets, which is where they belong.
   const walkable = world.edges.filter(e => {
     if (e.length <= 8) return false
+    // Bridges are supported walking surfaces even though the water polygon is directly below.
+    if (e.bridge) return true
     if (typeof world.isWater !== 'function') return true
     // Reject a whole road edge if its centreline or either sidewalk falls into water.
     for (let i = 0; i < e.pts.length; i++) {
@@ -749,7 +751,7 @@ export function createPedestrians(world, scene, signals) {
         let off = lane * (ped.edge.width * 0.5 + SIDEWALK)
         let px = ax + dx * (f * seg) - dy * off
         let py = ay + dy * (f * seg) + dx * off
-        if (world.isWater?.(px, py)) {
+        if (!ped.edge.bridge && world.isWater?.(px, py)) {
           off = lane * (ped.edge.width * 0.5 + 0.25)
           px = ax + dx * (f * seg) - dy * off
           py = ay + dy * (f * seg) + dx * off
