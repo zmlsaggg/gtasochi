@@ -105,7 +105,7 @@ export class WeaponSystem {
   };
 
   private onWheel=(event:WheelEvent)=>{
-    if(event.target instanceof HTMLInputElement)return;
+    if(event.target instanceof HTMLInputElement||event.target instanceof HTMLSelectElement||document.querySelector(".gts-menu.open")||document.querySelector(".gts-radio.open")||document.querySelector(".gts-phone.open")||document.querySelector(".gts-map-panel.open"))return;
     event.preventDefault();this.select(this.selected+(event.deltaY>0?1:-1));
   };
 
