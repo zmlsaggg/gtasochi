@@ -304,7 +304,7 @@ export class ChunkManager {
         for (const feature of data.features ?? []) {
           // Yield on raw feature count, including skipped details, so large chunks stay responsive.
           if (++processed % 384 === 0) {
-            this.progressCallback?.(`Строим квартал ${chunkKey} · ${processed.toLocaleString("ru-RU")}/${data.features.length.toLocaleString("ru-RU")} объектов…`);
+            this.progressCallback?.(`Строим квартал ${chunkKey} · ${processed.toLocaleString("ru-RU")}/${(data.features?.length ?? 0).toLocaleString("ru-RU")} объектов…`);
             await new Promise<void>(resolve => setTimeout(resolve, 0));
           }
           if (this.skipMappedFeature(feature)) continue;
