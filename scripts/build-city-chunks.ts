@@ -1,15 +1,36 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 
-type OsmElement = { type: "node" | "way" | "relation"; id: number; lat?: number; lon?: number; nodes?: number[]; tags?: Record<string, string> };
-type Point = { x: number; z: number };
-type Feature = { type: "road" | "building" | "park" | "water" | "coast" | "tree" | "lamp" | "signal" | "poi"; id: string; geometry: Point[]; height?: number; width?: number; name?: string; tags?: Record<string, string> };
+type OsmElement = {
+  type: "node" | "way" | "relation";
+  id: number;
+  lat?: number;
+  lon?: number;
+  nodes?: number[];
+  tags?: Record<string, string>;
+};
+type Point3 = { x: number; z: number };
+type MapPoint = [number, number];
+type Feature = {
+  type: "road" | "building" | "park" | "water" | "coast" | "tree" | "lamp" | "signal" | "poi";
+  id: string;
+  geometry: Point3[];
+  height?: number;
+  width?: number;
+  name?: string;
+  tags?: Record<string, string>;
+};
 type OSM = { elements: OsmElement[]; coverage?: { tiles?: number; succeeded?: number; failed?: string[] } };
 
 const raw = JSON.parse(await readFile("build-data/osm-sochi.json", "utf8")) as OSM;
 const originLat = 43.5815, originLon = 39.73, chunkSize = 500;
 const metresPerDegreeLon = 111320 * Math.cos(originLat * Math.PI / 180);
-const toLocal = (lat: number, lon: number): Point => ({ x: (lon - originLon) * metresPerDegreeLon, z: -(lat - originLat) * 111320 });
-const nodes = new Map<number, Point>();
+const toLocal = (lat: number, lon: number): Point3 => ({
+  x: (lon - originLon) * metresPerDegreeLon,
+  z: -(lat - originLat) * 111320
+});
+const toMap = (point: Point3): MapPoint => [point.x, -point.z];
+
+const nodes = new Map<number, Point3>();
 for (const element of raw.elements) {
   if (element.type === "node" && element.lat != null && element.lon != null) {
     nodes.set(element.id, toLocal(element.lat, element.lon));
@@ -23,37 +44,89 @@ const put = (x: number, z: number, feature: Feature) => {
   list.push(feature);
   chunks.set(key, list);
 };
-const centerOf = (points: Point[]) => points.reduce(
+const centerOf = (points: Point3[]) => points.reduce(
   (center, point) => ({ x: center.x + point.x / points.length, z: center.z + point.z / points.length }),
   { x: 0, z: 0 }
 );
 
 const widths: Record<string, number> = {
-  motorway: 15, motorway_link: 8, trunk: 13, trunk_link: 8, primary: 11, primary_link: 7.5,
-  secondary: 9, secondary_link: 7, tertiary: 7.5, tertiary_link: 6.5,
-  residential: 6, living_street: 5.5, unclassified: 5.5, service: 4.5,
-  pedestrian: 4, footway: 2, cycleway: 2, path: 2, track: 3.5, steps: 2
+  motorway: 16, motorway_link: 8, trunk: 13, trunk_link: 8,
+  primary: 12, primary_link: 7.5, secondary: 10, secondary_link: 7,
+  tertiary: 9, tertiary_link: 6.5, residential: 7, living_street: 6,
+  unclassified: 7, service: 4.5, road: 6, track: 3.5,
+  pedestrian: 4, footway: 2, cycleway: 2, path: 2, steps: 2
+};
+const drivable = new Set([
+  "motorway", "motorway_link", "trunk", "trunk_link", "primary", "primary_link",
+  "secondary", "secondary_link", "tertiary", "tertiary_link", "residential",
+  "living_street", "unclassified", "service", "road", "track", "pedestrian"
+]);
+
+const city = {
+  meta: {
+    origin: [originLat, originLon],
+    generatedAt: new Date().toISOString(),
+    source: "OpenStreetMap contributors",
+    coverage: raw.coverage ?? null
+  },
+  roads: [] as Array<{
+    id: number; pts: MapPoint[]; kind: string; width: number; name: string | null;
+    oneway: boolean; bridge: boolean; tunnel: boolean; layer: number; surface: string | null;
+  }>,
+  buildings: [] as Array<{ pts: MapPoint[]; h: number; name?: string }>,
+  trees: [] as MapPoint[],
+  lamps: [] as MapPoint[],
+  water: [] as MapPoint[][],
+  green: [] as MapPoint[][],
+  signals: [] as MapPoint[],
+  crossings: [] as MapPoint[],
+  cafes: [] as MapPoint[],
+  postboxes: [] as MapPoint[],
+  monuments: [] as MapPoint[],
+  steps: [] as MapPoint[][],
+  fountains: [] as MapPoint[],
+  squares: [] as Array<{ c: MapPoint; r: number; pts: MapPoint[] }>
 };
 
 let roadCount = 0, buildingCount = 0, parkCount = 0, waterCount = 0, coastCount = 0;
 for (const element of raw.elements) {
   if (element.type !== "way" || !element.tags) continue;
   const tags = element.tags;
-  const points = (element.nodes ?? []).map(id => nodes.get(id)).filter((point): point is Point => !!point);
+  const points = (element.nodes ?? []).map(id => nodes.get(id)).filter((point): point is Point3 => !!point);
   if (points.length < 2) continue;
+  const mapPoints = points.map(toMap);
 
   if (tags.highway && widths[tags.highway]) {
     const explicitWidth = Number((tags.width ?? "").replace(/[^0-9.]/g, ""));
     const lanes = Number(tags.lanes ?? 0);
-    const width = Math.max(widths[tags.highway], Number.isFinite(explicitWidth) ? explicitWidth : 0, lanes > 0 ? lanes * 3.1 : 0);
+    const width = Math.max(
+      widths[tags.highway],
+      Number.isFinite(explicitWidth) ? explicitWidth : 0,
+      lanes > 0 ? lanes * 3.1 : 0
+    );
+    if (drivable.has(tags.highway)) {
+      const onewayTag = tags.oneway ?? "";
+      const oneway = onewayTag === "yes" || onewayTag === "1" || onewayTag === "true" || onewayTag === "-1";
+      const pts = onewayTag === "-1" ? [...mapPoints].reverse() : mapPoints;
+      city.roads.push({
+        id: element.id, pts, kind: tags.highway, width,
+        name: tags.name ?? null, oneway,
+        bridge: !!tags.bridge && tags.bridge !== "no",
+        tunnel: !!tags.tunnel && tags.tunnel !== "no",
+        layer: Number(tags.layer ?? 0),
+        surface: tags.surface ?? null
+      });
+    }
     for (let i = 0; i < points.length - 1; i++) {
       const a = points[i], b = points[i + 1];
       if (Math.hypot(a.x - b.x, a.z - b.z) < 0.3) continue;
       put((a.x + b.x) / 2, (a.z + b.z) / 2, {
-        type: "road", id: `${element.id}:${i}`, geometry: [a, b], width, name: tags.name, tags
+        type: "road", id: `${element.id}:${i}`, geometry: [a, b],
+        width, name: tags.name, tags
       });
       roadCount++;
     }
+    if (tags.highway === "steps") city.steps.push(mapPoints);
     continue;
   }
 
@@ -68,15 +141,17 @@ for (const element of raw.elements) {
     continue;
   }
 
-  const closed = points.length >= 4 && Math.hypot(points[0].x - points[points.length - 1].x, points[0].z - points[points.length - 1].z) < 1;
+  const closed = points.length >= 4 &&
+    Math.hypot(points[0].x - points[points.length - 1].x, points[0].z - points[points.length - 1].z) < 1;
   if (tags.building && closed) {
     const center = centerOf(points);
     const levels = Number(tags["building:levels"] ?? 0);
     const explicit = Number((tags.height ?? "").replace(/[^0-9.]/g, ""));
+    const height = Math.max(4, Math.min(140, explicit || (levels > 0 ? levels * 3.1 : 9)));
+    city.buildings.push({ pts: mapPoints, h: height, name: tags.name });
     put(center.x, center.z, {
       type: "building", id: String(element.id), geometry: points,
-      height: Math.max(4, explicit || (levels > 0 ? levels * 3.1 : 9)),
-      name: tags.name, tags
+      height, name: tags.name, tags
     });
     buildingCount++;
   } else if (closed && (
@@ -85,13 +160,14 @@ for (const element of raw.elements) {
     tags.natural === "wood"
   )) {
     const center = centerOf(points);
+    city.green.push(mapPoints);
     put(center.x, center.z, { type: "park", id: String(element.id), geometry: points, name: tags.name, tags });
     parkCount++;
   } else if (closed && (
-    tags.natural === "water" || tags.natural === "beach" ||
-    tags.waterway === "riverbank" || tags.landuse === "reservoir"
+    tags.natural === "water" || tags.waterway === "riverbank" || tags.landuse === "reservoir"
   )) {
     const center = centerOf(points);
+    city.water.push(mapPoints);
     put(center.x, center.z, { type: "water", id: String(element.id), geometry: points, name: tags.name, tags });
     waterCount++;
   }
@@ -103,21 +179,40 @@ for (const element of raw.elements) {
   const point = nodes.get(element.id);
   if (!point) continue;
   const tags = element.tags;
+  const mapPoint = toMap(point);
+
   if (tags.natural === "tree") {
+    city.trees.push(mapPoint);
     put(point.x, point.z, { type: "tree", id: String(element.id), geometry: [point], height: Number(tags.height ?? 7), tags });
     treeCount++;
   } else if (tags.highway === "street_lamp" || tags.lamp === "yes") {
+    city.lamps.push(mapPoint);
     put(point.x, point.z, { type: "lamp", id: String(element.id), geometry: [point], tags });
     lampCount++;
   } else if (tags.highway === "traffic_signals") {
+    city.signals.push(mapPoint);
     put(point.x, point.z, { type: "signal", id: String(element.id), geometry: [point], tags });
     signalCount++;
+  } else if (tags.highway === "crossing") {
+    city.crossings.push(mapPoint);
+  } else if (/^(cafe|restaurant|bar)$/.test(tags.amenity ?? "")) {
+    city.cafes.push(mapPoint);
+    put(point.x, point.z, { type: "poi", id: String(element.id), geometry: [point], name: tags.name, tags });
+    poiCount++;
+  } else if (tags.amenity === "post_box") {
+    city.postboxes.push(mapPoint);
+  } else if (/^(monument|memorial|statue)$/.test(tags.historic ?? "")) {
+    city.monuments.push(mapPoint);
+  } else if (tags.amenity === "fountain") {
+    city.fountains.push(mapPoint);
   } else if (tags.amenity || tags.shop || tags.tourism) {
     put(point.x, point.z, { type: "poi", id: String(element.id), geometry: [point], name: tags.name, tags });
     poiCount++;
   }
 }
 
+await mkdir("public/data", { recursive: true });
+await writeFile("public/data/city.json", JSON.stringify(city));
 await rm("public/data/chunks", { recursive: true, force: true });
 await mkdir("public/data/chunks", { recursive: true });
 for (const [key, features] of chunks) {
@@ -125,10 +220,10 @@ for (const [key, features] of chunks) {
 }
 await writeFile("public/data/world-index.json", JSON.stringify({
   originLat, originLon, chunkSize, chunks: [...chunks.keys()],
-  roads: roadCount, buildings: buildingCount, parks: parkCount, water: waterCount, coastSegments: coastCount,
-  trees: treeCount, lamps: lampCount, signals: signalCount, pointsOfInterest: poiCount,
-  coverage: raw.coverage ?? null
+  roads: roadCount, buildings: buildingCount, parks: parkCount, water: waterCount,
+  coastSegments: coastCount, trees: treeCount, lamps: lampCount, signals: signalCount,
+  pointsOfInterest: poiCount, coverage: raw.coverage ?? null
 }));
 console.log(
-  `Built Greater Sochi: ${chunks.size} chunks @ ${chunkSize}m | ${roadCount} road segments | ${buildingCount} buildings | ${treeCount} trees | ${parkCount} parks | ${coastCount} coastline segments.`
+  `Built Greater Sochi: ${chunks.size} chunks @ ${chunkSize}m | ${city.roads.length} road ways / ${roadCount} segments | ${buildingCount} buildings | ${treeCount} trees | ${parkCount} parks | ${waterCount} water polygons.`
 );
