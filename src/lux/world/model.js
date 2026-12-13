@@ -23,6 +23,7 @@ export const ROAD_KINDS = {
   service: {width: 4.5, drivable: true, pedestrianZone: false},
   road: {width: 6.0, drivable: true, pedestrianZone: false},
   track: {width: 3.5, drivable: true, pedestrianZone: false},
+  pedestrian: {width: 4.0, drivable: true, pedestrianZone: true},
   // Drivable on purpose: the game should let you do this and then care that you did.
   pedestrian: {width: 4.0, drivable: true, pedestrianZone: true},
   // The Pfaffenthal lift arrives in the OSM highway list. It is not a road.
@@ -380,6 +381,7 @@ export function buildWorld(city, findel = null) {
     const b = nodeSet.at(pts[pts.length - 1][0], pts[pts.length - 1][1])
     const edge = {
       id: edges.length,
+      sourceId: road.id ?? null,
       a, b, pts,
       kind: road.kind,
       name: road.name ?? null,
