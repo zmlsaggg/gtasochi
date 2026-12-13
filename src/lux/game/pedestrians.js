@@ -1143,23 +1143,25 @@ export function createPedestrians(world, scene, signals) {
      */
     shoot(x, y, heading, range = 120) {
       const fx = Math.cos(heading), fy = Math.sin(heading);
-      let hits = 0;
+      let target = null, nearest = range;
+      const shotElevation = groundAt(x, y);
       for (const ped of peds) {
-        if (ped.down > 0) continue;
+        if (ped.down > 0 || Math.abs(pedestrianHeight(ped) - shotElevation) > 2.5) continue;
         const dx = ped.x - x, dy = ped.y - y;
         const along = dx * fx + dy * fy;
-        if (along <= 0 || along > range) continue;
+        if (along <= 0.8 || along >= nearest) continue;
         const side = Math.abs(dx * fy - dy * fx);
         if (side > 0.72) continue;
-        const away = Math.atan2(dy, dx);
-        ped.down = 2.2;
-        ped.flipX = Math.cos(away) * 3.2;
-        ped.flipY = Math.sin(away) * 3.2;
-        ped.hitBy = { vx: fx * 42, vy: fy * 42, speed: 42 };
-        hits++;
-        break;
+        nearest = along;
+        target = ped;
       }
-      return hits;
+      if (!target) return 0;
+      const away = Math.atan2(target.y - y, target.x - x);
+      target.down = 2.2;
+      target.flipX = Math.cos(away) * 3.2;
+      target.flipY = Math.sin(away) * 3.2;
+      target.hitBy = { vx: fx * 42, vy: fy * 42, speed: 42 };
+      return 1;
     },
     strike(x, y, heading, vx, vy, speed, box, elevation = groundAt(x, y)) {
       if (Math.abs(speed) < 2) return 0
