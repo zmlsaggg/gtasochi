@@ -44,7 +44,7 @@ const buildingStyles = Object.fromEntries((Object.keys(facadePalettes) as Buildi
     new THREE.MeshStandardMaterial({ map: AssetFactory.facade(71 + index * 37 + (era==="modern"?500:era==="historic"?900:0), wall, era), roughness: era==="modern" ? 0.62 : 0.9, metalness: era==="modern" ? 0.12 : 0 }),
     new THREE.MeshStandardMaterial({ color: roof, roughness: 0.96 })
   ])
-])) as Record<BuildingEra, THREE.Material[][]>;
+])) as unknown as Record<BuildingEra, THREE.Material[][]>;
 
 function classifyBuilding(feature: Feature): BuildingEra {
   const tags = feature.tags ?? {};
