@@ -42,7 +42,7 @@ export class GameMenu{
 
   private readSettings():GameSettings{
     try{const parsed=JSON.parse(localStorage.getItem(STORAGE_KEY)||"{}");return{quality:["low","medium","high"].includes(parsed.quality)?parsed.quality:"high",sensitivity:Number.isFinite(parsed.sensitivity)?Math.min(2,Math.max(.5,parsed.sensitivity)):1,musicVolume:Number.isFinite(parsed.musicVolume)?Math.max(0,Math.min(1,parsed.musicVolume)):.55,sfxVolume:Number.isFinite(parsed.sfxVolume)?Math.max(0,Math.min(1,parsed.sfxVolume)):.8,rayTracing:parsed.rayTracing===true};}
-    catch{return{quality:"high",sensitivity:1};}
+    catch{return{quality:"high",sensitivity:1,musicVolume:.55,sfxVolume:.8,rayTracing:false};}
   }
 
   setLoading(message:string){this.loading=true;this.failed=false;this.startButton.disabled=true;this.startButton.textContent="ЗАГРУЖАЕМ ГОРОД…";this.root.querySelector<HTMLElement>("[data-load-error]")!.textContent=message;const screen=document.querySelector<HTMLElement>("#loading-screen");screen?.classList.remove("hidden");const status=document.querySelector<HTMLElement>("#loading-status");if(status)status.textContent=message;document.querySelector<HTMLButtonElement>("#loading-retry")?.classList.add("hidden");}
