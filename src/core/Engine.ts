@@ -83,6 +83,7 @@ export class Engine {
   private atmosphere: Atmosphere;
   private skidMarks: SkidMarks;
   private quality: "low" | "medium" | "high" = "high";
+  private rayTracing = false;
   private player: Player;
   private chunks: ChunkManager;
   private callback?: (position: GameHudState) => void;
@@ -200,13 +201,15 @@ export class Engine {
 
   setSensitivity(value: number) { this.player.setSensitivity(value); }
 
-  setGraphicsQuality(quality: "low" | "medium" | "high") {
+  setGraphicsQuality(quality: "low" | "medium" | "high", rayTracing = this.rayTracing) {
     this.quality = quality;
+    this.rayTracing = rayTracing;
     this.atmosphere.setQuality(quality);
     const ratio = quality === "low" ? 1 : quality === "medium" ? Math.min(devicePixelRatio, 1.25) : Math.min(devicePixelRatio, 1.5);
     this.renderer.setPixelRatio(ratio);
-    this.renderer.shadowMap.enabled = quality !== "low";
+    this.renderer.shadowMap.enabled = quality !== "low" || rayTracing;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = true;
 
   }
 
@@ -228,6 +231,25 @@ export class Engine {
     this.running = true;
     this.clock.start();
     this.renderer.setAnimationLoop(this.frame);
+  }
+
+  pause() { if (!this.running) return; this.running = false; this.renderer.setAnimationLoop(null); this.player.clearInput(); }
+
+  saveState() { return { player: this.player.saveState(), cash: this.cash, gameHours: this.gameHours }; }
+
+  restoreSaveState(value: any) {
+    if (!value || typeof value !== "object") throw new Error("Сохранение повреждено.");
+    this.player.restoreSaveState(value.player);
+    this.cash = Number.isFinite(value.cash) ? Math.max(0, value.cash) : this.cash;
+    this.gameHours = Number.isFinite(value.gameHours) ? ((value.gameHours % 24) + 24) % 24 : this.gameHours;
+  }
+
+  destroy() {
+    this.pause();
+    removeEventListener("resize", this.resize);
+    removeEventListener("keydown", this.onEconomyKey);
+    this.player.destroy();
+    this.renderer.dispose();
   }
 
   private frame = () => {
