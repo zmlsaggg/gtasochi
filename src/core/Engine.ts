@@ -244,7 +244,7 @@ export class Engine {
       this.paidPeds.add(ped);
       const value = 35 + Math.floor(((ped.x * 17 + ped.y * 31) % 115 + 115) % 115);
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.045, 0.16), new THREE.MeshStandardMaterial({ color: 0x9a7840, metalness: 0.25, roughness: 0.72 }));
-      mesh.position.set(ped.x, (ped.edge?.bridge ? ped.elevation ?? 0 : 0) + 0.18, -ped.y);
+      mesh.position.set(ped.x, surfaceHeight(ped.x, -ped.y) + 0.18, -ped.y);
       mesh.rotation.y = ((ped.x + ped.y) * 0.07) % Math.PI;
       this.scene.add(mesh);
       this.wallets.push({ x: ped.x, y: ped.y, value, mesh });
