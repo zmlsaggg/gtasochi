@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { makeCar } from "../lux/render/car.js";
+import { groundAt } from "../lux/world/ground.js";
 import { createCar, stepCar } from "../lux/game/car.js";
 import { stepVertical } from "../lux/game/vertical.js";
 import { createCarVisual, updateCarVisual } from "../lux/game/carvisual.js";
@@ -26,6 +27,14 @@ export class Player {
   private chase: any;
   private bird: any;
   private cameraMode: "chase" | "bird" = "chase";
+  readonly pedestrian = new THREE.Group();
+  private onFoot = false;
+  private footX = 0;
+  private footY = 0;
+  private footHeading = 0;
+  private footCameraDistance = 5.2;
+  private footCameraReady = false;
+  private walkPhase = 0;
   private visual: any;
   private keys = new Set<string>();
   private sensitivity = 1;
@@ -34,6 +43,7 @@ export class Player {
     this.camera = camera;
     this.object = makeCar(0xb72d25);
     this.visual = createCarVisual(this.object);
+    this.buildPedestrian();
     this.chase = createChaseCamera();
     this.bird = createBirdCamera();
 
@@ -44,7 +54,8 @@ export class Player {
   }
 
   private onKeyDown = (event: KeyboardEvent) => {
-    if (event.code === "KeyC" && !event.repeat) {
+    if (event.code === "KeyE" && !event.repeat) { this.toggleVehicle(); return; }
+    if (event.code === "KeyC" && !event.repeat && !this.onFoot) {
       this.cameraMode = this.cameraMode === "chase" ? "bird" : "chase";
       if (this.cameraMode === "chase") restoreUp(this.camera);
       resetChase(this.chase);
@@ -54,6 +65,88 @@ export class Player {
       event.preventDefault();
     }
   };
+
+  private buildPedestrian() {
+    const skin = new THREE.MeshStandardMaterial({ color: 0xc98e69, roughness: 0.9 });
+    const jacket = new THREE.MeshStandardMaterial({ color: 0x283c48, roughness: 0.95 });
+    const pants = new THREE.MeshStandardMaterial({ color: 0x25282b, roughness: 0.95 });
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.23, 0.55, 4, 8), jacket); body.position.y = 1.02; body.castShadow = true;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), skin); head.position.y = 1.48; head.castShadow = true;
+    const leftLeg = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.42, 3, 6), pants); leftLeg.position.set(-0.12, 0.48, 0); leftLeg.name = "leftLeg";
+    const rightLeg = leftLeg.clone(); rightLeg.position.x = 0.12; rightLeg.name = "rightLeg";
+    const leftArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.38, 3, 6), jacket); leftArm.position.set(-0.29, 1.02, 0); leftArm.name = "leftArm";
+    const rightArm = leftArm.clone(); rightArm.position.x = 0.29; rightArm.name = "rightArm";
+    this.pedestrian.add(body, head, leftLeg, rightLeg, leftArm, rightArm);
+    this.pedestrian.visible = false;
+  }
+
+  private toggleVehicle() {
+    if (!this.onFoot) {
+      const dx = this.footX - this.simulation.x, dy = this.footY - this.simulation.y;
+      if (Math.hypot(dx, dy) > 5.5) {
+        this.footX = this.simulation.x - Math.cos(this.simulation.heading) * 2.2;
+        this.footY = this.simulation.y - Math.sin(this.simulation.heading) * 2.2;
+      }
+      this.onFoot = true;
+      this.footX = this.simulation.x - Math.cos(this.simulation.heading) * 2.4;
+      this.footY = this.simulation.y - Math.sin(this.simulation.heading) * 2.4;
+      this.footHeading = this.simulation.heading;
+      this.keys.clear();
+      this.footCameraReady = false;
+    } else {
+      const distance = Math.hypot(this.footX - this.simulation.x, this.footY - this.simulation.y);
+      if (distance > 5.5) return;
+      this.onFoot = false;
+      this.keys.clear();
+      resetChase(this.chase);
+    }
+  }
+
+  get isOnFoot() { return this.onFoot; }
+
+  private canWalk(x: number, y: number) {
+    if (!this.world) return false;
+    const w = this.world as any;
+    if (x < w.bounds.minX + 1 || x > w.bounds.maxX - 1 || y < w.bounds.minY + 1 || y > w.bounds.maxY - 1) return false;
+    if (w.isWater?.(x, y)) return false;
+    const near = w.grid?.near?.(x, y, 0.8, scratch) ?? [];
+    for (const b of near) {
+      const pts = b.pts; if (!pts) continue;
+      let inside = false;
+      for (let i=0,j=pts.length-1;i<pts.length;j=i++) { const [xi,yi]=pts[i],[xj,yj]=pts[j]; if ((yi>y)!==(yj>y) && x < (xj-xi)*(y-yi)/(yj-yi+1e-12)+xi) inside=!inside; }
+      if (inside) return false;
+    }
+    return true;
+  }
+
+  private updateOnFoot(dt: number) {
+    const forward = Number(this.keys.has("KeyW") || this.keys.has("ArrowUp")) - Number(this.keys.has("KeyS") || this.keys.has("ArrowDown"));
+    const side = Number(this.keys.has("KeyD") || this.keys.has("ArrowRight")) - Number(this.keys.has("KeyA") || this.keys.has("ArrowLeft"));
+    const moving = Math.hypot(forward, side) > 0;
+    if (moving) {
+      const speed = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight") ? 5.0 : 2.7;
+      const length = Math.hypot(forward, side) || 1;
+      const f = forward / length, s = side / length;
+      const dx = (Math.cos(this.footHeading) * f + Math.cos(this.footHeading + Math.PI/2) * s) * speed * dt;
+      const dy = (Math.sin(this.footHeading) * f + Math.sin(this.footHeading + Math.PI/2) * s) * speed * dt;
+      if (this.canWalk(this.footX + dx, this.footY)) this.footX += dx;
+      if (this.canWalk(this.footX, this.footY + dy)) this.footY += dy;
+      this.footHeading = Math.atan2(dy || Math.sin(this.footHeading), dx || Math.cos(this.footHeading));
+      this.walkPhase += dt * (speed > 3 ? 11 : 7);
+    }
+  }
+
+  private updateFootCamera(dt: number) {
+    const dist = this.footCameraDistance;
+    const tx = this.footX - Math.cos(this.footHeading) * dist;
+    const tz = -(this.footY - Math.sin(this.footHeading) * dist);
+    const ground = groundAt(this.footX, this.footY);
+    const k = 1 - Math.exp(-7 * dt);
+    if (!this.footCameraReady) { this.camera.position.set(tx, ground + 3.0, tz); this.footCameraReady = true; }
+    else { this.camera.position.x += (tx - this.camera.position.x) * k; this.camera.position.y += (ground + 2.35 - this.camera.position.y) * k; this.camera.position.z += (tz - this.camera.position.z) * k; }
+    this.camera.up.set(0,1,0);
+    this.camera.lookAt(this.footX + Math.cos(this.footHeading)*1.2, ground + 1.15, -(this.footY + Math.sin(this.footHeading)*1.2));
+  }
 
   private onKeyUp = (event: KeyboardEvent) => {
     this.keys.delete(event.code);
@@ -157,6 +250,6 @@ export class Player {
     removeEventListener("keydown", this.onKeyDown);
     removeEventListener("keyup", this.onKeyUp);
     removeEventListener("blur", this.clearKeys);
-    removeEventListener("wheel", this.onWheel);
+    removeEventListener("wheel", this.onWheel);\n    this.pedestrian.traverse(object => { if (object instanceof THREE.Mesh) { object.geometry.dispose(); if (Array.isArray(object.material)) object.material.forEach(m=>m.dispose()); else object.material.dispose(); } });
   }
 }
