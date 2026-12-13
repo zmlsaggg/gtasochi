@@ -6,11 +6,12 @@ import {terrainField, groundHeight} from '../world/terrain.js'
 export function groundGeometry() {
   const f = terrainField()
   if (!f) return new THREE.PlaneGeometry(10000, 10000).rotateX(-Math.PI / 2)
-  const positions = [], indices = []
+  const positions = [], uvs = [], indices = []
   for (let j = 0; j < f.ny; j++) for (let i = 0; i < f.nx; i++) {
     const x = f.minX + i * (f.maxX - f.minX) / (f.nx - 1)
     const y = f.minY + j * (f.maxY - f.minY) / (f.ny - 1)
     positions.push(x, groundHeight(x, -y) - 0.05, -y)
+    uvs.push(x / 50, -y / 50)
     if (i < f.nx - 1 && j < f.ny - 1) {
       const a = j * f.nx + i, b = a + 1, d = a + f.nx, c = d + 1
       indices.push(a, b, c, a, c, d)
@@ -18,6 +19,7 @@ export function groundGeometry() {
   }
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
   g.setIndex(indices)
   g.computeVertexNormals()
   return g
