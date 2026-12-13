@@ -16,7 +16,9 @@ const menu=new GameMenu(()=>{void startGame();},value=>{
  engine?.setGraphicsQuality(value.quality,value.rayTracing);engine?.setSensitivity(value.sensitivity);
 });
 document.addEventListener("pointerdown",event=>{
- if(!active&&!starting&&document.querySelector(".gts-menu.open")&&!(event.target as HTMLElement|null)?.closest("[data-start]"))void audio.playMenu();
+ const target=event.target as HTMLElement|null;
+ if(target?.closest("button"))audio.playUiClick();
+ if(!active&&!starting&&document.querySelector(".gts-menu.open")&&!target?.closest("[data-start]"))void audio.playMenu();
 },true);
 
 function saveAuto(){
