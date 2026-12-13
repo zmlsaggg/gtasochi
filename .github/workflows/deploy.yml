@@ -22,10 +22,19 @@ jobs:
           node-version: 22
       - uses: actions/configure-pages@v5
       - run: npm install
+      - name: Install OSM and terrain build tools
+        if: github.event_name != 'pull_request'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y osmium-tool python3-numpy python3-pil
       - name: Fetch and bake Greater Sochi map data
         if: github.event_name != 'pull_request'
-        timeout-minutes: 45
+        timeout-minutes: 60
         run: npm run world:build
+      - name: Run simulation and terrain regression tests
+        run: |
+          npm test
+          python3 tests/test_geojson_to_osm.py
       - name: Build browser game
         run: npm run build
       - uses: actions/upload-pages-artifact@v3
