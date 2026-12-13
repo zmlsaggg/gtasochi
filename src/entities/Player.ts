@@ -64,7 +64,7 @@ export class Player {
   };
 
   private onWheel = (event: WheelEvent) => {
-    if (this.cameraMode !== "bird") return;
+    if (this.cameraMode !== "bird" || !event.ctrlKey) return;
     event.preventDefault();
     zoomBird(this.bird, event.deltaY > 0 ? 1.12 : 1 / 1.12);
   };
@@ -106,9 +106,10 @@ export class Player {
       Number(this.keys.has("KeyW") || this.keys.has("ArrowUp")) -
       Number(this.keys.has("KeyS") || this.keys.has("ArrowDown"));
     // The donor simulation defines positive steering as left (counter-clockwise).
-    const steer =
+    const steer = (
       Number(this.keys.has("KeyA") || this.keys.has("ArrowLeft")) -
-      Number(this.keys.has("KeyD") || this.keys.has("ArrowRight"));
+      Number(this.keys.has("KeyD") || this.keys.has("ArrowRight"))
+    ) * this.sensitivity;
     const input: DrivingInput = {
       throttle,
       steer,
