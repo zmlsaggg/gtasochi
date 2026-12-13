@@ -126,15 +126,16 @@ export function createServices(world, scene, makeCar) {
           waypoint=unit.route[++unit.index];
         }
         const distance=waypoint?Math.hypot(waypoint.x-unit.car.x,waypoint.y-unit.car.y):Infinity;
-        if(distance<11&&unit.index===unit.route.length-1&&Math.hypot(player.x-unit.car.x,player.y-unit.car.y)<22)unit.status="arrived";
-        else if(waypoint){
+        if(distance<11&&unit.index===unit.route.length-1&&Math.hypot(player.x-unit.car.x,player.y-unit.car.y)<22){
+          if(unit.status!=="arrived"){unit.status="arrived";unit.arrivedAt=unit.age;}
+        } else if(waypoint){
           const desired=Math.atan2(waypoint.y-unit.car.y,waypoint.x-unit.car.x);
           let diff=desired-unit.car.heading;while(diff>Math.PI)diff-=Math.PI*2;while(diff<-Math.PI)diff+=Math.PI*2;
           stepCar(unit.car,{throttle:Math.abs(diff)>1.65?.25:1,steer:THREE.MathUtils.clamp(diff*1.35,-1,1),handbrake:false},dt,world,scratch);
         }
       }
       unit.age+=dt;
-      if(unit.status==="arrived"&&unit.age>38){
+      if(unit.status==="arrived"&&unit.age-(unit.arrivedAt??unit.age)>38){
         unit.status="finished";
         scene.remove(unit.mesh);
         continue;
