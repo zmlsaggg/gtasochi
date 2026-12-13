@@ -247,7 +247,8 @@ export class ChunkManager {
 
       for (const feature of data.features ?? []) {
         if (this.skipMappedFeature(feature)) continue;
-        if (feature.type === "building" && this.hasRealBuildingModel(feature)) { count++; continue; }\n        if (feature.type === "road" && feature.geometry.length >= 2) {
+        if (feature.type === "building" && this.hasRealBuildingModel(feature)) { count++; continue; }
+        if (feature.type === "road" && feature.geometry.length >= 2) {
           roads.push({ a: feature.geometry[0], b: feature.geometry[1], tags: feature.tags });
         }
         if (!detailed && this.isDetailFeature(feature)) continue;
