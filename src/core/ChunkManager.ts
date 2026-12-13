@@ -3,6 +3,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { AssetFactory } from "./AssetFactory";
 import type { WorldPosition } from "../types";
 import { TerrainBuilder } from "../world/TerrainBuilder";
+import { drapeGeometry } from "../lux/render/terrain-mesh.js";
 
 type Point = { x: number; z: number };
 type Feature = {
@@ -406,7 +407,9 @@ export class ChunkManager {
     };
     const leftA = at(0, 1), rightA = at(0, -1), leftB = at(length, 1), rightB = at(length, -1);
     const group = new THREE.Group();
+    const isBridge = !!tags?.bridge && tags.bridge !== "no" && tags.bridge !== "false";
     const surface = this.quad([leftA, rightA, leftB, rightB], roadMaterial, [0, 0, 0, width / 7, length / 7, 0, length / 7, width / 7]);
+    if (!isBridge) drapeGeometry(surface.geometry, 0.16);
     surface.receiveShadow = true;
     group.add(surface);
 
@@ -415,7 +418,9 @@ export class ChunkManager {
         const innerA = at(0, side * 0.96, 0.19), innerB = at(length, side * 0.96, 0.19);
         const outerA = at(0, side * (half + 0.72) / half, 0.13);
         const outerB = at(length, side * (half + 0.72) / half, 0.13);
-        group.add(this.quad(side === 1 ? [outerA, innerA, outerB, innerB] : [innerA, outerA, innerB, outerB], curbMaterial));
+        const curb = this.quad(side === 1 ? [outerA, innerA, outerB, innerB] : [innerA, outerA, innerB, outerB], curbMaterial);
+        if (!isBridge) drapeGeometry(curb.geometry, null);
+        group.add(curb);
       }
     }
 
@@ -454,7 +459,8 @@ export class ChunkManager {
       geometry.setAttribute("position", new THREE.Float32BufferAttribute(linePositions, 3));
       geometry.setAttribute("uv", new THREE.Float32BufferAttribute(lineUvs, 2));
       geometry.setIndex(lineIndices);
-      geometry.computeVertexNormals();
+      if (!isBridge) drapeGeometry(geometry, null);
+      else geometry.computeVertexNormals();
       group.add(new THREE.Mesh(geometry, roadMarking));
     }
     return group;
@@ -521,6 +527,7 @@ export class ChunkManager {
     const geometry = new THREE.ShapeGeometry(shape);
     geometry.rotateX(-Math.PI / 2);
     const isWater = feature.type === "water";
+    if (!isWater) drapeGeometry(geometry, 0.11);
     const mesh = new THREE.Mesh(geometry, isWater ? waterMaterial : parkMaterial);
     mesh.position.y = TerrainBuilder.heightAt(center.x, center.z) + (isWater ? 0.25 : 0.11);
     mesh.receiveShadow = true;
