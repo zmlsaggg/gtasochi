@@ -32,14 +32,33 @@ const drapeSurface = drapeGeometry as unknown as (geometry: THREE.BufferGeometry
 const roadMaterial = new THREE.MeshStandardMaterial({ map: AssetFactory.asphalt(), roughness: 0.98 });
 const roadMarking = new THREE.MeshBasicMaterial({ color: 0xe6dfc9, side: THREE.DoubleSide });
 const curbMaterial = new THREE.MeshStandardMaterial({ color: 0x777b76, roughness: 0.95 });
-const buildingStyles: THREE.Material[][] = [
-  ["#c9b99c", "#b9a98e"], ["#b8b8aa", "#9d9f96"], ["#b8a58d", "#8d8677"],
-  ["#a9b5b2", "#899a97"], ["#d0c8b3", "#a99e8d"], ["#b2a49b", "#92847b"],
-  ["#c3b9a8", "#a9a08e"], ["#a8a99e", "#8d8e86"]
-].map(([wall, roof], index) => [
-  new THREE.MeshStandardMaterial({ map: AssetFactory.facade(71 + index * 37, wall), roughness: 0.9 }),
-  new THREE.MeshStandardMaterial({ color: roof, roughness: 0.96 })
-]);
+type BuildingEra = "soviet" | "modern" | "historic";
+const facadePalettes: Record<BuildingEra, [string,string][]> = {
+  soviet: [["#b9b6a8","#888b82"],["#c1bba9","#8e8d82"],["#a9b0a7","#777f7b"],["#c6bda8","#989184"]],
+  modern: [["#aeb9b8","#596b70"],["#c6c7bd","#78858a"],["#b7c3c4","#526d78"],["#d0c9b8","#8e9692"]],
+  historic: [["#c9b99c","#9d8064"],["#d1c2a8","#9b8872"],["#b9a58f","#827568"],["#d3c7b1","#a28f78"]]
+};
+const buildingStyles = Object.fromEntries((Object.keys(facadePalettes) as BuildingEra[]).map(era => [
+  era,
+  facadePalettes[era].map(([wall, roof], index) => [
+    new THREE.MeshStandardMaterial({ map: AssetFactory.facade(71 + index * 37 + (era==="modern"?500:era==="historic"?900:0), wall, era), roughness: era==="modern" ? 0.62 : 0.9, metalness: era==="modern" ? 0.12 : 0 }),
+    new THREE.MeshStandardMaterial({ color: roof, roughness: 0.96 })
+  ])
+])) as Record<BuildingEra, THREE.Material[][]>;
+
+function classifyBuilding(feature: Feature): BuildingEra {
+  const tags = feature.tags ?? {};
+  const yearText = tags.start_date ?? tags["building:year"] ?? tags["year_built"] ?? tags["construction:year"] ?? "";
+  const year = Number((yearText.match(/(?:18|19|20)\\d{2}/) ?? [])[0] ?? 0);
+  if (year >= 2000) return "modern";
+  if (year > 0 && year < 1992) return "soviet";
+  const levels = Number(tags["building:levels"] ?? 0);
+  const kind = tags.building ?? "";
+  if (levels >= 5 || (kind === "apartments" && levels >= 3)) return "soviet";
+  if (kind === "apartments" || kind === "commercial" || kind === "office" || kind === "retail") return "modern";
+  if (kind === "house" || kind === "detached" || kind === "terrace" || kind === "civic") return "historic";
+  return "soviet";
+}
 const parkMaterial = new THREE.MeshStandardMaterial({ color: 0x547b55, roughness: 1 });
 const waterMaterial = new THREE.MeshStandardMaterial({ color: 0x286d83, roughness: 0.23, metalness: 0.12, side: THREE.DoubleSide });
 const treeMaterials = [
@@ -543,7 +562,7 @@ export class ChunkManager {
       });
       geometry.rotateX(-Math.PI / 2);
       const seed = Math.abs(Number(feature.id) || 1);
-      const material = buildingStyles[seed % buildingStyles.length];
+      const era = classifyBuilding(feature);\n      const palette = buildingStyles[era];\n      const material = palette[seed % palette.length];
       const mesh = new THREE.Mesh(geometry, material);
       mesh.position.y = base;
       mesh.castShadow = true;
