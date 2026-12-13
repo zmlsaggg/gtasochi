@@ -23,7 +23,7 @@ export class RadioPlayer {
   }
 
   private onKey=(event:KeyboardEvent)=>{
-    if(event.code==="KeyR"&&!event.repeat&&!(event.target instanceof HTMLInputElement)&&!(event.target instanceof HTMLSelectElement))this.toggle();
+    if(event.code==="KeyR"&&!event.repeat&&!document.querySelector(".gts-menu.open")&&!(event.target instanceof HTMLInputElement)&&!(event.target instanceof HTMLSelectElement))this.toggle();
   };
 
   private toggle(force?:boolean){
