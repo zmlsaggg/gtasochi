@@ -55,6 +55,7 @@ export class Player {
 
   private onKeyDown = (event: KeyboardEvent) => {
     if (event.code === "KeyE" && !event.repeat) { this.toggleVehicle(); return; }
+    if (event.code === "KeyC" && !event.repeat && this.onFoot) { this.footCameraDistance = this.footCameraDistance < 4 ? 5.2 : 3.2; this.footCameraReady = false; return; }
     if (event.code === "KeyC" && !event.repeat && !this.onFoot) {
       this.cameraMode = this.cameraMode === "chase" ? "bird" : "chase";
       if (this.cameraMode === "chase") restoreUp(this.camera);
@@ -82,14 +83,12 @@ export class Player {
 
   private toggleVehicle() {
     if (!this.onFoot) {
-      const dx = this.footX - this.simulation.x, dy = this.footY - this.simulation.y;
-      if (Math.hypot(dx, dy) > 5.5) {
-        this.footX = this.simulation.x - Math.cos(this.simulation.heading) * 2.2;
-        this.footY = this.simulation.y - Math.sin(this.simulation.heading) * 2.2;
-      }
+      const h = this.simulation.heading, c = Math.cos(h), sn = Math.sin(h), x = this.simulation.x, y = this.simulation.y;
+      const exits = [[x - c * 1.4 - sn * 2.1, y - sn * 1.4 + c * 2.1], [x - c * 1.4 + sn * 2.1, y - sn * 1.4 - c * 2.1], [x - c * 3.4, y - sn * 3.4]];
+      const exit = exits.find(([px, py]) => this.canWalk(px, py)) ?? exits[2];
       this.onFoot = true;
-      this.footX = this.simulation.x - Math.cos(this.simulation.heading) * 2.4;
-      this.footY = this.simulation.y - Math.sin(this.simulation.heading) * 2.4;
+      this.footX = exit[0];
+      this.footY = exit[1];
       this.footHeading = this.simulation.heading;
       this.keys.clear();
       this.footCameraReady = false;
@@ -136,10 +135,12 @@ export class Player {
   }
 
   private updateFootCamera(dt: number) {
-    const dist = this.footCameraDistance;
-    const tx = this.footX - Math.cos(this.footHeading) * dist;
-    const tz = -(this.footY - Math.sin(this.footHeading) * dist);
-    const ground = groundAt(this.footX, this.footY);
+    let dist = this.footCameraDistance;
+    let camX = this.footX - Math.cos(this.footHeading) * dist;
+    let camY = this.footY - Math.sin(this.footHeading) * dist;
+    while (dist > 1.6 && !this.canWalk(camX, camY)) { dist -= 0.6; camX = this.footX - Math.cos(this.footHeading) * dist; camY = this.footY - Math.sin(this.footHeading) * dist; }
+    const tx = camX, tz = -camY;
+    const ground = groundAt(camX, camY);
     const k = 1 - Math.exp(-7 * dt);
     if (!this.footCameraReady) { this.camera.position.set(tx, ground + 3.0, tz); this.footCameraReady = true; }
     else { this.camera.position.x += (tx - this.camera.position.x) * k; this.camera.position.y += (ground + 2.35 - this.camera.position.y) * k; this.camera.position.z += (tz - this.camera.position.z) * k; }
