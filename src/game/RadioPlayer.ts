@@ -36,7 +36,7 @@ export class RadioPlayer {
       const response=await fetch("https://de1.api.radio-browser.info/json/stations/bycountrycodeexact/RU?limit=60&order=votes&reverse=true&hidebroken=true");
       if(!response.ok)throw new Error("Radio directory returned "+response.status);
       const data=await response.json();
-      this.stations=data.filter((item:any)=>item.url_resolved&&/^https?:/.test(item.url_resolved)&&item.name).map((item:any)=>({name:String(item.name).slice(0,90),url_resolved:item.url_resolved,codec:item.codec,bitrate:item.bitrate}));
+      this.stations=data.filter((item:any)=>item.url_resolved&&/^https:/.test(item.url_resolved)&&item.name).map((item:any)=>({name:String(item.name).slice(0,90),url_resolved:item.url_resolved,codec:item.codec,bitrate:item.bitrate}));
       this.select.innerHTML="";
       for(const station of this.stations){const option=document.createElement("option");option.value=station.url_resolved;option.textContent=station.name+(station.codec?" · "+station.codec:"");this.select.append(option);}
       this.loaded=true;this.status.textContent=this.stations.length?"Выбери станцию и нажми «Слушать»":"Каталог пока не вернул станции.";

@@ -258,6 +258,33 @@ export function roadUnder(world, x, y, r = 24, scratch = []) {
  * this assumes a sane frame.
  */
 export function stepCar(car, input, dt, world, scratch = []) {
+  // A bridge is a valid support surface even when the sea is directly below its deck.
+  const supportRoad = roadUnder(world, car.x, car.y, 30, scratch)
+  const onBridge = !!supportRoad?.edge.bridge && supportRoad.distance <= supportRoad.edge.width * 0.5 + 2.5
+  // Water is not another off-road surface. Tyres lose contact, the engine stalls and momentum
+  // bleeds away; the vehicle cannot drive along the seabed or continue accelerating underwater.
+  if (!car.airborne && !onBridge && world.isWater?.(car.x, car.y)) {
+    car.inWater = true
+    car.waterTime = (car.waterTime ?? 0) + dt
+    const drag = Math.exp(-dt * (1.15 + Math.min(car.waterTime, 5) * 0.28))
+    car.vx *= drag
+    car.vy *= drag
+    car.steer *= Math.exp(-dt * 3)
+    car.x += car.vx * dt
+    car.y += car.vy * dt
+    car.speed = car.vx * Math.cos(car.heading) + car.vy * Math.sin(car.heading)
+    car.lateral = 0
+    car.contact = false
+    car.onRoad = false
+    car.road = null
+    car.waterlogged = car.waterTime > 3.5
+    return car
+  }
+  if (car.inWater) {
+    car.inWater = false
+    car.waterTime = 0
+    car.waterlogged = false
+  }
   if (car.airborne) {
     // Tyres cannot accelerate, brake or steer in the air. Preserve launch momentum.
     car.x += car.vx * dt
