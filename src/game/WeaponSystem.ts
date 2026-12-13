@@ -98,7 +98,7 @@ export class WeaponSystem {
   }
 
   private onKey=(event:KeyboardEvent)=>{
-    if(event.repeat||event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement)return;
+    if(event.repeat||document.querySelector(".gts-menu.open")||event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement)return;
     const match=/^Digit([1-7])$/.exec(event.code);
     if(match)this.select(Number(match[1])-1);
   };
@@ -109,7 +109,7 @@ export class WeaponSystem {
   };
 
   private onMouse=(event:MouseEvent)=>{
-    if(event.button!==0||document.querySelector(".gts-menu.open")||document.querySelector(".gts-phone.open")||document.querySelector(".gts-map-panel.open"))return;
+    if(event.button!==0||document.querySelector(".gts-menu.open")||document.querySelector(".gts-phone.open")||document.querySelector(".gts-map-panel.open")||document.querySelector(".gts-radio.open"))return;
     this.fire();
   };
 
