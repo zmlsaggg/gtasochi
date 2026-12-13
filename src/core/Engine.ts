@@ -38,6 +38,8 @@ export type GameHudState = WorldPosition & {
   roadName: string | null;
   gameHours: number;
   serviceStatus: string | null;
+  cash: number;
+  nearbyWallet: boolean;
 };
 
 function findSpawn(world: SochiWorld) {
@@ -89,6 +91,10 @@ export class Engine {
   private spawn: { x: number; y: number; heading: number } | null = null;
   private clockSeconds = 0;
   private gameHours = 19.2;
+  private cash = 250;
+  private wallets: Array<{x:number;y:number;value:number;mesh:THREE.Mesh}> = [];
+  private walletPickupRequested = false;
+  private paidPeds = new WeakSet<object>();
 
   constructor(canvas: HTMLCanvasElement) {
     this.scene.background = new THREE.Color(0x9bbbc1);
@@ -104,14 +110,22 @@ export class Engine {
     this.player = new Player(this.camera);
     this.weapons = new WeaponSystem(this.scene, this.player.object, (origin, direction, range, kind) => {
       // Only firearm use escalates wanted level; fists, knuckles and the bat remain melee.
-      if (kind === "firearm" && this.police) this.police.call(this.player.state);
+      if (kind === "firearm") {
+        this.police?.call(this.player.state);
+        this.crowd?.panicAt?.(origin.x, -origin.z, 42);
+      }
       return this.crowd?.shoot ? this.crowd.shoot(origin.x, -origin.z, Math.atan2(-direction.z, direction.x), range) : 0;
     });
     this.chunks = new ChunkManager(this.scene);
     this.scene.add(this.player.object);
     addEventListener("resize", this.resize);
     this.lights();
+    addEventListener("keydown", this.onEconomyKey);
   }
+
+  private onEconomyKey = (event: KeyboardEvent) => {
+    if (event.code === "KeyE" && !event.repeat && !(event.target instanceof HTMLInputElement)) this.walletPickupRequested = true;
+  };
 
   private lights() {
     this.scene.add(new THREE.HemisphereLight(0xd8efff, 0x65705c, 1.8));
@@ -224,6 +238,34 @@ export class Engine {
     let bodies = this.vehicleBodies.update(true);
     this.crowd.update(dt, car, this.clockSeconds, eye, bodies);
 
+    // Knocked-down pedestrians can leave a wallet once. Wallets persist in the world until collected.
+    for (const ped of this.crowd.peds) {
+      if (ped.down <= 0 || this.paidPeds.has(ped)) continue;
+      this.paidPeds.add(ped);
+      const value = 35 + Math.floor(((ped.x * 17 + ped.y * 31) % 115 + 115) % 115);
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.045, 0.16), new THREE.MeshStandardMaterial({ color: 0x9a7840, metalness: 0.25, roughness: 0.72 }));
+      mesh.position.set(ped.x, (ped.edge?.bridge ? ped.elevation ?? 0 : 0) + 0.18, -ped.y);
+      mesh.rotation.y = ((ped.x + ped.y) * 0.07) % Math.PI;
+      this.scene.add(mesh);
+      this.wallets.push({ x: ped.x, y: ped.y, value, mesh });
+    }
+    let nearbyWallet = false;
+    for (let i = this.wallets.length - 1; i >= 0; i--) {
+      const wallet = this.wallets[i];
+      wallet.mesh.rotation.y += dt * 0.7;
+      wallet.mesh.position.y += Math.sin(this.clockSeconds * 2.4 + i) * dt * 0.025;
+      const distance = Math.hypot(wallet.x - car.x, wallet.y - car.y);
+      if (distance < 3.2) nearbyWallet = true;
+      if (this.walletPickupRequested && distance < 3.2) {
+        this.cash += wallet.value;
+        this.scene.remove(wallet.mesh);
+        wallet.mesh.geometry.dispose();
+        (wallet.mesh.material as THREE.Material).dispose();
+        this.wallets.splice(i, 1);
+      }
+    }
+    this.walletPickupRequested = false;
+
     // 3. Traffic reads the pedestrian grid, follows real road edges, observes signal phases,
     //    keeps headway and yields to police sirens.
     this.traffic.update(dt, car, this.clockSeconds, eye, this.crowd);
@@ -264,7 +306,9 @@ export class Engine {
       peds: this.crowd.peds.length,
       roadName: this.player.roadName,
       gameHours: this.gameHours,
-      serviceStatus: latestService ? `${latestService.spec.label} · ${latestService.status === "arrived" ? "прибыла" : "в пути"}` : null
+      serviceStatus: latestService ? `${latestService.spec.label} · ${latestService.status === "arrived" ? "прибыла" : "в пути"}` : null,
+      cash: this.cash,
+      nearbyWallet
     });
     this.renderer.render(this.scene, this.camera);
   };
