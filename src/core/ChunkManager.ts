@@ -151,8 +151,6 @@ export class ChunkManager {
       return;
     }
     if (!force && this.target === this.center) {
-      this.startup = false;
-      forceCurrent = false;
       this.refreshVisibility();
       this.prune();
       return;
@@ -233,6 +231,8 @@ export class ChunkManager {
       if (this.target !== target) continue;
 
       this.center = target;
+      this.startup = false;
+      forceCurrent = false;
       this.refreshVisibility();
       this.prune();
     }
