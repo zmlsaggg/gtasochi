@@ -98,6 +98,8 @@ export class ChunkManager {
   private totalFeatures = 0;
   private chunkSize = 500;
   private startup = true;
+  private abortController = new AbortController();
+  private disposed = false;
   private collisionWorld: CollisionWorld | null = null;
   private progressCallback: ((message: string) => void) | null = null;
 
@@ -105,6 +107,18 @@ export class ChunkManager {
 
   setCollisionWorld(world: CollisionWorld) {
     this.collisionWorld = world;
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.abortController.abort();
+    for (const { group } of this.loaded.values()) {
+      this.scene.remove(group);
+      group.traverse(object => { if (object instanceof THREE.Mesh) object.geometry.dispose(); });
+    }
+    this.loaded.clear();
+    this.totalFeatures = 0;
   }
 
   private queueLoad(id: string) {
@@ -128,6 +142,7 @@ export class ChunkManager {
   }
 
   async loadAround(position: WorldPosition, onProgress?: (message: string) => void) {
+    if (this.disposed) throw new Error("Chunk manager has been disposed");
     this.progressCallback = onProgress ?? null;
     await this.update(position, true);
     // Launch with the spawn cell ready; neighbouring districts stream in after gameplay starts.
@@ -139,6 +154,7 @@ export class ChunkManager {
   }
 
   async update(position: WorldPosition, force = false) {
+    if (this.disposed) return;
     await this.ensureIndex();
     const cx = Math.floor(position.x / this.chunkSize);
     const cz = Math.floor(position.z / this.chunkSize);
@@ -189,7 +205,7 @@ export class ChunkManager {
   private async ensureIndex() {
     if (this.indexReady) return;
     try {
-      const response = await fetch(`${import.meta.env.BASE_URL}data/world-index.json`, { cache: "no-cache", signal: AbortSignal.timeout(20000) });
+      const response = await fetch(`${import.meta.env.BASE_URL}data/world-index.json`, { cache: "no-cache", signal: AbortSignal.any([this.abortController.signal, AbortSignal.timeout(20000)]) });
       if (!response.ok) throw new Error(`HTTP ${response.status} loading world-index.json`);
       const index = await response.json() as WorldIndex;
       if (!Array.isArray(index.chunks)) throw new Error("world-index.json has an invalid chunks list");
@@ -247,7 +263,7 @@ export class ChunkManager {
       let data: ChunkData | undefined;
       const filePath = this.bundleFiles.get(chunkKey);
       if (filePath) {
-        const response = await fetch(`${import.meta.env.BASE_URL}data/${filePath}`, { cache: "no-cache", signal: AbortSignal.timeout(60000) });
+        const response = await fetch(`${import.meta.env.BASE_URL}data/${filePath}`, { cache: "no-cache", signal: AbortSignal.any([this.abortController.signal, AbortSignal.timeout(60000)]) });
         if (!response.ok) throw new Error(`HTTP ${response.status} loading ${filePath}`);
         const parsed = await readJsonAsset<ChunkData | Record<string, ChunkData>>(response, filePath.endsWith(".gz"));
         // Accept previous 2x2 region bundles while stale CDN/browser indexes are being revalidated.
@@ -261,6 +277,7 @@ export class ChunkManager {
       if (!data || !Array.isArray(data.features)) throw new Error(`Chunk ${chunkKey} is missing or has an invalid feature list`);
       this.progressCallback?.(`Готовим квартал ${chunkKey} · ${data.features.length.toLocaleString("ru-RU")} объектов…`);
       await this.scheduleBuild(async () => {
+        if (this.disposed) return;
         const group = new THREE.Group();
         const roads: RoadSegment[] = [];
         const batches = new Map<string, GeometryBatch>();
@@ -270,6 +287,7 @@ export class ChunkManager {
         const detailed = this.isVisible(id);
 
         for (const feature of data.features ?? []) {
+          if (this.disposed) throw new Error("Chunk loading cancelled");
           processed++;
           if (processed % 32 === 0 || performance.now() - sliceStarted >= 12) {
             this.progressCallback?.(`Строим квартал ${chunkKey} · ${processed.toLocaleString("ru-RU")}/${(data.features?.length ?? 0).toLocaleString("ru-RU")} объектов…`);
@@ -294,7 +312,7 @@ export class ChunkManager {
         this.progressCallback?.(`Квартал ${chunkKey} готов · ${count.toLocaleString("ru-RU")} объектов`);
       });
     } catch (error) {
-      console.warn(`Could not load Greater Sochi chunk ${id}`, error);
+      if (!this.disposed) console.warn(`Could not load Greater Sochi chunk ${id}`, error);
       throw error;
     }
   }
