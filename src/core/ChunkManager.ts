@@ -101,6 +101,7 @@ export class ChunkManager {
   private startup = true;
   // Startup deliberately loads only the spawn cell; the first gameplay update must still load ring 1.
   private loadedRingRadius = -1;
+  private deferredRingPending = false;
   private abortController = new AbortController();
   private disposed = false;
   private collisionWorld: CollisionWorld | null = null;
@@ -149,6 +150,7 @@ export class ChunkManager {
     if (this.disposed) throw new Error("Chunk manager has been disposed");
     this.progressCallback = onProgress ?? null;
     await this.update(position, true);
+    this.deferredRingPending = true;
     // Do not start the 3×3 background preload while the player, pedestrians and traffic
     // are still being initialized. Engine.frame() begins streaming on the first gameplay frame.
     this.progressCallback?.("Стартовый район готов · соседние кварталы начнут загружаться после старта…");
@@ -169,7 +171,7 @@ export class ChunkManager {
       await this.loading;
       return;
     }
-    if (!force && this.target === this.center && this.loadedRingRadius >= 1) {
+    if (!force && this.target === this.center && !this.deferredRingPending && this.loadedRingRadius >= 1) {
       this.refreshVisibility();
       this.prune();
       return;
@@ -227,7 +229,7 @@ export class ChunkManager {
   private async loadTargetRing(forceCurrent = false) {
     // Don't move the visibility window until the complete next ring is ready. This avoids
     // exposing the map boundary while a player crosses a 250m chunk seam.
-    while (!this.disposed && this.target && (this.target !== this.center || forceCurrent)) {
+    while (!this.disposed && this.target && (this.target !== this.center || forceCurrent || this.deferredRingPending)) {
       const target = this.target;
       const [cx, cz] = target.split(":").map(Number);
       const tasks: Promise<void>[] = [];
@@ -253,6 +255,7 @@ export class ChunkManager {
       this.center = target;
       this.loadedRingRadius = Math.max(this.loadedRingRadius, ring);
       this.startup = false;
+      this.deferredRingPending = false;
       forceCurrent = false;
       this.refreshVisibility();
       this.prune();
