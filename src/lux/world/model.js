@@ -721,6 +721,7 @@ export function buildWorld(city, findel = null) {
 }
 
 // Browser startup drains the same deterministic builder in small slices.
+/** @param {(message: string) => void} [onProgress] */
 export async function buildWorldAsync(city, findel = null, onProgress = () => {}) {
   const iterator = buildWorldSteps(city, findel)
   let step = iterator.next()
