@@ -26,6 +26,9 @@ type CityData = {
   trees?: [number, number][];
   lamps?: [number, number][];
   signals?: [number, number][];
+  crossings?: [number, number][];
+  water?: [number, number][][];
+  coastline?: [number, number][][];
 };
 
 type SochiWorld = Awaited<ReturnType<typeof buildWorldAsync>>;

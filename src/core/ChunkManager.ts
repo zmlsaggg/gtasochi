@@ -18,7 +18,7 @@ type Feature = {
 };
 type ChunkData = { features?: Feature[] };
 type WorldIndex = { chunks: string[]; chunkSize?: number; files?: Record<string, string>; bundles?: Record<string, string> };
-type CollisionWorld = { onRoad?: (x: number, y: number, margin?: number) => boolean };
+type CollisionWorld = { onRoad?: (x: number, y: number, margin?: number) => boolean; registerBuildingChunk?: (chunkId: string, buildings: Array<{ pts: [number, number][]; h: number }>) => number; unregisterBuildingChunk?: (chunkId: string) => number };
 type RoadSegment = { a: Point; b: Point; tags?: Record<string, string> };
 type Loaded = { group: THREE.Group; features: number; data: ChunkData; roads: RoadSegment[]; detailed: boolean; detailPending?: boolean };
 type GeometryBatch = {
@@ -113,7 +113,8 @@ export class ChunkManager {
     if (this.disposed) return;
     this.disposed = true;
     this.abortController.abort();
-    for (const { group } of this.loaded.values()) {
+    for (const [id, { group }] of this.loaded) {
+      this.collisionWorld?.unregisterBuildingChunk?.(id);
       this.scene.remove(group);
       group.traverse(object => { if (object instanceof THREE.Mesh) object.geometry.dispose(); });
     }
@@ -306,6 +307,13 @@ export class ChunkManager {
         }
 
         await this.flushBatchesAsync(group, batches);
+        const buildingFootprints = (data.features ?? [])
+          .filter(feature => feature.type === "building" && feature.geometry.length >= 4)
+          .map(feature => ({
+            pts: feature.geometry.map(point => [point.x, -point.z] as [number, number]),
+            h: feature.height ?? 9
+          }));
+        this.collisionWorld?.registerBuildingChunk?.(id, buildingFootprints);
         const entry: Loaded = { group, features: count, data, roads, detailed };
         this.loaded.set(id, entry);
         this.totalFeatures += count;
@@ -421,6 +429,7 @@ export class ChunkManager {
     for (const [id, value] of this.loaded) {
       const [x, z] = id.split(":").map(Number);
       if (Math.abs(x - cx) <= preloadRadius && Math.abs(z - cz) <= preloadRadius) continue;
+      this.collisionWorld?.unregisterBuildingChunk?.(id);
       this.scene.remove(value.group);
       value.group.traverse(object => {
         if (object instanceof THREE.Mesh) object.geometry.dispose();

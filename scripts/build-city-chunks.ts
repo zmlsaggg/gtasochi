@@ -283,7 +283,21 @@ for (const element of raw.elements) {
 }
 
 await mkdir("public/data", { recursive: true });
-const cityJson = JSON.stringify(city);
+// The boot snapshot contains only global simulation data. Full building footprints and
+// render-only parks/beaches already live in the compressed 250m chunk files and are streamed
+// into the collision grid only while those districts are nearby.
+const physicsCity = {
+  roads: city.roads,
+  buildings: [],
+  benches: city.benches,
+  trees: city.trees,
+  lamps: city.lamps,
+  signals: city.signals,
+  crossings: city.crossings,
+  water: city.water,
+  coastline: city.coastline
+};
+const cityJson = JSON.stringify(physicsCity);
 const cityArchive = gzipSync(cityJson, { level: 9 });
 await rm("public/data/city.json", { force: true });
 await writeFile("public/data/city.json.gz", cityArchive);

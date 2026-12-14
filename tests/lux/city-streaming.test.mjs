@@ -40,15 +40,19 @@ test("city build emits a gzip physics snapshot and independently compressed 250m
 
     const city = JSON.parse(gunzipSync(await readFile(join(dataDir, "city.json.gz"))).toString("utf8"));
     assert.ok(city.roads.length > 0);
-    assert.ok(city.buildings.length > 0);
+    assert.equal(city.buildings.length, 0, "full building footprints belong to streamed chunks, not the boot payload");
+    assert.ok(index.buildings > 0, "the district index must still report buildings");
 
     const chunkKeys = Object.keys(index.files ?? {});
     assert.ok(chunkKeys.length > 0, "world index must advertise chunk files");
+    const allFeatures = [];
     for (const key of chunkKeys) {
       assert.ok(index.files[key].endsWith(".json.gz"));
       const chunk = JSON.parse(gunzipSync(await readFile(join(dataDir, index.files[key]))).toString("utf8"));
       assert.ok(Array.isArray(chunk.features));
+      allFeatures.push(...chunk.features);
     }
+    assert.ok(allFeatures.some(feature => feature.type === "building"), "building meshes and collision footprints must remain in district chunks");
   } finally {
     await rm(temp, { recursive: true, force: true });
   }

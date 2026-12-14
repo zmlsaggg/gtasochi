@@ -1,4 +1,4 @@
-type CityData={roads:unknown[];buildings:unknown[];trees?:[number,number][];lamps?:[number,number][];signals?:[number,number][]};
+type CityData={roads:unknown[];buildings:unknown[];trees?:[number,number][];lamps?:[number,number][];signals?:[number,number][];crossings?:[number,number][];water: [number,number][][];coastline: [number,number][][]};
 type WorkerMessage={url:string};
 const workerScope=self as unknown as {onmessage:((event:MessageEvent<WorkerMessage>)=>void)|null;postMessage:(value:unknown)=>void};
 
@@ -43,7 +43,7 @@ workerScope.onmessage=async(event)=>{
 
   workerScope.postMessage({type:"progress",message:"Архив распакован · "+(received/1048576).toFixed(2)+" MB передано · разбираем данные…"});
   const city=JSON.parse(source) as CityData;
-  if(!Array.isArray(city.roads)||!Array.isArray(city.buildings))throw new Error("City snapshot has an invalid schema");
+  if(!Array.isArray(city.roads)||!Array.isArray(city.buildings)||!Array.isArray(city.water)||!Array.isArray(city.coastline))throw new Error("City physics snapshot has an invalid schema");
   workerScope.postMessage({type:"progress",message:"Карта готова · "+city.roads.length.toLocaleString("ru-RU")+" дорог · "+city.buildings.length.toLocaleString("ru-RU")+" зданий"});
   workerScope.postMessage({ok:true,city});
  }catch(error){
