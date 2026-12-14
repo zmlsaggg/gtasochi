@@ -138,3 +138,20 @@
 #loading-screen.video-active .loading-scene{opacity:.16}
 .gts-settings [data-fullscreen]{display:block;width:100%;margin:12px 0;padding:12px 14px;text-align:center;border:1px solid #aeb98a;background:#aeb98a18;color:#f7f1df;cursor:pointer}
 .gts-settings [data-fullscreen-status]{display:block;min-height:16px;color:#b9c9a0;font:10px/1.5 Arial,sans-serif}
+
+/* Uploaded 4K Sochi artwork replaces the generated menu backdrop. Keep a dark left-side
+   gradient for the title and controls; Vite bundles the image with a hashed URL for Pages. */
+.gts-menu{
+  background:
+    linear-gradient(90deg,rgba(5,9,12,.84) 0%,rgba(5,9,12,.56) 36%,rgba(5,9,12,.12) 76%,rgba(5,9,12,.08) 100%),
+    linear-gradient(0deg,rgba(5,9,12,.4),transparent 42%),
+    url("./assets/gts-sochi-menu-4k.webp") center center / cover no-repeat;
+}
+.gts-menu:before{
+  background:linear-gradient(90deg,rgba(0,0,0,.2),transparent 62%),linear-gradient(0deg,rgba(0,0,0,.25),transparent 55%);
+  opacity:1;
+}
+@media(max-width:700px){
+  .gts-menu{background-position:55% center}
+  .gts-menu-main{background:linear-gradient(90deg,rgba(5,9,12,.62),transparent);padding:16px;border-radius:4px}
+}
