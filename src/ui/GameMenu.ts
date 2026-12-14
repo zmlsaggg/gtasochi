@@ -89,7 +89,8 @@ export class GameMenu{
     const screen=document.querySelector<HTMLElement>("#loading-screen");screen?.classList.remove("hidden");
     const status=document.querySelector<HTMLElement>("#loading-status");if(status)status.textContent=message;
     document.querySelector<HTMLButtonElement>("#loading-retry")?.classList.add("hidden");
-    this.startLoadingVideo();
+    // Start the video only after the critical city archive is downloaded; never compete with map transfer.
+    if(message.includes("Архив распакован")||message.includes("Стартовый район готов"))this.startLoadingVideo();
   }
   hide(){this.root.classList.remove("open");document.querySelector("#loading-screen")?.classList.add("hidden");this.stopLoadingVideo();}
   setReady(){this.loading=false;this.failed=false;this.root.querySelector<HTMLElement>("[data-load-error]")!.textContent="";this.startButton.disabled=false;this.startButton.textContent="НАЧАТЬ ИГРУ";document.querySelector("#loading-screen")?.classList.add("hidden");this.stopLoadingVideo();}
