@@ -52,6 +52,7 @@ export class GameMenu{
         else await document.documentElement.requestFullscreen();
       }catch{
         fullscreenStatus.textContent="Этот браузер не разрешил полноэкранный режим.";
+        return;
       }
       syncFullscreen();
     });
