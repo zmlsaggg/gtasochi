@@ -238,7 +238,7 @@ export class Engine {
 
     progress(`Создаём пешеходов · ${population.pedestrians} активных…`);
     await new Promise<void>(resolve => setTimeout(resolve, 0));
-    this.crowd = await createPedestrians(this.world, this.scene, this.signals, { count: population.pedestrians });
+    this.crowd = await createPedestrians(this.world, this.scene, this.signals, { count: population.pedestrians, centerX: this.player.position.x, centerY: -this.player.position.z });
 
     progress(`Расставляем городскую полицию · ${population.police} экипажей…`);
     await new Promise<void>(resolve => setTimeout(resolve, 0));
