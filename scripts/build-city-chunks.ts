@@ -25,7 +25,7 @@ type Feature = {
 type OSM = { elements: OsmElement[]; coverage?: { tiles?: number; succeeded?: number; failed?: string[] } };
 
 const raw = JSON.parse(await readFile("build-data/osm-sochi.json", "utf8")) as OSM;
-const originLat = 43.5815, originLon = 39.73, chunkSize = 500;
+const originLat = 43.5815, originLon = 39.73, chunkSize = 250;
 const metresPerDegreeLon = 111320 * Math.cos(originLat * Math.PI / 180);
 const toLocal = (lat: number, lon: number): Point3 => ({
   x: (lon - originLon) * metresPerDegreeLon,
