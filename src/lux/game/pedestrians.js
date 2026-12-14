@@ -387,6 +387,7 @@ function wrap(d) {
 
 export async function createPedestrians(world, scene, signals, options = {}) {
   const count = Number.isFinite(options.count) ? Math.max(1, Math.floor(options.count)) : COUNT;
+  const reportProgress = typeof options.onProgress === 'function' ? options.onProgress : () => {};
   const rand = mulberry(20260919)
   // Index every road edge cheaply, but do NOT run water/shoreline geometry tests over
   // the entire 400k+ edge graph during startup. Walkability is checked lazily only for
@@ -403,7 +404,10 @@ export async function createPedestrians(world, scene, signals, options = {}) {
       if (bucket) bucket.push(edge)
       else byCell.set(key, [edge])
     }
-    if ((edgeIndex + 1) % 4096 === 0) await new Promise(resolve => setTimeout(resolve, 0))
+    if ((edgeIndex + 1) % 32768 === 0) {
+      reportProgress(`Индексируем дороги для пешеходов · ${(edgeIndex + 1).toLocaleString('ru-RU')}/${world.edges.length.toLocaleString('ru-RU')}…`);
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
   }
 
   function isWalkable(edge) {
@@ -445,6 +449,7 @@ export async function createPedestrians(world, scene, signals, options = {}) {
   // Later recycling queries the same global index around the player's current position.
   const centerX = Number.isFinite(options.centerX) ? options.centerX : 0
   const centerY = Number.isFinite(options.centerY) ? options.centerY : 0
+  reportProgress('Проверяем тротуары рядом с точкой старта…');
   let walkable = edgeCandidates(centerX, centerY, 220)
   if (!walkable.length) walkable = edgeCandidates(centerX, centerY, 640)
   if (!walkable.length) walkable = edgeCandidates(centerX, centerY, 1600)
@@ -637,6 +642,7 @@ export async function createPedestrians(world, scene, signals, options = {}) {
   // crowd can do in a city that is otherwise real.
   const crossingsOn = new Map()          // edge id -> [t along the edge]
   let crossingIndex = 0
+  reportProgress('Привязываем пешеходные переходы…');
   for (const [cx, cy] of world.crossings ?? []) {
     let best = null
     for (const e of edgeCandidates(cx, cy)) {
@@ -657,7 +663,11 @@ export async function createPedestrians(world, scene, signals, options = {}) {
     const list = crossingsOn.get(best.edge.id)
     if (list) list.push(best.t)
     else crossingsOn.set(best.edge.id, [best.t])
-    if (++crossingIndex % 32 === 0) await new Promise(resolve => setTimeout(resolve, 0))
+    crossingIndex++;
+    if (crossingIndex % 32 === 0) {
+      reportProgress(`Привязываем переходы · ${crossingIndex}/${(world.crossings ?? []).length}…`);
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
   }
 
   const peds = []
