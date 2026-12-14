@@ -1,36 +1,52 @@
 type CityData={roads:unknown[];buildings:unknown[];trees?:[number,number][];lamps?:[number,number][];signals?:[number,number][]};
 type WorkerMessage={url:string};
 const workerScope=self as unknown as {onmessage:((event:MessageEvent<WorkerMessage>)=>void)|null;postMessage:(value:unknown)=>void};
+
 workerScope.onmessage=async(event)=>{
  const {url}=event.data;
  try{
-  workerScope.postMessage({type:"progress",message:"Скачиваем базу дорог, зданий и районов…"});
-  const response=await fetch(url,{cache:"force-cache"});
-  if(!response.ok)throw new Error("HTTP "+response.status+" while loading city snapshot");
+  workerScope.postMessage({type:"progress",message:"Скачиваем сжатую карту Сочи…"});
+  const response=await fetch(url,{cache:"no-cache",signal:AbortSignal.timeout(120000)});
+  if(!response.ok)throw new Error("HTTP "+response.status+" while loading compressed city snapshot");
+  if(!response.body)throw new Error("The city archive response has no readable body");
+  if(typeof DecompressionStream==="undefined")throw new Error("Ваш браузер не поддерживает распаковку gzip. Обновите Firefox или Chrome.");
+
   const total=Number(response.headers.get("content-length")||0);
-  const reader=response.body?.getReader();
-  let source="";
-  if(reader){
-   const decoder=new TextDecoder();
-   let received=0,lastReport=0;
+  const [archiveForInflate,archiveForCount]=response.body.tee();
+  let received=0,lastReport=0;
+  const countTask=(async()=>{
+   const reader=archiveForCount.getReader();
    while(true){
     const {done,value}=await reader.read();
     if(done)break;
     received+=value.byteLength;
-    source+=decoder.decode(value,{stream:true});
-    if(received-lastReport>=2*1024*1024){
-     const loaded=(received/1024/1024).toFixed(1);
-     const size=total?"/ "+(total/1024/1024).toFixed(1)+" MB":"MB";
-     workerScope.postMessage({type:"progress",message:`Скачиваем городские данные · ${loaded} ${size}`});
+    if(received-lastReport>=256*1024){
+     const loaded=(received/1024/1024).toFixed(2);
+     const size=total?"/ "+(total/1024/1024).toFixed(2)+" MB":" MB";
+     workerScope.postMessage({type:"progress",message:"Скачиваем архив города · "+loaded+size});
      lastReport=received;
     }
    }
-   source+=decoder.decode();
-  }else source=await response.text();
-  workerScope.postMessage({type:"progress",message:"Данные получены. Разбираем карту в фоновом потоке…"});
+  })();
+
+  workerScope.postMessage({type:"progress",message:"Карта скачивается и распаковывается в фоновом потоке…"});
+  const reader=archiveForInflate.pipeThrough(new DecompressionStream("gzip")).getReader();
+  const decoder=new TextDecoder();
+  let source="";
+  while(true){
+   const {done,value}=await reader.read();
+   if(done)break;
+   source+=decoder.decode(value,{stream:true});
+  }
+  source+=decoder.decode();
+  await countTask;
+
+  workerScope.postMessage({type:"progress",message:"Архив распакован · "+(received/1048576).toFixed(2)+" MB передано · разбираем данные…"});
   const city=JSON.parse(source) as CityData;
   if(!Array.isArray(city.roads)||!Array.isArray(city.buildings))throw new Error("City snapshot has an invalid schema");
-  workerScope.postMessage({type:"progress",message:`Карта разобрана · ${city.roads.length.toLocaleString("ru-RU")} дорог · ${city.buildings.length.toLocaleString("ru-RU")} зданий`});
+  workerScope.postMessage({type:"progress",message:"Карта готова · "+city.roads.length.toLocaleString("ru-RU")+" дорог · "+city.buildings.length.toLocaleString("ru-RU")+" зданий"});
   workerScope.postMessage({ok:true,city});
- }catch(error){workerScope.postMessage({ok:false,error:error instanceof Error?error.message:String(error)});}
+ }catch(error){
+  workerScope.postMessage({ok:false,error:error instanceof Error?error.message:String(error)});
+ }
 };

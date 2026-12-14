@@ -1,0 +1,55 @@
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { spawnSync } from "node:child_process";
+import { gunzipSync } from "node:zlib";
+import { test } from "node:test";
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+
+test("city build emits a gzip physics snapshot and independently compressed 250m chunks", async () => {
+  const temp = await mkdtemp(join(tmpdir(), "gts-city-build-"));
+  try {
+    const elements = [
+      { type: "node", id: 1, lat: 43.5815, lon: 39.73 },
+      { type: "node", id: 2, lat: 43.5820, lon: 39.7310 },
+      { type: "node", id: 3, lat: 43.5816, lon: 39.7301 },
+      { type: "node", id: 4, lat: 43.5816, lon: 39.7302 },
+      { type: "node", id: 5, lat: 43.5817, lon: 39.7302 },
+      { type: "node", id: 6, lat: 43.5817, lon: 39.7301 },
+      { type: "way", id: 100, nodes: [1, 2], tags: { highway: "residential", name: "Test Street" } },
+      { type: "way", id: 200, nodes: [3, 4, 5, 6, 3], tags: { building: "yes" } }
+    ];
+    await mkdir(join(temp, "build-data"), { recursive: true });
+    await writeFile(join(temp, "build-data", "osm-sochi.json"), JSON.stringify({ elements }), "utf8");
+
+    const runner = join(root, "node_modules", "tsx", "dist", "cli.mjs");
+    const generator = join(root, "scripts", "build-city-chunks.ts");
+    const result = spawnSync(process.execPath, [runner, generator], { cwd: temp, encoding: "utf8", timeout: 30000 });
+    assert.equal(result.status, 0, result.stderr || result.stdout || "city data generator failed");
+
+    const dataDir = join(temp, "public", "data");
+    const index = JSON.parse(await readFile(join(dataDir, "world-index.json"), "utf8"));
+    assert.equal(index.chunkSize, 250);
+    assert.ok(index.cityGzipBytes > 0);
+    assert.ok(index.cityBytes > 0);
+    assert.ok(!existsSync(join(dataDir, "city.json")), "uncompressed city snapshot should not be published");
+
+    const city = JSON.parse(gunzipSync(await readFile(join(dataDir, "city.json.gz"))).toString("utf8"));
+    assert.ok(city.roads.length > 0);
+    assert.ok(city.buildings.length > 0);
+
+    const chunkKeys = Object.keys(index.files ?? {});
+    assert.ok(chunkKeys.length > 0, "world index must advertise chunk files");
+    for (const key of chunkKeys) {
+      assert.ok(index.files[key].endsWith(".json.gz"));
+      const chunk = JSON.parse(gunzipSync(await readFile(join(dataDir, index.files[key]))).toString("utf8"));
+      assert.ok(Array.isArray(chunk.features));
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+});

@@ -1,4 +1,5 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { gzipSync } from "node:zlib";
 
 import { pointInFootprint, retailStyle } from "../src/world/map-style.js";
 
@@ -24,7 +25,7 @@ type Feature = {
 type OSM = { elements: OsmElement[]; coverage?: { tiles?: number; succeeded?: number; failed?: string[] } };
 
 const raw = JSON.parse(await readFile("build-data/osm-sochi.json", "utf8")) as OSM;
-const originLat = 43.5815, originLon = 39.73, chunkSize = 500;
+const originLat = 43.5815, originLon = 39.73, chunkSize = 250;
 const metresPerDegreeLon = 111320 * Math.cos(originLat * Math.PI / 180);
 const toLocal = (lat: number, lon: number): Point3 => ({
   x: (lon - originLon) * metresPerDegreeLon,
@@ -282,35 +283,34 @@ for (const element of raw.elements) {
 }
 
 await mkdir("public/data", { recursive: true });
-await writeFile("public/data/city.json", JSON.stringify(city));
+const cityJson = JSON.stringify(city);
+const cityArchive = gzipSync(cityJson, { level: 9 });
+await rm("public/data/city.json", { force: true });
+await writeFile("public/data/city.json.gz", cityArchive);
 
-// GitHub Pages has to publish every artifact file. Pack 8x8 neighbouring 500m
-// chunks into one regional JSON file, while keeping per-chunk lazy loading in-game.
-const bundleSize = 2;
-const bundles = new Map<string, Record<string, { features: Feature[] }>>();
-const chunkBundles: Record<string, string> = {};
-for (const [key, features] of chunks) {
-  const [x, z] = key.split("_").map(Number);
-  const bundleKey = `${Math.floor(x / bundleSize)}_${Math.floor(z / bundleSize)}`;
-  const bundle = bundles.get(bundleKey) ?? {};
-  bundle[key] = { features };
-  bundles.set(bundleKey, bundle);
-  chunkBundles[key] = `bundles/${bundleKey}.json`;
-}
-
+// Store each 500m chunk in its own compressed file. 2x2 regional bundles caused
+// neighbouring districts to be downloaded even when the player needed only one.
 await rm("public/data/chunks", { recursive: true, force: true });
 await rm("public/data/bundles", { recursive: true, force: true });
-await mkdir("public/data/bundles", { recursive: true });
-for (const [key, bundle] of bundles) {
-  await writeFile(`public/data/bundles/${key}.json`, JSON.stringify(bundle));
+await mkdir("public/data/chunks", { recursive: true });
+const chunkFiles: Record<string, string> = {};
+let chunkArchiveBytes = 0;
+for (const [key, features] of chunks) {
+  const archive = gzipSync(JSON.stringify({ features }), { level: 9 });
+  chunkArchiveBytes += archive.byteLength;
+  const path = `chunks/${key}.json.gz`;
+  chunkFiles[key] = path;
+  await writeFile(`public/data/${path}`, archive);
 }
+const cityBytes = Buffer.byteLength(cityJson);
 await writeFile("public/data/world-index.json", JSON.stringify({
   originLat, originLon, chunkSize, chunks: [...chunks.keys()],
-  bundles: chunkBundles, bundleSize,
+  files: chunkFiles, chunkCount: chunks.size,
+  cityBytes, cityGzipBytes: cityArchive.byteLength, chunkGzipBytes: chunkArchiveBytes,
   roads: roadCount, buildings: buildingCount, parks: parkCount, water: waterCount,
   coastSegments: coastCount, trees: treeCount, lamps: lampCount, signals: signalCount,
   pointsOfInterest: poiCount, coverage: raw.coverage ?? null
 }));
 console.log(
-  `Built Greater Sochi: ${chunks.size} chunks packed into ${bundles.size} regional files (${bundleSize}x${bundleSize} chunks each) | ${city.roads.length} road ways / ${roadCount} segments | ${buildingCount} buildings | ${treeCount} trees | ${parkCount} parks | ${waterCount} water polygons.`
+  `Built Greater Sochi: city ${(cityBytes/1048576).toFixed(1)} MB → gzip ${(cityArchive.byteLength/1048576).toFixed(1)} MB; ${chunks.size} individual chunks → ${(chunkArchiveBytes/1048576).toFixed(1)} MB gzip total | ${city.roads.length} road ways / ${roadCount} segments | ${buildingCount} buildings | ${treeCount} trees | ${parkCount} parks | ${waterCount} water polygons.`
 );
