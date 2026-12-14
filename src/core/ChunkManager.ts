@@ -363,7 +363,7 @@ export class ChunkManager {
     } catch (error) {
       if (!this.disposed) {
         console.warn(`Could not load Greater Sochi chunk ${id}`, error);
-        this.progressCallback?.(`Не удалось загрузить квартал ${chunkKey}: ${error instanceof Error ? error.message : String(error)}`);
+        this.progressCallback?.(`Не удалось загрузить квартал ${id}: ${error instanceof Error ? error.message : String(error)}`);
       }
       throw error;
     }
