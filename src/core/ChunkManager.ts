@@ -189,7 +189,7 @@ export class ChunkManager {
   private async ensureIndex() {
     if (this.indexReady) return;
     try {
-      const response = await fetch(`${import.meta.env.BASE_URL}data/world-index.json`, { cache: "force-cache", signal: AbortSignal.timeout(20000) });
+      const response = await fetch(`${import.meta.env.BASE_URL}data/world-index.json`, { cache: "no-cache", signal: AbortSignal.timeout(20000) });
       if (!response.ok) throw new Error(`HTTP ${response.status} loading world-index.json`);
       const index = await response.json() as WorldIndex;
       if (!Array.isArray(index.chunks)) throw new Error("world-index.json has an invalid chunks list");
@@ -247,11 +247,14 @@ export class ChunkManager {
       let data: ChunkData | undefined;
       const filePath = this.bundleFiles.get(chunkKey);
       if (filePath) {
-        const response = await fetch(`${import.meta.env.BASE_URL}data/${filePath}`, { cache: "force-cache", signal: AbortSignal.timeout(60000) });
+        const response = await fetch(`${import.meta.env.BASE_URL}data/${filePath}`, { cache: "no-cache", signal: AbortSignal.timeout(60000) });
         if (!response.ok) throw new Error(`HTTP ${response.status} loading ${filePath}`);
-        data = await readJsonAsset<ChunkData>(response, filePath.endsWith(".gz"));
+        const parsed = await readJsonAsset<ChunkData | Record<string, ChunkData>>(response, filePath.endsWith(".gz"));
+        // Accept previous 2x2 region bundles while stale CDN/browser indexes are being revalidated.
+        const candidate = parsed as ChunkData;
+        data = Array.isArray(candidate.features) ? candidate : (parsed as Record<string, ChunkData>)[chunkKey];
       } else {
-        const response = await fetch(`${import.meta.env.BASE_URL}data/chunks/${chunkKey}.json`, { cache: "force-cache", signal: AbortSignal.timeout(60000) });
+        const response = await fetch(`${import.meta.env.BASE_URL}data/chunks/${chunkKey}.json`, { cache: "no-cache", signal: AbortSignal.timeout(60000) });
         if (!response.ok) throw new Error(`HTTP ${response.status} loading chunk ${chunkKey}`);
         data = await response.json() as ChunkData;
       }
