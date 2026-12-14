@@ -350,7 +350,7 @@ export class Engine {
     this.player.updatePresentation(dt);
     const playerPosition = this.player.position;
     TerrainBuilder.update(playerPosition.x, playerPosition.z);
-    void this.chunks.update(playerPosition);
+    void this.chunks.update(playerPosition).catch(error => console.warn("Chunk streaming update failed", error));
     this.traffic.render(this.player.cameraEye);
     this.crowd.render(this.player.cameraEye);
     const latestService = [...this.services.active].reverse().find((service: any) => service.status !== "finished");
