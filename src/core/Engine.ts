@@ -223,7 +223,7 @@ export class Engine {
     this.vehicleBodies = createVehicleBodies(this.player.state, this.traffic, this.police);
     this.services = createServices(this.world, this.scene, makeCar);
 
-    progress(`Большой Сочи готов · ${count.toLocaleString("ru-RU")} объектов загружено`);
+    progress(`Стартовый район открыт · ${count.toLocaleString("ru-RU")} объектов · соседние кварталы подгружаются в фоне`);
     progress("WASD — ехать · Space — ручник · C — камера сверху · колесо — зум");
   }
 
