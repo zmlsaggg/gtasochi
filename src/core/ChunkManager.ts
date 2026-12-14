@@ -72,7 +72,7 @@ const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x70533b, roughnes
 const lampMaterial = new THREE.MeshStandardMaterial({ color: 0x394244, metalness: 0.55, roughness: 0.5 });
 const poiMaterial = new THREE.MeshStandardMaterial({ color: 0xe4bd67, emissive: 0x332008 });
 
-// A 5×5 visible area keeps roads in view for longer; a 7×7 outer ring is loaded ahead of the car.
+// A 3×3 render window is streamed around the player; two extra rings are retained briefly.
 const preloadRadius = 2;
 const renderRadius = 1;
 const yieldToBrowser = () => new Promise<void>(resolve => setTimeout(resolve, 0));
