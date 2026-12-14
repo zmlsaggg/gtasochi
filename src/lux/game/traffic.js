@@ -55,7 +55,8 @@ function mulberry(seed) {
   }
 }
 
-export function createTraffic(world, scene, signals) {
+export function createTraffic(world, scene, signals, options = {}) {
+  const count = Number.isFinite(options.count) ? Math.max(1, Math.floor(options.count)) : count;
   const rand = mulberry(770119)
   // Only roads wide enough to have two directions; a car crawling down a 4m service alley reads
   // as a mistake rather than as traffic.
@@ -85,7 +86,7 @@ export function createTraffic(world, scene, signals) {
   // The fleet is the renderer's — the same hull as the hero car, instanced. Traffic used to be
   // boxes of my own making, which meant one real car surrounded by sixty shoeboxes; worse than if
   // everything had been a box. Mesh authorship stays entirely on that side of the seam.
-  const fleet = makeCarFleet(COUNT)
+  const fleet = makeCarFleet(count)
   const paletteSize = Array.isArray(fleet.palette) ? fleet.palette.length
     : (typeof fleet.palette === 'number' && fleet.palette > 0 ? fleet.palette : 8)
 
@@ -102,9 +103,9 @@ export function createTraffic(world, scene, signals) {
   const enterable = (edge, nodeId) => !edge.oneway || edge.a === nodeId
 
   const cars = []
-  for (let i = 0; i < COUNT; i++) {
+  for (let i = 0; i < count; i++) {
     cars.push({
-      // makeCarFleet reports `palette` as a COUNT, not an array. Reading .length off a number gave
+      // makeCarFleet reports `palette` as a count, not an array. Reading .length off a number gave
       // undefined and silently fell back to 8, so the fleet only ever used the first eight colours
       // however many the renderer defined. Handle both shapes rather than assume either.
       paint: (rand() * paletteSize) | 0,

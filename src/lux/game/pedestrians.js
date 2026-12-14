@@ -385,7 +385,8 @@ function wrap(d) {
   return d
 }
 
-export function createPedestrians(world, scene, signals) {
+export function createPedestrians(world, scene, signals, options = {}) {
+  const count = Number.isFinite(options.count) ? Math.max(1, Math.floor(options.count)) : count;
   const rand = mulberry(20260919)
   // Walkable edges: everything drivable, plus the pedestrian streets, which is where they belong.
   const walkable = world.edges.filter(e => {
@@ -425,7 +426,7 @@ export function createPedestrians(world, scene, signals) {
     thighL: 'thigh', thighR: 'thigh', shinL: 'shin', shinR: 'shin',
     footL: 'foot', footR: 'foot', bag: 'bag',
   }
-  for (const name of ORDER) mesh[name] = new THREE.InstancedMesh(geo[GEO_OF[name]], mat, COUNT)
+  for (const name of ORDER) mesh[name] = new THREE.InstancedMesh(geo[GEO_OF[name]], mat, count)
   const parts = ORDER.map(n => mesh[n])
   for (const m of parts) {
     m.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
@@ -645,7 +646,7 @@ export function createPedestrians(world, scene, signals) {
   const peds = []
   const tint = new THREE.Color()
   const pick = (palette) => palette[(rand() * palette.length) | 0]
-  for (let i = 0; i < COUNT; i++) {
+  for (let i = 0; i < count; i++) {
     const build = buildFor(rand)
     // Walking pace is personal. A crowd that all moves at exactly 1.25 m/s is a conveyor belt, and
     // the cadence is derived from the pace below so nobody's feet skate.

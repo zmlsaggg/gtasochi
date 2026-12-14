@@ -217,14 +217,34 @@ export class Engine {
     progress("Прокладываем ближайшие улицы и собираем видимые здания…");
     const count = await this.chunks.loadAround(this.player.position, message => progress(message));
 
-    progress("Запускаем городской трафик, светофоры и пешеходов…");
+    // Give mobile browsers a smaller active population. The full city remains available;
+    // only nearby ambient agents are capped to fit mobile CPU/GPU and memory budgets.
+    const mobile = matchMedia("(max-width: 760px), (pointer: coarse)").matches ||
+      (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4);
+    const population = mobile
+      ? { pedestrians: 90, traffic: 36, police: 8 }
+      : { pedestrians: 260, traffic: 100, police: 24 };
+
+    progress("Синхронизируем светофоры и перекрёстки…");
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
     this.signals = createSignals(this.world);
     (this.world as any).signalState = this.signals;
-    this.crowd = createPedestrians(this.world, this.scene, this.signals);
-    this.police = createPolice(this.world, this.scene, makeCar, this.signals);
-    this.traffic = createTraffic(this.world, this.scene, this.signals);
+
+    progress(`Создаём пешеходов · ${population.pedestrians} активных…`);
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    this.crowd = createPedestrians(this.world, this.scene, this.signals, { count: population.pedestrians });
+
+    progress(`Расставляем городскую полицию · ${population.police} экипажей…`);
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    this.police = createPolice(this.world, this.scene, makeCar, this.signals, { standingCount: population.police });
+
+    progress(`Заполняем улицы трафиком · ${population.traffic} машин…`);
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    this.traffic = createTraffic(this.world, this.scene, this.signals, { count: population.traffic });
+
     this.vehicleBodies = createVehicleBodies(this.player.state, this.traffic, this.police);
     this.services = createServices(this.world, this.scene, makeCar);
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
 
     progress(`Стартовый район открыт · ${count.toLocaleString("ru-RU")} объектов · соседние кварталы подгружаются в фоне`);
     progress("WASD — ехать · Space — ручник · C — камера сверху · колесо — зум");
@@ -238,9 +258,11 @@ export class Engine {
     this.quality = quality;
     this.rayTracing = rayTracing;
     this.atmosphere.setQuality(quality);
-    const ratio = quality === "low" ? 1 : quality === "medium" ? Math.min(devicePixelRatio, 1.25) : Math.min(devicePixelRatio, 1.5);
+    const mobile = matchMedia("(max-width: 760px), (pointer: coarse)").matches ||
+      (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4);
+    const ratio = mobile ? 1 : quality === "low" ? 1 : quality === "medium" ? Math.min(devicePixelRatio, 1.25) : Math.min(devicePixelRatio, 1.5);
     this.renderer.setPixelRatio(ratio);
-    this.renderer.shadowMap.enabled = quality !== "low" || rayTracing;
+    this.renderer.shadowMap.enabled = !mobile && (quality !== "low" || rayTracing);
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.shadowMap.autoUpdate = true;
 
