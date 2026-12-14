@@ -147,11 +147,9 @@ export class ChunkManager {
     if (this.disposed) throw new Error("Chunk manager has been disposed");
     this.progressCallback = onProgress ?? null;
     await this.update(position, true);
-    // Launch with the spawn cell ready; neighbouring districts stream in after gameplay starts.
-    this.progressCallback?.("Стартовый район готов · соседние кварталы подгружаются в фоне…");
-    void this.update(position, true).catch(error => {
-      this.progressCallback?.("Не удалось подгрузить соседний квартал: " + (error instanceof Error ? error.message : String(error)));
-    });
+    // Do not start the 3×3 background preload while the player, pedestrians and traffic
+    // are still being initialized. Engine.frame() begins streaming on the first gameplay frame.
+    this.progressCallback?.("Стартовый район готов · соседние кварталы начнут загружаться после старта…");
     return this.totalFeatures;
   }
 
