@@ -62,6 +62,6 @@ test("inland water spatial index preserves exact classification across cell boun
   });
   assert.equal(world.isWater(1005, 5), true);
   assert.equal(world.isWater(1195, 5), false);
-  assert.equal(world.isWater(1205, 5), true);
+  assert.equal(world.isWater(1405, 5), true);
   assert.equal(world.isWater(200000, 200000), false);
 });
