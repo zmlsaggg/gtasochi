@@ -610,9 +610,52 @@ function* buildWorldSteps(city, findel = null) {
     }
     return inside
   }
+  // Inland-water polygons used to be tested by scanning every polygon for every road
+  // vertex and both sidewalks. On Greater Sochi this multiplied tens of thousands of road
+  // samples by the entire water dataset during pedestrian startup. Index polygon bounds once;
+  // point-in-polygon now sees only candidates in the point's 256m cell.
+  const WATER_CELL = 256
+  const waterCells = new Map()
+  const largeWaterPolygons = []
+  let indexedWaterPolygons = 0
+  for (const polygon of (city.water ?? [])) {
+    if (!Array.isArray(polygon) || polygon.length < 3) continue
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+    for (const point of polygon) {
+      const x = point?.[0], y = point?.[1]
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue
+      minX = Math.min(minX, x); minY = Math.min(minY, y)
+      maxX = Math.max(maxX, x); maxY = Math.max(maxY, y)
+    }
+    if (!Number.isFinite(minX)) continue
+    const minCellX = Math.floor(minX / WATER_CELL), maxCellX = Math.floor(maxX / WATER_CELL)
+    const minCellY = Math.floor(minY / WATER_CELL), maxCellY = Math.floor(maxY / WATER_CELL)
+    const cellCount = (maxCellX - minCellX + 1) * (maxCellY - minCellY + 1)
+    const entry = {polygon, minX, minY, maxX, maxY}
+    if (cellCount > 96) {
+      largeWaterPolygons.push(entry)
+    } else {
+      for (let cx = minCellX; cx <= maxCellX; cx++) for (let cy = minCellY; cy <= maxCellY; cy++) {
+        const key = cellKey(cx, cy)
+        const bucket = waterCells.get(key)
+        if (bucket) bucket.push(entry)
+        else waterCells.set(key, [entry])
+      }
+    }
+    indexedWaterPolygons++
+    if (indexedWaterPolygons % 128 === 0) yield "Индексируем водоёмы для пешеходов…"
+  }
   const waterCache = new Map()
   function isWater(x, y) {
-    for (const polygon of (city.water ?? [])) if (insidePolygon(x, y, polygon)) return true
+    const candidates = waterCells.get(cellKey(Math.floor(x / WATER_CELL), Math.floor(y / WATER_CELL))) ?? []
+    for (const entry of largeWaterPolygons) {
+      if (x >= entry.minX && x <= entry.maxX && y >= entry.minY && y <= entry.maxY &&
+          insidePolygon(x, y, entry.polygon)) return true
+    }
+    for (const entry of candidates) {
+      if (x >= entry.minX && x <= entry.maxX && y >= entry.minY && y <= entry.maxY &&
+          insidePolygon(x, y, entry.polygon)) return true
+    }
     if (!coastSegments.length) return false
     // Cache only points comfortably away from the shoreline. Near the beach the exact point
     // matters, otherwise a coarse cache cell could classify both sand and surf identically.
