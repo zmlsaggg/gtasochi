@@ -388,22 +388,36 @@ function wrap(d) {
 export async function createPedestrians(world, scene, signals, options = {}) {
   const count = Number.isFinite(options.count) ? Math.max(1, Math.floor(options.count)) : COUNT;
   const rand = mulberry(20260919)
-  // Walkable edges: everything drivable, plus the pedestrian streets, which is where they belong.
-  const walkable = []
-  // Filtering the full Sochi road graph is real work on mobile. Yield regularly so the
-  // loading screen stays responsive instead of appearing frozen at "creating pedestrians".
+  // Index every road edge cheaply, but do NOT run water/shoreline geometry tests over
+  // the entire 400k+ edge graph during startup. Walkability is checked lazily only for
+  // streets near the spawn, crossings, or a pedestrian respawn location.
+  const CELL = 64
+  const byCell = new Map()
+  const walkability = new WeakMap()
   for (let edgeIndex = 0; edgeIndex < world.edges.length; edgeIndex++) {
-    const e = world.edges[edgeIndex]
-    let allowed = e.length > 8
-    if (allowed && !e.bridge && typeof world.isWater === 'function') {
-      // Reject a whole road edge if its centreline or either sidewalk falls into water.
-      for (let i = 0; i < e.pts.length && allowed; i++) {
-        const [x, y] = e.pts[i]
+    const edge = world.edges[edgeIndex]
+    if (edge.length > 8 && edge.pts?.length) {
+      const mid = edge.pts[Math.floor(edge.pts.length / 2)]
+      const key = `${Math.floor(mid[0] / CELL)}:${Math.floor(mid[1] / CELL)}`
+      const bucket = byCell.get(key)
+      if (bucket) bucket.push(edge)
+      else byCell.set(key, [edge])
+    }
+    if ((edgeIndex + 1) % 4096 === 0) await new Promise(resolve => setTimeout(resolve, 0))
+  }
+
+  function isWalkable(edge) {
+    const cached = walkability.get(edge)
+    if (cached !== undefined) return cached
+    let allowed = edge.length > 8
+    if (allowed && !edge.bridge && typeof world.isWater === 'function') {
+      for (let i = 0; i < edge.pts.length && allowed; i++) {
+        const [x, y] = edge.pts[i]
         if (world.isWater(x, y)) { allowed = false; break }
         if (i > 0) {
-          const [px, py] = e.pts[i - 1]
+          const [px, py] = edge.pts[i - 1]
           const dx = x - px, dy = y - py, length = Math.hypot(dx, dy) || 1
-          const offset = e.width * 0.5 + SIDEWALK
+          const offset = (edge.width ?? 5) * 0.5 + SIDEWALK
           for (const side of [-1, 1]) {
             const sx = (x + px) * 0.5 - dy / length * offset * side
             const sy = (y + py) * 0.5 + dx / length * offset * side
@@ -412,9 +426,28 @@ export async function createPedestrians(world, scene, signals, options = {}) {
         }
       }
     }
-    if (allowed) walkable.push(e)
-    if ((edgeIndex + 1) % 64 === 0) await new Promise(resolve => setTimeout(resolve, 0))
+    walkability.set(edge, allowed)
+    return allowed
   }
+
+  function edgeCandidates(x, y, radius = CELL) {
+    const found = []
+    for (let cx = Math.floor((x - radius) / CELL); cx <= Math.floor((x + radius) / CELL); cx++) {
+      for (let cy = Math.floor((y - radius) / CELL); cy <= Math.floor((y + radius) / CELL); cy++) {
+        const bucket = byCell.get(`${cx}:${cy}`)
+        if (bucket) for (const edge of bucket) if (isWalkable(edge)) found.push(edge)
+      }
+    }
+    return found
+  }
+
+  // Populate the initial crowd around the actual spawn, not randomly across the whole city.
+  // Later recycling queries the same global index around the player's current position.
+  const centerX = Number.isFinite(options.centerX) ? options.centerX : 0
+  const centerY = Number.isFinite(options.centerY) ? options.centerY : 0
+  let walkable = edgeCandidates(centerX, centerY, 220)
+  if (!walkable.length) walkable = edgeCandidates(centerX, centerY, 640)
+  if (!walkable.length) walkable = edgeCandidates(centerX, centerY, 1600)
   if (walkable.length === 0) return {update() {}, peds: []}
 
   const geo = buildParts()
@@ -444,28 +477,6 @@ export async function createPedestrians(world, scene, signals, options = {}) {
     m.castShadow = true
   }
 
-  // Edges bucketed by midpoint, so "a street near the car" is a lookup rather than a scan of 2,465.
-  const CELL = 64
-  const byCell = new Map()
-  for (const e of walkable) {
-    const mid = e.pts[Math.floor(e.pts.length / 2)]
-    const key = `${Math.floor(mid[0] / CELL)}:${Math.floor(mid[1] / CELL)}`
-    const bucket = byCell.get(key)
-    if (bucket) bucket.push(e)
-    else byCell.set(key, [e])
-  }
-
-  /** Edges whose midpoint cell is near (x, y) — the candidate set for snapping a crossing. */
-  function edgeCandidates(x, y) {
-    const found = []
-    for (let cx = Math.floor((x - CELL) / CELL); cx <= Math.floor((x + CELL) / CELL); cx++) {
-      for (let cy = Math.floor((y - CELL) / CELL); cy <= Math.floor((y + CELL) / CELL); cy++) {
-        const bucket = byCell.get(`${cx}:${cy}`)
-        if (bucket) for (const e of bucket) found.push(e)
-      }
-    }
-    return found
-  }
 
   /** A walkable edge within `r` of (x, y), or null if that part of town has no streets. */
   // Where everybody is, bucketed, rebuilt once at the end of each update. Traffic runs after the
@@ -614,7 +625,7 @@ export async function createPedestrians(world, scene, signals, options = {}) {
     for (let cx = Math.floor((x - r) / CELL); cx <= Math.floor((x + r) / CELL); cx++) {
       for (let cy = Math.floor((y - r) / CELL); cy <= Math.floor((y + r) / CELL); cy++) {
         const bucket = byCell.get(`${cx}:${cy}`)
-        if (bucket) for (const e of bucket) found.push(e)
+        if (bucket) for (const e of bucket) if (isWalkable(e)) found.push(e)
       }
     }
     return found.length ? found[(rand() * found.length) | 0] : null
