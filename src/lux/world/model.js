@@ -74,6 +74,11 @@ function polylineLength(pts) {
 }
 
 function aabbOf(pts) {
+  const buildingGrid = new Grid(buildings)
+  const buildingChunks = new Map()
+  let nextBuildingId = buildings.length
+  const makeBuilding = b => ({id: nextBuildingId++, pts: b.pts, h: b.h ?? 12, aabb: aabbOf(b.pts)})
+
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
   for (const [x, y] of pts) {
     if (x < minX) minX = x
@@ -90,17 +95,34 @@ function aabbOf(pts) {
  * physics does not, because testing a box twice is cheaper than a Set allocation every frame.
  */
 class Grid {
-  constructor(items) {
+  constructor(items = []) {
     this.cells = new Map()
-    for (const item of items) {
-      const {minX, minY, maxX, maxY} = item.aabb
-      for (let cx = Math.floor(minX / GRID); cx <= Math.floor(maxX / GRID); cx++) {
-        for (let cy = Math.floor(minY / GRID); cy <= Math.floor(maxY / GRID); cy++) {
-          const key = cellKey(cx, cy)
-          const bucket = this.cells.get(key)
-          if (bucket) bucket.push(item)
-          else this.cells.set(key, [item])
-        }
+    for (const item of items) this.add(item)
+  }
+
+  add(item) {
+    const {minX, minY, maxX, maxY} = item.aabb
+    for (let cx = Math.floor(minX / GRID); cx <= Math.floor(maxX / GRID); cx++) {
+      for (let cy = Math.floor(minY / GRID); cy <= Math.floor(maxY / GRID); cy++) {
+        const key = cellKey(cx, cy)
+        const bucket = this.cells.get(key)
+        if (bucket) bucket.push(item)
+        else this.cells.set(key, [item])
+      }
+    }
+    return item
+  }
+
+  remove(item) {
+    const {minX, minY, maxX, maxY} = item.aabb
+    for (let cx = Math.floor(minX / GRID); cx <= Math.floor(maxX / GRID); cx++) {
+      for (let cy = Math.floor(minY / GRID); cy <= Math.floor(maxY / GRID); cy++) {
+        const key = cellKey(cx, cy)
+        const bucket = this.cells.get(key)
+        if (!bucket) continue
+        const index = bucket.indexOf(item)
+        if (index >= 0) bucket.splice(index, 1)
+        if (!bucket.length) this.cells.delete(key)
       }
     }
   }
@@ -645,9 +667,41 @@ function* buildWorldSteps(city, findel = null) {
      */
     registerBuildings(extra) {
       for (const b of extra) {
-        buildings.push({id: buildings.length, pts: b.pts, h: b.h ?? 12, aabb: aabbOf(b.pts)})
+        const item = makeBuilding(b)
+        buildings.push(item)
+        buildingGrid.add(item)
       }
-      this.grid = new Grid(buildings)     // one rebuild, at load; near() reads it every frame after
+      return buildings.length
+    },
+    // Building footprints are streamed with their 250m render chunks. Only nearby buildings
+    // need collision entries; keeping every OSM footprint in the boot payload was the largest
+    // duplicated part of the full-city snapshot.
+    registerBuildingChunk(chunkId, extra) {
+      const previous = buildingChunks.get(chunkId)
+      if (previous) {
+        for (const item of previous) buildingGrid.remove(item)
+        const removed = new Set(previous)
+        for (let i = buildings.length - 1; i >= 0; i--) {
+          if (removed.has(buildings[i])) buildings.splice(i, 1)
+        }
+      }
+      const added = extra.map(makeBuilding)
+      for (const item of added) {
+        buildings.push(item)
+        buildingGrid.add(item)
+      }
+      buildingChunks.set(chunkId, added)
+      return added.length
+    },
+    unregisterBuildingChunk(chunkId) {
+      const previous = buildingChunks.get(chunkId)
+      if (!previous) return buildings.length
+      for (const item of previous) buildingGrid.remove(item)
+      const removed = new Set(previous)
+      for (let i = buildings.length - 1; i >= 0; i--) {
+        if (removed.has(buildings[i])) buildings.splice(i, 1)
+      }
+      buildingChunks.delete(chunkId)
       return buildings.length
     },
     /**
@@ -684,7 +738,7 @@ function* buildWorldSteps(city, findel = null) {
     edges,
     roadGrid,
     buildings,
-    grid: new Grid(buildings),
+    grid: buildingGrid,
     obstacles,
     /** The boundary wood, for the renderer to instance. Same shape as `trees`. */
     forest,
