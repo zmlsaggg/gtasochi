@@ -386,7 +386,7 @@ function wrap(d) {
 }
 
 export function createPedestrians(world, scene, signals, options = {}) {
-  const count = Number.isFinite(options.count) ? Math.max(1, Math.floor(options.count)) : count;
+  const count = Number.isFinite(options.count) ? Math.max(1, Math.floor(options.count)) : COUNT;
   const rand = mulberry(20260919)
   // Walkable edges: everything drivable, plus the pedestrian streets, which is where they belong.
   const walkable = world.edges.filter(e => {

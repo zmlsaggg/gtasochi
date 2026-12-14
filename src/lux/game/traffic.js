@@ -56,7 +56,7 @@ function mulberry(seed) {
 }
 
 export function createTraffic(world, scene, signals, options = {}) {
-  const count = Number.isFinite(options.count) ? Math.max(1, Math.floor(options.count)) : count;
+  const count = Number.isFinite(options.count) ? Math.max(1, Math.floor(options.count)) : COUNT;
   const rand = mulberry(770119)
   // Only roads wide enough to have two directions; a car crawling down a 4m service alley reads
   // as a mistake rather than as traffic.
