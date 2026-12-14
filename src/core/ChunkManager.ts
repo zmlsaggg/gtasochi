@@ -156,6 +156,7 @@ export class ChunkManager {
   async update(position: WorldPosition, force = false) {
     if (this.disposed) return;
     await this.ensureIndex();
+    if (this.disposed) return;
     const cx = Math.floor(position.x / this.chunkSize);
     const cz = Math.floor(position.z / this.chunkSize);
     this.target = `${cx}:${cz}`;
@@ -224,7 +225,7 @@ export class ChunkManager {
   private async loadTargetRing(forceCurrent = false) {
     // Don't move the visibility window until the complete next ring is ready. This avoids
     // exposing the map boundary while a player crosses a 250m chunk seam.
-    while (this.target && (this.target !== this.center || forceCurrent)) {
+    while (!this.disposed && this.target && (this.target !== this.center || forceCurrent)) {
       const target = this.target;
       const [cx, cz] = target.split(":").map(Number);
       const tasks: Promise<void>[] = [];
@@ -242,6 +243,7 @@ export class ChunkManager {
       }
 
       await Promise.all(tasks);
+      if (this.disposed) return;
       // The player may have driven into another chunk while this ring was loading.
       // In that case, keep the old visible ring and load directly around the newest position.
       if (this.target !== target) continue;
@@ -382,6 +384,7 @@ export class ChunkManager {
     const batches = new Map<string, GeometryBatch>();
     let added = 0, processed = 0, sliceStarted = performance.now();
     for (const feature of entry.data.features ?? []) {
+      if (this.disposed) throw new Error("Chunk detail build cancelled");
       processed++;
       if (processed % 32 === 0 || performance.now() - sliceStarted >= 12) {
         await yieldToBrowser();
