@@ -1,4 +1,5 @@
 import type { GameHudState } from "../core/Engine";
+import { getActionKeyLabel } from "./KeyboardBindings";
 
 const ORIGIN_LAT = 43.5815;
 const ORIGIN_LON = 39.73;
@@ -22,6 +23,7 @@ export class GtaHud {
   private numberInput: HTMLInputElement;
   private callResult: HTMLElement;
   private lastServiceStatus = "";
+  private tutorial: HTMLElement;
   private edges: MapEdge[] = [];
   private miniBase = document.createElement("canvas");
   private fullBase = document.createElement("canvas");
@@ -39,6 +41,19 @@ export class GtaHud {
     this.street = root.querySelector("#street-name")!;
     this.money = document.createElement("div"); this.money.className = "gts-money"; this.money.textContent = "$250"; root.append(this.money);
     this.walletHint = document.createElement("div"); this.walletHint.className = "gts-wallet-hint"; this.walletHint.textContent = "E · ПОДОБРАТЬ КОШЕЛЁК"; root.append(this.walletHint);
+
+    this.tutorial = document.createElement("aside");
+    this.tutorial.className = "gts-tutorial";
+    this.tutorial.innerHTML = '<div class="gts-tutorial-card"><span class="gts-tutorial-kicker">ПЕРВЫЕ ШАГИ</span><p data-tutorial-text></p><button type="button" data-tutorial-dismiss>ПОНЯТНО</button></div>';
+    root.append(this.tutorial);
+    this.tutorial.querySelector("[data-tutorial-dismiss]")!.addEventListener("click", () => {
+      try { localStorage.setItem("gts-tutorial-seen-v1", "1"); } catch { /* Tutorial may still be dismissed for this session. */ }
+      this.tutorial.classList.remove("visible");
+    });
+    let tutorialSeen = false;
+    try { tutorialSeen = localStorage.getItem("gts-tutorial-seen-v1") === "1"; } catch { tutorialSeen = false; }
+    if (!tutorialSeen) this.showTutorial("vehicle");
+    addEventListener("gts-player-mode", this.onPlayerMode as EventListener);
 
     this.mini = document.createElement("canvas");
     this.mini.className = "gts-minimap";
@@ -63,6 +78,23 @@ export class GtaHud {
     this.numberInput.addEventListener("keydown",event=>{if(event.key==="Enter")this.dial();});
     addEventListener("keydown",this.onKey);
   }
+
+  private showTutorial(mode: "vehicle" | "foot") {
+    let dismissed = false;
+    try { dismissed = localStorage.getItem("gts-tutorial-seen-v1") === "1"; } catch { dismissed = false; }
+    if (dismissed) return;
+    const text = this.tutorial.querySelector<HTMLElement>("[data-tutorial-text]")!;
+    if (mode === "vehicle") {
+      text.textContent = `${getActionKeyLabel("forward")} / ${getActionKeyLabel("backward")} — газ и тормоз · ${getActionKeyLabel("left")} / ${getActionKeyLabel("right")} — руль · ${getActionKeyLabel("handbrake")} — ручник · ${getActionKeyLabel("enterExit")} — выйти из машины.`;
+    } else {
+      text.textContent = `${getActionKeyLabel("forward")} / ${getActionKeyLabel("backward")} — движение · ${getActionKeyLabel("left")} / ${getActionKeyLabel("right")} — поворот · ${getActionKeyLabel("sprint")} — бег. Подойди к машине и нажми ${getActionKeyLabel("enterExit")}, чтобы сесть.`;
+    }
+    this.tutorial.classList.add("visible");
+  }
+
+  private onPlayerMode = (event: CustomEvent<{ mode: "vehicle" | "foot" }>) => {
+    this.showTutorial(event.detail.mode);
+  };
 
   private onKey = (event: KeyboardEvent) => {
     if (event.repeat || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;

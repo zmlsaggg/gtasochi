@@ -99,6 +99,7 @@ export class Player {
       this.keys.clear();
       resetChase(this.chase);
     }
+    window.dispatchEvent(new CustomEvent("gts-player-mode", { detail: { mode: this.onFoot ? "foot" : "vehicle" } }));
   }
 
   get isOnFoot() { return this.onFoot; }

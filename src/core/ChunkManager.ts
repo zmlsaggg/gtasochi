@@ -5,6 +5,7 @@ import { AssetFactory } from "./AssetFactory";
 import type { WorldPosition } from "../types";
 import { TerrainBuilder } from "../world/TerrainBuilder";
 import { drapeGeometry } from "../lux/render/terrain-mesh.js";
+import { sanitizePolygonRing } from "../world/polygon-safety.js";
 
 type Point = { x: number; z: number };
 type Feature = {
@@ -286,34 +287,67 @@ export class ChunkManager {
         const batches = new Map<string, GeometryBatch>();
         let count = 0;
         let processed = 0;
+        let skippedPolygons = 0;
         let sliceStarted = performance.now();
+        const features = data.features ?? [];
         const detailed = this.isVisible(id);
+        const reportProgress = () => this.progressCallback?.(
+          `Строим квартал ${chunkKey} · ${processed.toLocaleString("ru-RU")}/${features.length.toLocaleString("ru-RU")} объектов…`
+        );
+        this.progressCallback?.(`Строим квартал ${chunkKey} · 0/${features.length.toLocaleString("ru-RU")} объектов…`);
 
-        for (const feature of data.features ?? []) {
+        for (const feature of features) {
           if (this.disposed) throw new Error("Chunk loading cancelled");
+          if (!this.skipMappedFeature(feature)) {
+            if (feature.type === "road" && feature.geometry.length >= 2) {
+              roads.push({ a: feature.geometry[0], b: feature.geometry[1], tags: feature.tags });
+            }
+            if (detailed || !this.isDetailFeature(feature)) {
+              try {
+                const object = this.buildFeature(feature);
+                if (object) {
+                  this.collectGeometry(object, batches);
+                  count++;
+                }
+              } catch (error) {
+                if (!["building", "park", "water", "beach"].includes(feature.type)) throw error;
+                skippedPolygons++;
+                if (skippedPolygons <= 5) {
+                  console.warn(`Skipped malformed ${feature.type} polygon ${feature.id} in chunk ${chunkKey}`, error);
+                }
+              }
+            }
+          }
+          // Report only after the current feature has actually been handled. Large OSM rings are
+          // simplified before triangulation below, so one bad footprint cannot hold this counter.
           processed++;
-          if (processed % 32 === 0 || performance.now() - sliceStarted >= 12) {
-            this.progressCallback?.(`Строим квартал ${chunkKey} · ${processed.toLocaleString("ru-RU")}/${(data.features?.length ?? 0).toLocaleString("ru-RU")} объектов…`);
+          if (processed % 16 === 0 || performance.now() - sliceStarted >= 12) {
+            reportProgress();
             await yieldToBrowser();
             sliceStarted = performance.now();
           }
-          if (this.skipMappedFeature(feature)) continue;
-          if (feature.type === "road" && feature.geometry.length >= 2) roads.push({ a: feature.geometry[0], b: feature.geometry[1], tags: feature.tags });
-          if (!detailed && this.isDetailFeature(feature)) continue;
-          const object = this.buildFeature(feature);
-          if (!object) continue;
-          this.collectGeometry(object, batches);
-          count++;
         }
+        if (processed && processed % 16 !== 0) reportProgress();
 
         await this.flushBatchesAsync(group, batches);
-        const buildingFootprints = (data.features ?? [])
-          .filter(feature => feature.type === "building" && feature.geometry.length >= 4)
-          .map(feature => ({
-            pts: feature.geometry.map(point => [point.x, -point.z] as [number, number]),
-            h: feature.height ?? 9
-          }));
+        const buildingFootprints: Array<{ pts: [number, number][]; h: number }> = [];
+        for (let index = 0; index < features.length; index++) {
+          const feature = features[index];
+          if (feature.type === "building") {
+            const polygon = sanitizePolygonRing(feature.geometry);
+            if (polygon.length >= 3) {
+              buildingFootprints.push({
+                pts: polygon.map(point => [point.x, -point.z] as [number, number]),
+                h: feature.height ?? 9
+              });
+            }
+          }
+          if (index > 0 && index % 128 === 0) await yieldToBrowser();
+        }
         this.collisionWorld?.registerBuildingChunk?.(id, buildingFootprints);
+        if (skippedPolygons) {
+          this.progressCallback?.(`Квартал ${chunkKey}: пропущено сложных контуров · ${skippedPolygons}`);
+        }
         const entry: Loaded = { group, features: count, data, roads, detailed };
         this.loaded.set(id, entry);
         this.totalFeatures += count;
@@ -611,19 +645,24 @@ export class ChunkManager {
   }
 
   private buildPolygon(feature: Feature) {
-    const points = feature.geometry;
+    // OSM can contain repeated, highly detailed or malformed rings. Earcut/ExtrudeGeometry runs
+    // synchronously on the main thread, so bound every polygon before making a Three.js shape.
+    const points = sanitizePolygonRing(feature.geometry);
+    if (points.length < 3) return null;
     const shape = new THREE.Shape();
     shape.moveTo(points[0].x, -points[0].z);
-    for (let i = 1; i < points.length - 1; i++) shape.lineTo(points[i].x, -points[i].z);
+    for (let i = 1; i < points.length; i++) shape.lineTo(points[i].x, -points[i].z);
     shape.closePath();
 
-    const center = points.reduce(
-      (value, point) => ({ x: value.x + point.x / points.length, z: value.z + point.z / points.length }),
-      { x: 0, z: 0 }
-    );
+    let centerX = 0, centerZ = 0;
+    for (const point of points) { centerX += point.x / points.length; centerZ += point.z / points.length; }
     if (feature.type === "building") {
-      const base = Math.min(...points.map(point => TerrainBuilder.heightAt(point.x, point.z)));
-      const top = Math.max(...points.map(point => TerrainBuilder.heightAt(point.x, point.z)));
+      let base = Infinity, top = -Infinity;
+      for (const point of points) {
+        const height = TerrainBuilder.heightAt(point.x, point.z);
+        base = Math.min(base, height);
+        top = Math.max(top, height);
+      }
       const geometry = new THREE.ExtrudeGeometry(shape, {
         depth: (feature.height ?? 9) + Math.max(0, top - base),
         bevelEnabled: false,
@@ -649,7 +688,7 @@ export class ChunkManager {
     const isBeach = feature.type === "beach";
     if (!isWater) drapeSurface(geometry, isBeach ? 0.035 : 0.11);
     const mesh = new THREE.Mesh(geometry, isWater ? waterMaterial : isBeach ? sandMaterial : parkMaterial);
-    mesh.position.y = isWater ? TerrainBuilder.heightAt(center.x, center.z) + 0.25 : 0;
+    mesh.position.y = isWater ? TerrainBuilder.heightAt(centerX, centerZ) + 0.25 : 0;
     mesh.receiveShadow = true;
     return mesh;
   }

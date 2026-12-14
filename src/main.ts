@@ -1,10 +1,13 @@
 import "./style.css";
 import { installUiAudio } from "./ui/UiAudio";
-installUiAudio();
 import { GameMenu, type GameSettings } from "./ui/GameMenu";
+import { installKeyboardBindings } from "./ui/KeyboardBindings";
 import { AudioDirector } from "./game/AudioDirector";
 import { PauseMenu } from "./ui/PauseMenu";
 import type { Engine } from "./core/Engine";
+
+installUiAudio();
+installKeyboardBindings();
 
 let engine:Engine|null=null;
 let settings:GameSettings;
