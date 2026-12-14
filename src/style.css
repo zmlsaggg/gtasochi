@@ -138,3 +138,6 @@
 #loading-screen.video-active .loading-scene{opacity:.16}
 .gts-settings [data-fullscreen]{display:block;width:100%;margin:12px 0;padding:12px 14px;text-align:center;border:1px solid #aeb98a;background:#aeb98a18;color:#f7f1df;cursor:pointer}
 .gts-settings [data-fullscreen-status]{display:block;min-height:16px;color:#b9c9a0;font:10px/1.5 Arial,sans-serif}
+
+.gts-pause [data-fullscreen]{display:block;width:100%;margin:12px 0;padding:10px 12px;border:1px solid #aeb98a;background:#aeb98a18;color:#f7f1df;cursor:pointer}
+.gts-pause [data-fullscreen-status]{display:block;min-height:16px;color:#b9c9a0;font:10px/1.5 Arial,sans-serif}
