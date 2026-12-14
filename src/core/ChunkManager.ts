@@ -99,6 +99,9 @@ export class ChunkManager {
   private totalFeatures = 0;
   private chunkSize = 500;
   private startup = true;
+  // Startup deliberately loads only the spawn cell; the first gameplay update must still load ring 1.
+  private loadedRingRadius = -1;
+  private deferredRingPending = false;
   private abortController = new AbortController();
   private disposed = false;
   private collisionWorld: CollisionWorld | null = null;
@@ -147,6 +150,7 @@ export class ChunkManager {
     if (this.disposed) throw new Error("Chunk manager has been disposed");
     this.progressCallback = onProgress ?? null;
     await this.update(position, true);
+    this.deferredRingPending = true;
     // Do not start the 3×3 background preload while the player, pedestrians and traffic
     // are still being initialized. Engine.frame() begins streaming on the first gameplay frame.
     this.progressCallback?.("Стартовый район готов · соседние кварталы начнут загружаться после старта…");
@@ -167,7 +171,7 @@ export class ChunkManager {
       await this.loading;
       return;
     }
-    if (!force && this.target === this.center) {
+    if (!force && this.target === this.center && !this.deferredRingPending && this.loadedRingRadius >= 1) {
       this.refreshVisibility();
       this.prune();
       return;
@@ -225,7 +229,7 @@ export class ChunkManager {
   private async loadTargetRing(forceCurrent = false) {
     // Don't move the visibility window until the complete next ring is ready. This avoids
     // exposing the map boundary while a player crosses a 250m chunk seam.
-    while (!this.disposed && this.target && (this.target !== this.center || forceCurrent)) {
+    while (!this.disposed && this.target && (this.target !== this.center || forceCurrent || this.deferredRingPending)) {
       const target = this.target;
       const [cx, cz] = target.split(":").map(Number);
       const tasks: Promise<void>[] = [];
@@ -249,7 +253,9 @@ export class ChunkManager {
       if (this.target !== target) continue;
 
       this.center = target;
+      this.loadedRingRadius = Math.max(this.loadedRingRadius, ring);
       this.startup = false;
+      this.deferredRingPending = false;
       forceCurrent = false;
       this.refreshVisibility();
       this.prune();
@@ -264,6 +270,7 @@ export class ChunkManager {
       const chunkKey = id.replace(":", "_");
       let data: ChunkData | undefined;
       const filePath = this.bundleFiles.get(chunkKey);
+      this.progressCallback?.(`Загружаем данные квартала ${chunkKey}…`);
       if (filePath) {
         const response = await fetch(`${import.meta.env.BASE_URL}data/${filePath}`, { cache: "no-cache", signal: AbortSignal.any([this.abortController.signal, AbortSignal.timeout(60000)]) });
         if (!response.ok) throw new Error(`HTTP ${response.status} loading ${filePath}`);
@@ -277,7 +284,7 @@ export class ChunkManager {
         data = await response.json() as ChunkData;
       }
       if (!data || !Array.isArray(data.features)) throw new Error(`Chunk ${chunkKey} is missing or has an invalid feature list`);
-      this.progressCallback?.(`Готовим квартал ${chunkKey} · ${data.features.length.toLocaleString("ru-RU")} объектов…`);
+      this.progressCallback?.(`Данные квартала ${chunkKey} загружены · ${data.features.length.toLocaleString("ru-RU")} объектов. Строим…`);
       await this.scheduleBuild(async () => {
         if (this.disposed) return;
         const group = new THREE.Group();
@@ -354,7 +361,10 @@ export class ChunkManager {
         this.progressCallback?.(`Квартал ${chunkKey} готов · ${count.toLocaleString("ru-RU")} объектов`);
       });
     } catch (error) {
-      if (!this.disposed) console.warn(`Could not load Greater Sochi chunk ${id}`, error);
+      if (!this.disposed) {
+        console.warn(`Could not load Greater Sochi chunk ${id}`, error);
+        this.progressCallback?.(`Не удалось загрузить квартал ${id}: ${error instanceof Error ? error.message : String(error)}`);
+      }
       throw error;
     }
   }
