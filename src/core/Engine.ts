@@ -278,6 +278,7 @@ export class Engine {
     this.pause();
     removeEventListener("resize", this.resize);
     removeEventListener("keydown", this.onEconomyKey);
+    this.chunks.dispose();
     this.player.destroy();
     this.renderer.dispose();
   }
