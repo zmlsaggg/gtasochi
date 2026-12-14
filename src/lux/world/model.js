@@ -74,11 +74,6 @@ function polylineLength(pts) {
 }
 
 function aabbOf(pts) {
-  const buildingGrid = new Grid(buildings)
-  const buildingChunks = new Map()
-  let nextBuildingId = buildings.length
-  const makeBuilding = b => ({id: nextBuildingId++, pts: b.pts, h: b.h ?? 12, aabb: aabbOf(b.pts)})
-
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
   for (const [x, y] of pts) {
     if (x < minX) minX = x
@@ -525,6 +520,11 @@ function* buildWorldSteps(city, findel = null) {
     buildings.push({id, pts: b.pts, h: b.h, aabb: aabbOf(b.pts)})
     if (id > 0 && id % 2048 === 0) yield "Подготавливаем контуры зданий и столкновения…"
   }
+
+  const buildingGrid = new Grid(buildings)
+  const buildingChunks = new Map()
+  let nextBuildingId = buildings.length
+  const makeBuilding = b => ({id: nextBuildingId++, pts: b.pts, h: b.h ?? 12, aabb: aabbOf(b.pts)})
 
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
   const stretch = (box) => {
