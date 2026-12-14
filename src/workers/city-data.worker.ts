@@ -6,7 +6,7 @@ workerScope.onmessage=async(event)=>{
  const {url}=event.data;
  try{
   workerScope.postMessage({type:"progress",message:"Скачиваем сжатую карту Сочи…"});
-  const response=await fetch(url,{cache:"force-cache",signal:AbortSignal.timeout(120000)});
+  const response=await fetch(url,{cache:"no-cache",signal:AbortSignal.timeout(120000)});
   if(!response.ok)throw new Error("HTTP "+response.status+" while loading compressed city snapshot");
   if(!response.body)throw new Error("The city archive response has no readable body");
   if(typeof DecompressionStream==="undefined")throw new Error("Ваш браузер не поддерживает распаковку gzip. Обновите Firefox или Chrome.");
