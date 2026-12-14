@@ -5,7 +5,7 @@ import { SkidMarks } from "../game/SkidMarks";
 import { ChunkManager } from "./ChunkManager";
 import { TerrainBuilder } from "../world/TerrainBuilder";
 import { Player } from "../entities/Player";
-import { buildWorld } from "../lux/world/model.js";
+import { buildWorldAsync } from "../lux/world/model.js";
 import { configureTerrain, surfaceHeight, surfaceNormal } from "../lux/world/terrain.js";
 import { setGroundSampler, setNormalSampler } from "../lux/world/ground.js";
 import { roadUnder } from "../lux/game/car.js";
@@ -28,7 +28,7 @@ type CityData = {
   signals?: [number, number][];
 };
 
-type SochiWorld = ReturnType<typeof buildWorld>;
+type SochiWorld = Awaited<ReturnType<typeof buildWorldAsync>>;
 const installGroundSampler = setGroundSampler as unknown as (fn: (x: number, y: number, reference?: number) => number) => void;
 const installNormalSampler = setNormalSampler as unknown as (fn: (x: number, y: number, reference?: number) => { x: number; y: number; z: number }) => void;
 export type GameHudState = WorldPosition & {
@@ -163,12 +163,11 @@ export class Engine {
         else reject(new Error("Не удалось разобрать базу города: "+(data?.error??"фоновый обработчик вернул пустой ответ")));
       };
       worker.onerror=event=>{clearTimeout(timeout);worker.terminate();reject(new Error("Фоновый обработчик карты завершился с ошибкой: "+event.message));};
-      worker.postMessage({url:`${base}data/city.json`});
+      worker.postMessage({url:`${base}data/city.json.gz`});
     });
-    progress("Город загружен в фоне. Строим дорожный граф и коллизии…");
-    progress("Связываем перекрёстки и рассчитываем коллизии…");
-    await new Promise<void>(resolve => setTimeout(resolve, 0));
-    this.world = buildWorld(city);
+    progress("Архив карты загружен. Собираем дорожный граф…");
+    this.world = await buildWorldAsync(city, null, message => progress(message));
+    progress("Настраиваем высоты дорог, мостов и рельефа…");
     configureTerrain(this.world);
 
     // Every moving system and the ground renderer share the same ground/bridge height and normal.
@@ -179,21 +178,29 @@ export class Engine {
     // inside the carriageway are excluded in both systems, so an OSM survey point cannot become
     // an invisible roadblock.
     const props: Array<{ x: number; y: number; kind: string }> = [];
+    let indexed = 0;
     for (const [x, y] of city.trees ?? []) {
       if (!this.world.onRoad(x, y, 0.25)) props.push({ x, y, kind: "tree" });
+      if (++indexed % 512 === 0) { progress("Регистрируем деревья и фонари…"); await new Promise<void>(resolve => setTimeout(resolve, 0)); }
     }
     for (const [x, y] of city.lamps ?? []) {
       if (!this.world.onRoad(x, y, 0.15)) props.push({ x, y, kind: "lamp" });
+      if (++indexed % 512 === 0) { progress("Регистрируем деревья и фонари…"); await new Promise<void>(resolve => setTimeout(resolve, 0)); }
     }
     this.world.registerProps(props);
     // Register once from canonical data, not from streamed meshes (no duplicates on revisits).
-    for (const [x,y] of city.benches ?? []) this.world.registerProps(benchColliders(x,y));
+    for (const [x,y] of city.benches ?? []) {
+      this.world.registerProps(benchColliders(x,y));
+      if (++indexed % 256 === 0) { progress("Готовим коллизии уличной мебели…"); await new Promise<void>(resolve => setTimeout(resolve, 0)); }
+    }
+    let bridgeSegments = 0;
     for (const road of city.roads) {
       if (!road.bridge || road.tunnel) continue;
       for (let i=1; i<road.pts.length; i++) {
         const a=road.pts[i-1], b=road.pts[i];
         this.world.registerProps(railColliders({x:a[0],z:-a[1]}, {x:b[0],z:-b[1]}, road.width ?? 5,
           (x: number,z: number) => surfaceHeight(x,z)));
+        if (++bridgeSegments % 128 === 0) { progress("Готовим ограждения мостов…"); await new Promise<void>(resolve => setTimeout(resolve, 0)); }
       }
     }
     this.player.setWorld(this.world);
