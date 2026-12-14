@@ -207,7 +207,7 @@ export class ChunkManager {
 
   private async loadTargetRing(forceCurrent = false) {
     // Don't move the visibility window until the complete next ring is ready. This avoids
-    // exposing the map boundary while a player crosses a 500m chunk seam.
+    // exposing the map boundary while a player crosses a 250m chunk seam.
     while (this.target && (this.target !== this.center || forceCurrent)) {
       const target = this.target;
       const [cx, cz] = target.split(":").map(Number);
@@ -334,10 +334,6 @@ export class ChunkManager {
     merged.computeBoundingBox(); merged.computeBoundingSphere();
     const mesh = new THREE.Mesh(merged, batch.material);
     mesh.castShadow = batch.castShadow; mesh.receiveShadow = batch.receiveShadow; group.add(mesh);
-  }
-
-  private flushBatches(group: THREE.Group, batches: Map<string, GeometryBatch>) {
-    for (const batch of batches.values()) this.mergeBatch(group, batch, batch.geometries);
   }
 
   private async flushBatchesAsync(group: THREE.Group, batches: Map<string, GeometryBatch>) {
