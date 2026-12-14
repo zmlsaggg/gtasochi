@@ -385,32 +385,36 @@ function wrap(d) {
   return d
 }
 
-export function createPedestrians(world, scene, signals, options = {}) {
+export async function createPedestrians(world, scene, signals, options = {}) {
   const count = Number.isFinite(options.count) ? Math.max(1, Math.floor(options.count)) : COUNT;
   const rand = mulberry(20260919)
   // Walkable edges: everything drivable, plus the pedestrian streets, which is where they belong.
-  const walkable = world.edges.filter(e => {
-    if (e.length <= 8) return false
-    // Bridges are supported walking surfaces even though the water polygon is directly below.
-    if (e.bridge) return true
-    if (typeof world.isWater !== 'function') return true
-    // Reject a whole road edge if its centreline or either sidewalk falls into water.
-    for (let i = 0; i < e.pts.length; i++) {
-      const [x, y] = e.pts[i]
-      if (world.isWater(x, y)) return false
-      if (i > 0) {
-        const [px, py] = e.pts[i - 1]
-        const dx = x - px, dy = y - py, length = Math.hypot(dx, dy) || 1
-        const offset = e.width * 0.5 + SIDEWALK
-        for (const side of [-1, 1]) {
-          const sx = (x + px) * 0.5 - dy / length * offset * side
-          const sy = (y + py) * 0.5 + dx / length * offset * side
-          if (world.isWater(sx, sy)) return false
+  const walkable = []
+  // Filtering the full Sochi road graph is real work on mobile. Yield regularly so the
+  // loading screen stays responsive instead of appearing frozen at "creating pedestrians".
+  for (let edgeIndex = 0; edgeIndex < world.edges.length; edgeIndex++) {
+    const e = world.edges[edgeIndex]
+    let allowed = e.length > 8
+    if (allowed && !e.bridge && typeof world.isWater === 'function') {
+      // Reject a whole road edge if its centreline or either sidewalk falls into water.
+      for (let i = 0; i < e.pts.length && allowed; i++) {
+        const [x, y] = e.pts[i]
+        if (world.isWater(x, y)) { allowed = false; break }
+        if (i > 0) {
+          const [px, py] = e.pts[i - 1]
+          const dx = x - px, dy = y - py, length = Math.hypot(dx, dy) || 1
+          const offset = e.width * 0.5 + SIDEWALK
+          for (const side of [-1, 1]) {
+            const sx = (x + px) * 0.5 - dy / length * offset * side
+            const sy = (y + py) * 0.5 + dx / length * offset * side
+            if (world.isWater(sx, sy)) { allowed = false; break }
+          }
         }
       }
     }
-    return true
-  })
+    if (allowed) walkable.push(e)
+    if ((edgeIndex + 1) % 64 === 0) await new Promise(resolve => setTimeout(resolve, 0))
+  }
   if (walkable.length === 0) return {update() {}, peds: []}
 
   const geo = buildParts()
@@ -621,6 +625,7 @@ export function createPedestrians(world, scene, signals, options = {}) {
   // they cross wherever they happen to turn, which is the single most obviously wrong thing a
   // crowd can do in a city that is otherwise real.
   const crossingsOn = new Map()          // edge id -> [t along the edge]
+  let crossingIndex = 0
   for (const [cx, cy] of world.crossings ?? []) {
     let best = null
     for (const e of edgeCandidates(cx, cy)) {
@@ -641,6 +646,7 @@ export function createPedestrians(world, scene, signals, options = {}) {
     const list = crossingsOn.get(best.edge.id)
     if (list) list.push(best.t)
     else crossingsOn.set(best.edge.id, [best.t])
+    if (++crossingIndex % 32 === 0) await new Promise(resolve => setTimeout(resolve, 0))
   }
 
   const peds = []
