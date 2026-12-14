@@ -20,7 +20,7 @@ type ChunkData = { features?: Feature[] };
 type WorldIndex = { chunks: string[]; chunkSize?: number; files?: Record<string, string>; bundles?: Record<string, string> };
 type CollisionWorld = { onRoad?: (x: number, y: number, margin?: number) => boolean };
 type RoadSegment = { a: Point; b: Point; tags?: Record<string, string> };
-type Loaded = { group: THREE.Group; features: number; data: ChunkData; roads: RoadSegment[]; detailed: boolean };
+type Loaded = { group: THREE.Group; features: number; data: ChunkData; roads: RoadSegment[]; detailed: boolean; detailPending?: boolean };
 type GeometryBatch = {
   material: THREE.Material | THREE.Material[];
   geometries: THREE.BufferGeometry[];
@@ -97,6 +97,7 @@ export class ChunkManager {
   private loading: Promise<void> | null = null;
   private totalFeatures = 0;
   private chunkSize = 500;
+  private startup = true;
   private collisionWorld: CollisionWorld | null = null;
   private progressCallback: ((message: string) => void) | null = null;
 
@@ -129,6 +130,11 @@ export class ChunkManager {
   async loadAround(position: WorldPosition, onProgress?: (message: string) => void) {
     this.progressCallback = onProgress ?? null;
     await this.update(position, true);
+    // Launch with the spawn cell ready; neighbouring districts stream in after gameplay starts.
+    this.progressCallback?.("Стартовый район готов · соседние кварталы подгружаются в фоне…");
+    void this.update(position, true).catch(error => {
+      this.progressCallback?.("Не удалось подгрузить соседний квартал: " + (error instanceof Error ? error.message : String(error)));
+    });
     return this.totalFeatures;
   }
 
@@ -145,6 +151,7 @@ export class ChunkManager {
       return;
     }
     if (!force && this.target === this.center) {
+      this.startup = false;
       this.refreshVisibility();
       this.prune();
       return;
@@ -208,7 +215,7 @@ export class ChunkManager {
       const tasks: Promise<void>[] = [];
 
       // Load only the 3x3 neighbourhood around the player; never eagerly fetch the whole city.
-      const ring = 1;
+      const ring = this.startup ? 0 : 1;
       for (let x = cx - ring; x <= cx + ring; x++) {
         for (let z = cz - ring; z <= cz + ring; z++) {
           const id = `${x}:${z}`;
@@ -346,24 +353,33 @@ export class ChunkManager {
     for (const [id, entry] of this.loaded) {
       const visible = this.isVisible(id);
       entry.group.visible = visible;
-      if (visible && !entry.detailed) this.addDetailObjects(entry);
+      if (visible && !entry.detailed && !entry.detailPending) {
+        entry.detailPending = true;
+        void this.addDetailObjects(entry).catch(error => console.warn("Could not add chunk details " + id, error));
+      }
     }
   }
 
-  private addDetailObjects(entry: Loaded) {
+  private async addDetailObjects(entry: Loaded) {
     const batches = new Map<string, GeometryBatch>();
-    let added = 0;
+    let added = 0, processed = 0, sliceStarted = performance.now();
     for (const feature of entry.data.features ?? []) {
+      processed++;
+      if (processed % 32 === 0 || performance.now() - sliceStarted >= 12) {
+        await yieldToBrowser();
+        sliceStarted = performance.now();
+      }
       if (!this.isDetailFeature(feature) || this.skipMappedFeature(feature)) continue;
       const object = this.buildFeature(feature);
       if (!object) continue;
       this.collectGeometry(object, batches);
       added++;
     }
-    this.flushBatches(entry.group, batches);
+    await this.flushBatchesAsync(entry.group, batches);
     entry.features += added;
     this.totalFeatures += added;
     entry.detailed = true;
+    entry.detailPending = false;
   }
 
   private isDetailFeature(feature: Feature) {
