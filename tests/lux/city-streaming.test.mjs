@@ -20,7 +20,10 @@ test("city build emits a gzip physics snapshot and independently compressed 250m
       { type: "node", id: 4, lat: 43.5816, lon: 39.7302 },
       { type: "node", id: 5, lat: 43.5817, lon: 39.7302 },
       { type: "node", id: 6, lat: 43.5817, lon: 39.7301 },
-      { type: "way", id: 100, nodes: [1, 2], tags: { highway: "residential", name: "Test Street" } },
+      { type: "node", id: 7, lat: 43.58175, lon: 39.7305 },
+      { type: "node", id: 8, lat: 43.58175, lon: 39.7307 },
+      { type: "way", id: 100, nodes: [1, 7, 2], tags: { highway: "residential", name: "Test Street" } },
+      { type: "way", id: 101, nodes: [7, 8], tags: { highway: "residential", name: "Cross Street" } },
       { type: "way", id: 200, nodes: [3, 4, 5, 6, 3], tags: { building: "yes" } }
     ];
     await mkdir(join(temp, "build-data"), { recursive: true });
@@ -40,6 +43,8 @@ test("city build emits a gzip physics snapshot and independently compressed 250m
 
     const city = JSON.parse(gunzipSync(await readFile(join(dataDir, "city.json.gz"))).toString("utf8"));
     assert.ok(city.roads.length > 0);
+    const mainRoad = city.roads.find(road => road.id === 100);
+    assert.equal(mainRoad.pts.length, 3, "shared OSM junction nodes must survive physics graph simplification");
     assert.equal(city.buildings.length, 0, "full building footprints belong to streamed chunks, not the boot payload");
     assert.ok(index.buildings > 0, "the district index must still report buildings");
 

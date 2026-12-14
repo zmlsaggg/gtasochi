@@ -40,6 +40,55 @@ for (const element of raw.elements) {
   }
 }
 
+// The global physics snapshot needs road junctions and shape, not every survey vertex.
+const nodeWayUse = new Map<number, number>();
+for (const element of raw.elements) {
+  if (element.type !== "way") continue;
+  for (const id of element.nodes ?? []) nodeWayUse.set(id, (nodeWayUse.get(id) ?? 0) + 1);
+}
+
+// Iterative Ramer-Douglas-Peucker simplification, split at every shared OSM node.
+// Render chunks retain full surveyed geometry; this compact line is physics-only.
+const GRAPH_TOLERANCE = 1.0;
+function simplifyRoadPoints(ids: number[], points: Point3[]): MapPoint[] {
+  if (points.length <= 2 || ids.length !== points.length) return points.map(toMap);
+  const anchors = [0];
+  for (let i = 1; i < ids.length - 1; i++) {
+    if ((nodeWayUse.get(ids[i]) ?? 0) > 1) anchors.push(i);
+  }
+  anchors.push(points.length - 1);
+  const keep = new Uint8Array(points.length);
+  keep[0] = 1;
+  keep[points.length - 1] = 1;
+  const toleranceSq = GRAPH_TOLERANCE * GRAPH_TOLERANCE;
+  for (let span = 1; span < anchors.length; span++) {
+    const first = anchors[span - 1], last = anchors[span];
+    keep[first] = 1; keep[last] = 1;
+    const stack: Array<[number, number]> = [[first, last]];
+    while (stack.length) {
+      const [start, end] = stack.pop()!;
+      const a = points[start], b = points[end];
+      const dx = b.x - a.x, dz = b.z - a.z;
+      const lengthSq = dx * dx + dz * dz;
+      let farthest = -1, maxDistanceSq = toleranceSq;
+      for (let i = start + 1; i < end; i++) {
+        const point = points[i];
+        const t = lengthSq > 0 ? Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.z - a.z) * dz) / lengthSq)) : 0;
+        const px = a.x + dx * t, pz = a.z + dz * t;
+        const distanceSq = (point.x - px) ** 2 + (point.z - pz) ** 2;
+        if (distanceSq > maxDistanceSq) { maxDistanceSq = distanceSq; farthest = i; }
+      }
+      if (farthest >= 0) {
+        keep[farthest] = 1;
+        stack.push([start, farthest], [farthest, end]);
+      }
+    }
+  }
+  const result: MapPoint[] = [];
+  for (let i = 0; i < points.length; i++) if (keep[i]) result.push(toMap(points[i]));
+  return result;
+}
+
 const chunks = new Map<string, Feature[]>();
 const put = (x: number, z: number, feature: Feature) => {
   const key = `${Math.floor(x / chunkSize)}_${Math.floor(z / chunkSize)}`;
@@ -142,7 +191,8 @@ for (const element of raw.elements) {
     if (drivable.has(tags.highway)) {
       const onewayTag = tags.oneway ?? "";
       const oneway = onewayTag === "yes" || onewayTag === "1" || onewayTag === "true" || onewayTag === "-1";
-      const pts = onewayTag === "-1" ? [...mapPoints].reverse() : mapPoints;
+      const pts = simplifyRoadPoints(element.nodes ?? [], points);
+      if (onewayTag === "-1") pts.reverse();
       city.roads.push({
         id: element.id, pts, kind: tags.highway, width,
         name: tags.name ?? null, oneway,
