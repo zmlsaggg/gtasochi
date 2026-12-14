@@ -750,7 +750,7 @@ function* buildWorldSteps(city, findel = null) {
     coastline: city.coastline ?? [],
     beaches: city.beaches ?? [],
     isWater,
-    green: city.green,
+    green: city.green ?? [],
     // Positional data the model does not derive anything from, carried through so both halves can
     // read it. Explicitly listed rather than spread: this object is the contract, and a silent
     // passthrough is how a consumer ends up depending on a key nobody documented.
