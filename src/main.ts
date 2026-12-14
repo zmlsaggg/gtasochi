@@ -34,21 +34,19 @@ function pauseGame(){
 function resumeGame(){pauseMenu?.hide();engine?.start();audio.setPaused(false);}
 async function startGame(){
  if(starting)return;starting=true;active=false;audio.stop();void audio.playLoading();
- let timer:number|undefined;let expired=false;
  try{
   await new Promise<void>(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
   const load=async()=>{
    const [{Engine},{GtaHud},{RadioPlayer}]=await Promise.all([import("./core/Engine"),import("./ui/GtaHud"),import("./game/RadioPlayer")]);
    engine=new Engine(document.querySelector<HTMLCanvasElement>("#game-canvas")!);
    engine.setGraphicsQuality(settings.quality,settings.rayTracing);engine.setSensitivity(settings.sensitivity);
-   await engine.loadWorld(message=>{if(!expired)menu.setLoading(message);});
-   if(expired)return;
+   await engine.loadWorld(message=>menu.setLoading(message));
    try{const saved=JSON.parse(localStorage.getItem("gts-autosave-v1")||"null");if(saved?.state)engine!.restoreSaveState(saved.state);}catch(error){console.warn("Autosave could not be restored",error);}
    const hudEl=document.querySelector<HTMLDivElement>("#hud")!;
    const hud=new GtaHud(hudEl,type=>engine!.requestService(type));
    new RadioPlayer(hudEl);hud.setWorld(engine.getMapEdges());engine!.setUpdateCallback(position=>hud.update(position));
   };
-  await Promise.race([load(),new Promise<never>((_,reject)=>{timer=window.setTimeout(()=>{expired=true;reject(new Error("Подготовка города превысила 240 секунд. Проверьте соединение и попробуйте ещё раз."));},240000);})]);
+  await load();
   menu.hide();document.querySelector("#hud")!.classList.remove("hidden");audio.stop();engine!.start();active=true;
   pauseMenu=new PauseMenu({
    onResume:resumeGame,
@@ -61,8 +59,13 @@ async function startGame(){
    audio:audio.settings,quality:settings.quality,rayTracing:settings.rayTracing
   });
   window.setInterval(saveAuto,30000);
- }catch(error){console.error("GTS world boot failed:",error);menu.setError(error instanceof Error?error.message:"Неизвестная ошибка загрузки города.");audio.stop();}
- finally{clearTimeout(timer);starting=false;}
+ }catch(error){
+  console.error("GTS world boot failed:",error);
+  engine?.destroy();
+  engine=null;
+  menu.setError(error instanceof Error?error.message:"Неизвестная ошибка загрузки города.");
+  audio.stop();
+ }finally{starting=false;}
 }
 document.addEventListener("keydown",event=>{
  if(event.code!=="Escape"||event.repeat||!active)return;
