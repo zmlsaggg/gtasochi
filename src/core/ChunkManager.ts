@@ -152,12 +152,13 @@ export class ChunkManager {
     }
     if (!force && this.target === this.center) {
       this.startup = false;
+      forceCurrent = false;
       this.refreshVisibility();
       this.prune();
       return;
     }
 
-    const task = this.loadTargetRing();
+    const task = this.loadTargetRing(force);
     this.loading = task;
     try {
       await task;
@@ -206,10 +207,10 @@ export class ChunkManager {
     }
   }
 
-  private async loadTargetRing() {
+  private async loadTargetRing(forceCurrent = false) {
     // Don't move the visibility window until the complete next ring is ready. This avoids
     // exposing the map boundary while a player crosses a 500m chunk seam.
-    while (this.target && this.target !== this.center) {
+    while (this.target && (this.target !== this.center || forceCurrent)) {
       const target = this.target;
       const [cx, cz] = target.split(":").map(Number);
       const tasks: Promise<void>[] = [];
