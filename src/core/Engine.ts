@@ -112,7 +112,13 @@ export class Engine {
   constructor(canvas: HTMLCanvasElement) {
     this.scene.background = new THREE.Color(0x9bbbc1);
     this.scene.fog = new THREE.Fog(0x9bbbc1, 1000, 4200);
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    const mobileRenderer = matchMedia("(max-width: 760px), (pointer: coarse)").matches ||
+      (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4);
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: !mobileRenderer,
+      powerPreference: mobileRenderer ? "low-power" : "high-performance"
+    });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
     this.renderer.setSize(innerWidth, innerHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
