@@ -405,6 +405,9 @@ function fleetTrimGeometry(spec) {
     addGeo(d, box(a.rearW * 0.56, a.lampH * 0.7, 0.05, 0, a.lampY - a.rh * 0.22, a.tailZ + 0.018), TRIM.black);
   }
 
+  if (!spec.bus) for (const side of [-1,1]) for (const z of [spec.wheelZ[0]*.25,spec.wheelZ[1]*.55]) {
+    addGeo(d, box(.035,.045,.22,side*(a.halfW+.015),spec.beltY-.12,z),TRIM.rim);
+  }
   return colouredGeom(d);
 }
 
@@ -413,9 +416,9 @@ function fleetTrimGeometry(spec) {
 function wheelGeometry(spec) {
   const d = parts();
   const r = spec.wheelR, w = spec.wheelW;
-  addGeo(d, new THREE.CylinderGeometry(r, r, w, 14).rotateZ(Math.PI / 2), TRIM.tyre);
+  addGeo(d, new THREE.CylinderGeometry(r, r, w, 24).rotateZ(Math.PI / 2), TRIM.tyre);
   for (const s of [1, -1]) {
-    addGeo(d, new THREE.CircleGeometry(r * 0.60, 12).rotateY(s * Math.PI / 2).translate(s * (w / 2 + 0.004), 0, 0), TRIM.rim);
+    addGeo(d, new THREE.CircleGeometry(r * 0.60, 24).rotateY(s * Math.PI / 2).translate(s * (w / 2 + 0.004), 0, 0), TRIM.rim);
   }
   return colouredGeom(d);
 }
@@ -439,7 +442,7 @@ const FLEET_PALETTE = [
 // slots are buses — and two copies of a list like this drift the first time one is edited.
 
 export function makeCarFleet(count) {
-  const paint = new THREE.MeshPhysicalMaterial({color: 0xffffff, metalness: 0.4, roughness: 0.4, clearcoat: 0.6, clearcoatRoughness: 0.3, side: THREE.DoubleSide});
+  const paint = new THREE.MeshPhysicalMaterial({color: 0xffffff, metalness: 0.48, roughness: 0.25, clearcoat: 1, clearcoatRoughness: 0.14, side: THREE.DoubleSide});
   const trimM = new THREE.MeshStandardMaterial({vertexColors: true, roughness: 0.35, metalness: 0.2, side: THREE.DoubleSide});
   const wheelM = new THREE.MeshStandardMaterial({vertexColors: true, roughness: 0.75, metalness: 0.15});
   const group = new THREE.Group();
@@ -584,8 +587,8 @@ export function makeCar(tint = 0xc22f1f, {police = false, body = 'car'} = {}) {
   // clearcoat gives the wet sheen without the blown specular pool that bloom turned into a
   // glowing blob on the old car's rear.
   const paint = new THREE.MeshPhysicalMaterial({
-    color: bodyColor, metalness: 0.35, roughness: 0.42,
-    clearcoat: 0.5, clearcoatRoughness: 0.35, side: THREE.DoubleSide,
+    color: bodyColor, metalness: 0.45, roughness: 0.26,
+    clearcoat: 1, clearcoatRoughness: 0.14, side: THREE.DoubleSide,
   });
   const darkTrim = new THREE.MeshStandardMaterial({color: 0x111216, roughness: 0.6, metalness: 0.3});
   const chrome = new THREE.MeshStandardMaterial({color: 0xeaedf2, metalness: 0.55, roughness: 0.22});
@@ -641,14 +644,14 @@ export function makeCar(tint = 0xc22f1f, {police = false, body = 'car'} = {}) {
   // Glasshouse — light blue-grey, mostly OPAQUE so it catches the sky from the chase cam instead
   // of showing the interior void. The roof panels are omitted; the body-colour skin covers them.
   const glassM = new THREE.MeshPhysicalMaterial({
-    color: 0x33475c, metalness: 0.25, roughness: 0.12,
-    transparent: true, opacity: 0.94, clearcoat: 0.7, clearcoatRoughness: 0.1,
+    color: 0x6f8797, metalness: 0.05, roughness: 0.08,
+    transparent: true, opacity: 0.72, clearcoat: 0.7, clearcoatRoughness: 0.1,
     side: THREE.DoubleSide,
   });
   car.add(new THREE.Mesh(cabinGeometry(spec, true), glassM));
 
   // Body-colour roof skin, domed across its width.
-  const roofM = new THREE.MeshPhysicalMaterial({color: bodyColor, metalness: 0.35, roughness: 0.42, clearcoat: 0.5, clearcoatRoughness: 0.35, side: THREE.DoubleSide});
+  const roofM = new THREE.MeshPhysicalMaterial({color: bodyColor, metalness: 0.45, roughness: 0.26, clearcoat: 1, clearcoatRoughness: 0.14, side: THREE.DoubleSide});
   const skin = roofSkin(spec);
   if (skin) {
     car.add(new THREE.Mesh(geomFrom(skin), roofM));
@@ -670,7 +673,7 @@ export function makeCar(tint = 0xc22f1f, {police = false, body = 'car'} = {}) {
 
   // Window pillars (B/C): slim DARK posts flush against the side glass, kept well below the roof
   // edge so their tops never read as spikes above the roofline.
-  const pillarM = new THREE.MeshStandardMaterial({color: bodyColor, metalness: 0.35, roughness: 0.42});
+  const pillarM = new THREE.MeshStandardMaterial({color: bodyColor, metalness: 0.45, roughness: 0.26});
   for (const g of pillarBoxes(spec)) car.add(new THREE.Mesh(g, pillarM));
 
   // ---------------- Front + rear treatments ----------------
@@ -811,6 +814,15 @@ export function makeCar(tint = 0xc22f1f, {police = false, body = 'car'} = {}) {
   car.add(tail);
   car.userData.tailGlow = tail;
 
+  // Flush door hardware: baked into one shared-material detail mesh per vehicle.
+  if (!spec.bus) {
+    const detail=parts();
+    for (const side of [-1,1]) for (const z of [wzF*.25,wzR*.55]) {
+      addGeo(detail,box(.035,.045,.22,side*(halfW+.015),spec.beltY-.12,z),TRIM.rim);
+      addGeo(detail,box(.018,Math.max(.15,spec.beltY-spec.sill-.22),.012,side*(halfW+.008),(spec.beltY+spec.sill)/2,z+.24),TRIM.black);
+    }
+    car.add(new THREE.Mesh(colouredGeom(detail),new THREE.MeshStandardMaterial({vertexColors:true,metalness:.45,roughness:.3})));
+  }
   car.traverse(o => { if (o.isMesh) o.castShadow = true; });
   return car;
 }

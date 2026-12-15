@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { faceMaterial, fabricMaterial } from "../render/CharacterMaterials.js";
 import { makeCar } from "../lux/render/car.js";
 import { groundAt } from "../lux/world/ground.js";
 import { createCar, stepCar } from "../lux/game/car.js";
@@ -68,14 +69,22 @@ export class Player {
   };
 
   private buildPedestrian() {
-    const skin = new THREE.MeshStandardMaterial({ color: 0xc98e69, roughness: 0.9 });
-    const jacket = new THREE.MeshStandardMaterial({ color: 0x283c48, roughness: 0.95 });
-    const pants = new THREE.MeshStandardMaterial({ color: 0x25282b, roughness: 0.95 });
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.23, 0.55, 4, 8), jacket); body.position.y = 1.02; body.castShadow = true;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), skin); head.position.y = 1.48; head.castShadow = true;
-    const leftLeg = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.42, 3, 6), pants); leftLeg.position.set(-0.12, 0.48, 0); leftLeg.name = "leftLeg";
+    const skin = faceMaterial(); skin.color.setHex(0xc98e69);
+    const jacket = fabricMaterial(); jacket.color.setHex(0x283c48);
+    const pants = fabricMaterial(); pants.color.setHex(0x25282b);
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.23, 0.55, 8, 16), jacket); body.position.y = 1.02; body.castShadow = true;
+    const headGeo = new THREE.SphereGeometry(.1,24,16);
+    headGeo.scale(.84,1.13,1.16); headGeo.translate(0,.176,.008);
+    const p=headGeo.attributes.position, uv=headGeo.attributes.uv;
+    for(let i=0;i<p.count;i++) uv.setXY(i,p.getX(i)/.19+.5,(p.getY(i)-.07)/.235);
+    const head = new THREE.Mesh(headGeo, skin); head.position.y=1.3; head.castShadow=true;
+    const hairGeo=new THREE.SphereGeometry(.104,20,12,Math.PI/2+.60,Math.PI*2-1.2,0,1.92);
+    hairGeo.scale(.89,1.17,1.20);hairGeo.translate(0,.174,.008);
+    const hair=new THREE.Mesh(hairGeo,new THREE.MeshStandardMaterial({color:0x30241d,roughness:.9}));hair.position.y=1.3;
+    this.pedestrian.add(hair);
+    const leftLeg = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.42, 6, 12), pants); leftLeg.position.set(-0.12, 0.48, 0); leftLeg.name = "leftLeg";
     const rightLeg = leftLeg.clone(); rightLeg.position.x = 0.12; rightLeg.name = "rightLeg";
-    const leftArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.38, 3, 6), jacket); leftArm.position.set(-0.29, 1.02, 0); leftArm.name = "leftArm";
+    const leftArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.38, 6, 12), jacket); leftArm.position.set(-0.29, 1.02, 0); leftArm.name = "leftArm";
     const rightArm = leftArm.clone(); rightArm.position.x = 0.29; rightArm.name = "rightArm";
     this.pedestrian.add(body, head, leftLeg, rightLeg, leftArm, rightArm);
     this.pedestrian.visible = false;
@@ -241,8 +250,13 @@ export class Player {
       handbrake: this.keys.has("Space")
     };
 
-    stepCar(this.simulation, input, dt, this.world, scratch);
-    stepVertical(this.simulation, dt);
+    // Bounded microsteps reduce frame-rate dependence without an unbounded catch-up spiral.
+    const elapsed = Math.max(0,Math.min(dt,.05));
+    const steps = Math.max(1,Math.ceil(elapsed/(1/120)));
+    for(let i=0;i<steps;i++) {
+      stepCar(this.simulation, input, elapsed/steps, this.world, scratch);
+      stepVertical(this.simulation, elapsed/steps);
+    }
   }
 
   updatePresentation(dt: number) {

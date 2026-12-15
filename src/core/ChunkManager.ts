@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { waterMaterial } from "../render/WaterSurface";
 import { retailDetails, bridgeDetails, parkBench } from "../world/MapDetails";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { AssetFactory } from "./AssetFactory";
@@ -61,7 +62,6 @@ function classifyBuilding(feature: Feature): BuildingEra {
   return "soviet";
 }
 const parkMaterial = new THREE.MeshStandardMaterial({ color: 0x547b55, roughness: 1 });
-const waterMaterial = new THREE.MeshStandardMaterial({ color: 0x286d83, roughness: 0.23, metalness: 0.12, side: THREE.DoubleSide });
 const sandMaterial = new THREE.MeshStandardMaterial({ color: 0xcbb88d, roughness: 1, side: THREE.DoubleSide });
 const treeMaterials = [
   new THREE.MeshStandardMaterial({ color: 0x315e3d, roughness: 1 }),
@@ -591,6 +591,7 @@ export class ChunkManager {
     ];
     const water = this.quad(points, waterMaterial);
     water.receiveShadow = false;
+    water.renderOrder = 2;
     return water;
   }
 
@@ -647,7 +648,8 @@ export class ChunkManager {
     if (!isWater) drapeSurface(geometry, isBeach ? 0.035 : 0.11);
     const mesh = new THREE.Mesh(geometry, isWater ? waterMaterial : isBeach ? sandMaterial : parkMaterial);
     mesh.position.y = isWater ? TerrainBuilder.heightAt(center.x, center.z) + 0.25 : 0;
-    mesh.receiveShadow = true;
+    mesh.receiveShadow = !isWater;
+    if (isWater) mesh.renderOrder = 2;
     return mesh;
   }
 }

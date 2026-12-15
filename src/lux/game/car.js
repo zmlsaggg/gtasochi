@@ -6,6 +6,7 @@ import {groundNormalAt} from '../world/ground.js'
 //
 // World units are metres, +Y north, heading measured anticlockwise from +X. Pure: no Three.js.
 
+import {surfaceGrip, lateralBudget, engineAcceleration} from './handling.js'
 import {ROAD_KINDS} from '../world/model.js'
 
 /** Metres between axles. Short enough to turn in Ville-Haute's old streets. */
@@ -15,13 +16,10 @@ export const CAR_RADIUS = 1.7
 
 const MAX_STEER = 0.62          // radians at full lock, standing still
 const STEER_RATE = 5.0          // how fast the wheel reaches the commanded angle
-const ENGINE = 11.0             // m/s^2 at full throttle
-const BRAKE = 20.0              // m/s^2 on the brake
-const REVERSE = 9.0             // enough torque to reverse uphill away from a wall
-const DRAG = 0.0080             // quadratic, dominates at the top end
-const ROLL = 0.9                // linear, brings you to rest
-const GRIP = 13.0                // lateral acceleration the tyres can hold, m/s^2
-const HANDBRAKE_GRIP = 3.2      // what is left of it with the handbrake up
+const BRAKE = 9.5              // m/s^2 on the brake
+const REVERSE = 5.0             // enough torque to reverse uphill away from a wall
+const DRAG = 0.0035             // quadratic, dominates at the top end
+const ROLL = 0.22                // linear, brings you to rest
 const OFFROAD_DRAG = 5.5        // extra linear drag on anything that is not tarmac
 
 /**
@@ -258,6 +256,8 @@ export function roadUnder(world, x, y, r = 24, scratch = []) {
  * this assumes a sane frame.
  */
 export function stepCar(car, input, dt, world, scratch = []) {
+  if (!Number.isFinite(dt) || dt <= 0) return car
+  dt = Math.min(dt, .1)
   // A bridge is a valid support surface even when the sea is directly below its deck.
   const supportRoad = roadUnder(world, car.x, car.y, 30, scratch)
   const onBridge = !!supportRoad?.edge.bridge && supportRoad.distance <= supportRoad.edge.width * 0.5 + 2.5
@@ -296,7 +296,7 @@ export function stepCar(car, input, dt, world, scratch = []) {
   }
   // Steering follows the command rather than snapping to it, which is most of what makes a
   // keyboard car feel like a car instead of a cursor.
-  const want = input.steer * steerLimit(car.speed)
+  const want = Math.max(-1,Math.min(1,input.steer)) * steerLimit(car.speed)
   car.steer += (want - car.steer) * Math.min(1, STEER_RATE * dt)
 
   // ORDER MATTERS, and getting it wrong is silent. Drive the engine along the CURRENT nose, then
@@ -307,7 +307,7 @@ export function stepCar(car, input, dt, world, scratch = []) {
   const forward = car.vx * fx + car.vy * fy
 
   let accel = 0
-  if (input.throttle > 0) accel = ENGINE * input.throttle
+  if (input.throttle > 0) accel = engineAcceleration(forward) * input.throttle
   else if (input.throttle < 0) accel = forward > 0.5 ? -BRAKE : REVERSE * input.throttle * Math.max(0, 1 - Math.max(0, -forward - 6) / 3)
   const speedAbs = Math.abs(forward)
   accel -= Math.sign(forward) * (DRAG * speedAbs * speedAbs + ROLL)
@@ -328,10 +328,16 @@ export function stepCar(car, input, dt, world, scratch = []) {
     const n = groundNormalAt(car.x, car.y, car.elevation)
     accel += 9.81 * n.y * (n.x * fx - n.z * fy)
   }
-  const nextForward = forward + accel * dt
+  const onSurface = !!supportRoad && supportRoad.distance <= supportRoad.edge.width*.5+1.2
+  const tyreGrip = surfaceGrip(supportRoad?.edge.surface, onSurface)
+  accel = Math.max(-tyreGrip,Math.min(tyreGrip,accel))
+  car.longitudinalAcceleration = accel
+  const corneringGrip = lateralBudget(tyreGrip,accel,input.handbrake)
+  let nextForward = forward + accel * dt
+  if (forward > 0 && input.throttle < 0 && nextForward < 0) nextForward = 0
   // Rolling resistance must not drag a stopped car backwards.
   const stopped = Math.sign(nextForward) !== Math.sign(forward) && Math.abs(input.throttle) < 0.01
-  const drive = stopped ? 0 : nextForward - forward
+  const drive = stopped ? -forward : nextForward - forward
 
   car.vx += fx * drive
   car.vy += fy * drive
@@ -343,10 +349,12 @@ export function stepCar(car, input, dt, world, scratch = []) {
   // were already past their limit. Clamped, the car understeers when gripping and the handbrake
   // becomes the thing that actually lets the tail go.
   const yawWanted = (forward / WHEELBASE) * Math.tan(car.steer)
-  const yawHeld = (input.handbrake ? HANDBRAKE_GRIP : GRIP) / Math.max(Math.abs(forward), 2)
+  const yawHeld = corneringGrip / Math.max(Math.abs(forward), 2)
   // A little over the limit, so cornering hard still slips a touch and feels alive.
   const yawMax = yawHeld * 1.15
-  const yaw = input.handbrake ? yawWanted : Math.max(-yawMax, Math.min(yawMax, yawWanted))
+  const limit = input.handbrake ? Math.min(1.7,yawMax*2.3) : yawMax
+  const targetYaw = Math.max(-limit,Math.min(limit,yawWanted))
+  const yaw = (car.yawRate || 0) + (targetYaw-(car.yawRate || 0))*(1-Math.exp(-dt*7))
   car.heading += yaw * dt
   // Published for the visuals: lateral load is speed * yaw rate, which is what leans the body.
   car.yawRate = yaw
@@ -357,7 +365,7 @@ export function stepCar(car, input, dt, world, scratch = []) {
 
   // Lateral grip: bleed the sideways velocity away at the tyres' limit. The handbrake lowers that
   // limit, the slip survives the frame, and the car rotates ahead of its own path — the drift.
-  const grip = (input.handbrake ? HANDBRAKE_GRIP : GRIP) * dt
+  const grip = corneringGrip * dt
   const lmag = Math.hypot(lx, ly)
   if (lmag > 1e-6) {
     const keep = Math.max(0, lmag - grip) / lmag

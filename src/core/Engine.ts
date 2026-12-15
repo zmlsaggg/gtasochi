@@ -1,4 +1,7 @@
 import * as THREE from "three";
+import { boundedPixelRatio, RenderBudget } from "../render/RenderBudget.js";
+import { createCoastalEnvironment } from "../render/Environment";
+import { updateWater } from "../render/WaterSurface";
 import { Atmosphere } from "./Atmosphere";
 import { benchColliders, railColliders } from "../world/map-style.js";
 import { SkidMarks } from "../game/SkidMarks";
@@ -82,6 +85,8 @@ export class Engine {
   readonly camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 5200);
   readonly renderer: THREE.WebGLRenderer;
   private clock = new THREE.Clock();
+  private renderBudget = new RenderBudget();
+  private environmentTarget?: THREE.WebGLRenderTarget;
   private atmosphere: Atmosphere;
   private skidMarks: SkidMarks;
   private quality: "low" | "medium" | "high" = "high";
@@ -110,13 +115,17 @@ export class Engine {
     this.scene.background = new THREE.Color(0x9bbbc1);
     this.scene.fog = new THREE.Fog(0x9bbbc1, 1000, 4200);
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    this.renderer.setPixelRatio(boundedPixelRatio(innerWidth,innerHeight,devicePixelRatio,this.quality));
     this.renderer.setSize(innerWidth, innerHeight);
+    this.renderer.domElement.addEventListener("webglcontextlost",this.onContextLost);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
+    this.environmentTarget = createCoastalEnvironment(this.renderer);
+    this.scene.environment = this.environmentTarget.texture;
+    this.scene.environmentIntensity = .65;
     this.player = new Player(this.camera);
     this.weapons = new WeaponSystem(this.scene, this.player.object, (origin, direction, range, kind) => {
       // Only firearm use escalates wanted level; fists, knuckles and the bat remain melee.
@@ -134,6 +143,19 @@ export class Engine {
     this.skidMarks = new SkidMarks(this.scene);
     addEventListener("keydown", this.onEconomyKey);
   }
+
+  private onContextLost = (event: Event) => {
+    event.preventDefault();
+    this.pause();
+    if(document.getElementById("gts-gpu-error")) return;
+    const panel=document.createElement("div"); panel.id="gts-gpu-error";
+    panel.setAttribute("role","alert");
+    panel.style.cssText="position:fixed;inset:0;z-index:1000;background:#141713ed;color:#eee7d2;display:grid;place-content:center;text-align:center;padding:24px;gap:20px";
+    const message=document.createElement("p");
+    message.textContent="Видеокарта сбросила 3D-контекст. Игра остановлена. Вернитесь в меню и выберите более низкое качество графики.";
+    const button=document.createElement("button");button.textContent="Вернуться в меню";
+    button.onclick=()=>location.reload();panel.append(message,button);document.body.append(panel);
+  };
 
   private onEconomyKey = (event: KeyboardEvent) => {
     if (event.code === "KeyE" && !event.repeat && !(event.target instanceof HTMLInputElement)) this.walletPickupRequested = true;
@@ -221,7 +243,7 @@ export class Engine {
     this.quality = quality;
     this.rayTracing = rayTracing;
     this.atmosphere.setQuality(quality);
-    const ratio = quality === "low" ? 1 : quality === "medium" ? Math.min(devicePixelRatio, 1.25) : Math.min(devicePixelRatio, 1.5);
+    const ratio = boundedPixelRatio(innerWidth,innerHeight,devicePixelRatio,quality,this.renderBudget.scale);
     this.renderer.setPixelRatio(ratio);
     this.renderer.shadowMap.enabled = quality !== "low" || rayTracing;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -264,12 +286,16 @@ export class Engine {
     this.pause();
     removeEventListener("resize", this.resize);
     removeEventListener("keydown", this.onEconomyKey);
+    this.renderer.domElement.removeEventListener("webglcontextlost",this.onContextLost);
+    this.environmentTarget?.dispose();
     this.player.destroy();
     this.renderer.dispose();
   }
 
   private frame = () => {
-    const dt = Math.min(this.clock.getDelta(), 0.05);
+    const rawDelta = this.clock.getDelta();
+    const dt = Math.min(rawDelta, 0.05);
+    if(this.renderBudget.record(rawDelta)) this.setGraphicsQuality(this.quality);
     this.gameHours = (this.gameHours + dt / 60) % 24;
     this.clockSeconds += dt;
 
@@ -292,6 +318,10 @@ export class Engine {
       mesh.rotation.y = ((ped.x + ped.y) * 0.07) % Math.PI;
       this.scene.add(mesh);
       this.wallets.push({ x: ped.x, y: ped.y, value, mesh });
+      if(this.wallets.length>256){
+        const oldest=this.wallets.shift()!;this.scene.remove(oldest.mesh);
+        oldest.mesh.geometry.dispose();(oldest.mesh.material as THREE.Material).dispose();
+      }
     }
     let nearbyWallet = false;
     const playerX = this.player.position.x, playerY = -this.player.position.z;
@@ -360,6 +390,8 @@ export class Engine {
     this.atmosphere.update(this.gameHours, this.camera.position, this.player.isOnFoot ? this.player.pedestrian.position : this.player.object.position);
     this.skidMarks.update(car.x, car.y, car.heading, this.player.object.position.y,
       this.quality !== "low" && !this.player.isOnFoot && this.player.isDrifting && this.player.speedKmh > 18 && !car.inWater && !car.airborne);
+    this.scene.environmentIntensity = THREE.MathUtils.lerp(.12,.65,1-nightFactor(this.gameHours));
+    updateWater(this.clockSeconds);
     this.renderer.render(this.scene, this.camera);
   };
 
