@@ -40,6 +40,8 @@ export class Player {
   private footCameraDragging = false;
   private lastPointer = { x: 0, y: 0 };
   private footLookTarget = new THREE.Vector3();
+  private footCameraTarget = new THREE.Vector3();
+  private footLookDesired = new THREE.Vector3();
   private walkPhase = 0;
   private canvas: HTMLCanvasElement;
   private visual: any;
@@ -290,12 +292,12 @@ export class Player {
     const cameraX = this.footX - Math.cos(yaw) * this.footCameraActualDistance;
     const cameraY = this.footY - Math.sin(yaw) * this.footCameraActualDistance;
     const ground = groundAt(cameraX, cameraY);
-    const targetPosition = new THREE.Vector3(
+    this.footCameraTarget.set(
       cameraX,
       ground + 1.15 + this.footCameraActualDistance * Math.tan(this.footCameraPitch),
       -cameraY
     );
-    const lookTarget = new THREE.Vector3(
+    this.footLookDesired.set(
       this.footX + Math.cos(yaw) * 1.15,
       groundAt(this.footX, this.footY) + 1.12,
       -(this.footY + Math.sin(yaw) * 1.15)
@@ -304,12 +306,12 @@ export class Player {
     const targetEase = 1 - Math.exp(-13 * dt);
 
     if (!this.footCameraReady) {
-      this.camera.position.copy(targetPosition);
-      this.footLookTarget.copy(lookTarget);
+      this.camera.position.copy(this.footCameraTarget);
+      this.footLookTarget.copy(this.footLookDesired);
       this.footCameraReady = true;
     } else {
-      this.camera.position.lerp(targetPosition, positionEase);
-      this.footLookTarget.lerp(lookTarget, targetEase);
+      this.camera.position.lerp(this.footCameraTarget, positionEase);
+      this.footLookTarget.lerp(this.footLookDesired, targetEase);
     }
 
     // Smooth both the camera position and its look target. Updating only one caused the
@@ -351,6 +353,7 @@ export class Player {
 
   private clearKeys = () => {
     this.keys.clear();
+    this.footCameraDragging = false;
   };
 
   private onWheel = (event: WheelEvent) => {
