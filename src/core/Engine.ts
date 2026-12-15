@@ -127,7 +127,7 @@ export class Engine {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.12;
-    this.player = new Player(this.camera);
+    this.player = new Player(this.camera, canvas);
     this.weapons = new WeaponSystem(this.scene, this.player.object, (origin, direction, range, kind) => {
       // Only firearm use escalates wanted level; fists, knuckles and the bat remain melee.
       if (kind === "firearm") {
