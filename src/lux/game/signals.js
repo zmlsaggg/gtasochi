@@ -32,12 +32,13 @@ export const RED_LIGHT = 'red'
  * each is snapped to its nearest graph node. Without it, the busiest junctions are signalised
  * instead, so the system works either way and simply gets more honest when the data arrives.
  */
-export function createSignals(world) {
+function* createSignalsSteps(world) {
   const junctions = new Map()   // nodeId -> {id, x, y, groupOf: Map(edgeId -> 0|1), offset}
 
   const candidates = []
   if (Array.isArray(world.signals) && world.signals.length) {
     const roadScratch = []
+    let processedSignals = 0
     for (const [sx, sy] of world.signals) {
       let best = null
       const seen = new Set()
@@ -59,12 +60,19 @@ export function createSignals(world) {
       }
       // A signal more than 30m from any junction is signalling something we did not model.
       if (best && best.d2 < 30 * 30) candidates.push(best.node)
+      if (++processedSignals % 32 === 0) yield `Привязываем светофоры к дорогам · ${processedSignals}/${world.signals.length}…`
     }
   } else {
-    for (const node of world.nodes) if (node.edges.length >= MIN_DEGREE) candidates.push(node)
+    for (let nodeIndex = 0; nodeIndex < world.nodes.length; nodeIndex++) {
+      const node = world.nodes[nodeIndex]
+      if (node.edges.length >= MIN_DEGREE) candidates.push(node)
+      if ((nodeIndex + 1) % 32768 === 0) yield `Ищем регулируемые перекрёстки · ${(nodeIndex + 1).toLocaleString('ru-RU')}/${world.nodes.length.toLocaleString('ru-RU')}…`
+    }
   }
 
+  let processedCandidates = 0
   for (const node of candidates) {
+    if (++processedCandidates % 256 === 0) yield `Настраиваем светофоры · ${processedCandidates.toLocaleString('ru-RU')}/${candidates.length.toLocaleString('ru-RU')}…`
     if (junctions.has(node.id)) continue
 
     // Sort the approaches into two opposing groups. A bearing and its reverse are the same street,
@@ -146,4 +154,25 @@ export function createSignals(world) {
       return {junction, dist, group, light: lightFor(junction, group ?? 0, t)}
     },
   }
+}
+
+
+/** Build signal groups without monopolising the browser's main thread. */
+export function createSignals(world) {
+  const iterator = createSignalsSteps(world)
+  let step = iterator.next()
+  while (!step.done) step = iterator.next()
+  return step.value
+}
+
+/** Async startup variant: yield to rendering between bounded slices of the road graph. */
+export async function createSignalsAsync(world, onProgress = () => {}) {
+  const iterator = createSignalsSteps(world)
+  let step = iterator.next()
+  while (!step.done) {
+    if (step.value) onProgress(step.value)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    step = iterator.next()
+  }
+  return step.value
 }
