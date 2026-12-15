@@ -347,3 +347,43 @@
   .loading-footer{justify-content:center}
   .gts-tutorial{top:12px}
 }
+
+
+/* On-foot orbit camera: allow pointer drags on the WebGL surface without browser gestures. */
+#game-canvas{touch-action:none}
+
+/* Four primary menu actions are deliberately larger on desktop; the trailer shares their visual weight. */
+.gts-menu-actions{width:min(520px,92vw);gap:15px}
+.gts-menu-actions button{
+  width:100%;min-width:420px;min-height:70px;padding:20px 30px;
+  font-size:19px;letter-spacing:.14em;
+}
+.gts-trailer{
+  display:none;position:absolute;inset:0;z-index:6;place-items:center;
+  padding:24px;background:#05090deb;backdrop-filter:blur(16px);
+}
+.gts-trailer.visible{display:grid}
+.gts-trailer-card{
+  width:min(1120px,94vw);max-height:92vh;overflow:auto;padding:20px;
+  border:1px solid #d6bd7799;background:linear-gradient(145deg,#172327f8,#070e12fa);
+  box-shadow:0 28px 100px #000d;text-align:center;
+}
+.gts-trailer-card header{
+  display:flex;align-items:center;justify-content:space-between;gap:14px;
+  margin-bottom:15px;color:#e5c27b;font:600 13px Arial,sans-serif;letter-spacing:.16em;
+}
+.gts-trailer-card header button{
+  min-width:140px;min-height:42px;width:auto;padding:10px 16px;font-size:12px;
+}
+.gts-trailer-card video{
+  display:block;width:100%;max-height:70vh;aspect-ratio:16/9;object-fit:contain;background:#000;
+}
+.gts-trailer-card p{margin:12px 0 0;color:#b9b29f;font:11px/1.6 Arial,sans-serif}
+@media(max-width:700px){
+  .gts-menu-actions{width:min(420px,90vw);gap:10px}
+  .gts-menu-actions button{min-width:0;min-height:58px;padding:15px 18px;font-size:15px;letter-spacing:.09em}
+  .gts-trailer{padding:8px}
+  .gts-trailer-card{width:96vw;padding:12px}
+  .gts-trailer-card header{font-size:10px;letter-spacing:.08em}
+  .gts-trailer-card header button{min-width:100px;min-height:38px}
+}
