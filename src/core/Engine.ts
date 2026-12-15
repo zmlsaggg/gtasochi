@@ -103,7 +103,8 @@ export class Engine {
   private weapons: WeaponSystem;
   private spawn: { x: number; y: number; heading: number } | null = null;
   private clockSeconds = 0;
-  private gameHours = 19.2;
+  // Start in late golden hour; the full day/night cycle still advances during play.
+  private gameHours = 17.25;
   private cash = 250;
   private wallets: Array<{x:number;y:number;value:number;mesh:THREE.Mesh}> = [];
   private walletPickupRequested = false;
