@@ -22,6 +22,7 @@ type WorldIndex = { chunks: string[]; chunkSize?: number; files?: Record<string,
 type CollisionWorld = { onRoad?: (x: number, y: number, margin?: number) => boolean; registerBuildingChunk?: (chunkId: string, buildings: Array<{ pts: [number, number][]; h: number }>) => number; unregisterBuildingChunk?: (chunkId: string) => number };
 type RoadSegment = { a: Point; b: Point; tags?: Record<string, string> };
 type Loaded = { group: THREE.Group; features: number; data: ChunkData; roads: RoadSegment[]; detailed: boolean; detailPending?: boolean };
+type LoadJob = { id: string; resolve: () => void; reject: (error: unknown) => void };
 type GeometryBatch = {
   material: THREE.Material | THREE.Material[];
   geometries: THREE.BufferGeometry[];
@@ -87,6 +88,9 @@ async function readJsonAsset<T>(response: Response, compressed: boolean): Promis
 export class ChunkManager {
   private loaded = new Map<string, Loaded>();
   private pending = new Map<string, Promise<void>>();
+  private loadQueue: LoadJob[] = [];
+  private activeLoads = 0;
+  private readonly maxConcurrentLoads = 3;
   private failedUntil = new Map<string, number>();
   private available = new Set<string>();
   private bundleFiles = new Map<string, string>();
@@ -124,21 +128,57 @@ export class ChunkManager {
       group.traverse(object => { if (object instanceof THREE.Mesh) object.geometry.dispose(); });
     }
     this.loaded.clear();
+    for (const job of this.loadQueue.splice(0)) {
+      this.pending.delete(job.id);
+      job.reject(new Error("Chunk loading cancelled"));
+    }
     this.totalFeatures = 0;
   }
 
-  private queueLoad(id: string) {
+  private queueLoad(id: string, priority = false) {
     const existing = this.pending.get(id);
-    if (existing) return existing;
-    const task = this.load(id)
-      .then(() => { this.failedUntil.delete(id); })
-      .catch(error => {
-        this.failedUntil.set(id, Date.now() + 5000);
-        throw error;
-      })
-      .finally(() => this.pending.delete(id));
+    if (existing) {
+      // Promote a prefetched cell when the player actually enters it.
+      if (priority) {
+        const queuedIndex = this.loadQueue.findIndex(job => job.id === id);
+        if (queuedIndex > 0) this.loadQueue.unshift(...this.loadQueue.splice(queuedIndex, 1));
+      }
+      return existing;
+    }
+
+    let resolveTask!: () => void;
+    let rejectTask!: (error: unknown) => void;
+    const task = new Promise<void>((resolve, reject) => {
+      resolveTask = resolve;
+      rejectTask = reject;
+    });
     this.pending.set(id, task);
+    const job = { id, resolve: resolveTask, reject: rejectTask };
+    if (priority) this.loadQueue.unshift(job);
+    else this.loadQueue.push(job);
+    this.pumpLoadQueue();
     return task;
+  }
+
+  private pumpLoadQueue() {
+    while (!this.disposed && this.activeLoads < this.maxConcurrentLoads && this.loadQueue.length) {
+      const job = this.loadQueue.shift()!;
+      this.activeLoads++;
+      void this.load(job.id)
+        .then(() => {
+          this.failedUntil.delete(job.id);
+          job.resolve();
+        })
+        .catch(error => {
+          this.failedUntil.set(job.id, Date.now() + 5000);
+          job.reject(error);
+        })
+        .finally(() => {
+          this.pending.delete(job.id);
+          this.activeLoads--;
+          this.pumpLoadQueue();
+        });
+    }
   }
 
   private scheduleBuild(task: () => Promise<void>) {
@@ -171,7 +211,7 @@ export class ChunkManager {
       // Startup is intentionally a single-cell operation. Do not route it through the
       // neighbourhood transition: one slow or broken neighbour must never hold the game boot.
       this.target = id;
-      const task = this.queueLoad(id);
+      const task = this.queueLoad(id, true);
       this.loading = task;
       try {
         await task;
@@ -270,7 +310,7 @@ export class ChunkManager {
       if (this.useIndex && this.available.has(chunkKey) && !this.loaded.has(target)) {
         const retryAt = this.failedUntil.get(target) ?? 0;
         if (retryAt > Date.now()) return;
-        await this.queueLoad(target);
+        await this.queueLoad(target, true);
       }
       if (this.disposed) return;
       if (this.target !== target) continue;
