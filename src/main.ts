@@ -95,12 +95,14 @@ let resumeAfterVisibility = false;
 document.addEventListener("visibilitychange",()=>{
  if(document.hidden){
   saveAuto();
-  // Suspend rendering/audio while hidden to avoid throttled background frames and stale delta.
-  resumeAfterVisibility = active && !pauseMenu?.isOpen();
-  if(resumeAfterVisibility){engine?.pause();audio.setPaused(true);}
+  // Remember both an already-running game and a boot sequence that may finish while hidden.
+  resumeAfterVisibility = (active && !pauseMenu?.isOpen()) || starting;
+  audio.setPaused(true);
+  if(active && !pauseMenu?.isOpen())engine?.pause();
  }else if(resumeAfterVisibility){
   resumeAfterVisibility = false;
-  if(active && !pauseMenu?.isOpen()){engine?.start();audio.setPaused(false);}
+  if(active && !pauseMenu?.isOpen())engine?.start();
+  if(active || starting)audio.setPaused(false);
  }
 });
 window.addEventListener("beforeunload",saveAuto);
