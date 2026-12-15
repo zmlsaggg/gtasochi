@@ -87,6 +87,7 @@ async function readJsonAsset<T>(response: Response, compressed: boolean): Promis
 export class ChunkManager {
   private loaded = new Map<string, Loaded>();
   private pending = new Map<string, Promise<void>>();
+  private failedUntil = new Map<string, number>();
   private available = new Set<string>();
   private bundleFiles = new Map<string, string>();
   // Fetches stay parallel; CPU-heavy Three.js geometry construction is serialized below.
@@ -98,10 +99,10 @@ export class ChunkManager {
   private loading: Promise<void> | null = null;
   private totalFeatures = 0;
   private chunkSize = 500;
-  private startup = true;
-  // Startup deliberately loads only the spawn cell; the first gameplay update must still load ring 1.
-  private loadedRingRadius = -1;
+  // The spawn cell is loaded before gameplay; neighbouring cells are scheduled independently after start.
   private deferredRingPending = false;
+  private scheduledCenter = "";
+  private scheduledAt = 0;
   private abortController = new AbortController();
   private disposed = false;
   private collisionWorld: CollisionWorld | null = null;
@@ -129,7 +130,13 @@ export class ChunkManager {
   private queueLoad(id: string) {
     const existing = this.pending.get(id);
     if (existing) return existing;
-    const task = this.load(id).finally(() => this.pending.delete(id));
+    const task = this.load(id)
+      .then(() => { this.failedUntil.delete(id); })
+      .catch(error => {
+        this.failedUntil.set(id, Date.now() + 5000);
+        throw error;
+      })
+      .finally(() => this.pending.delete(id));
     this.pending.set(id, task);
     return task;
   }
@@ -149,12 +156,40 @@ export class ChunkManager {
   async loadAround(position: WorldPosition, onProgress?: (message: string) => void) {
     if (this.disposed) throw new Error("Chunk manager has been disposed");
     this.progressCallback = onProgress ?? null;
-    await this.update(position, true);
-    this.deferredRingPending = true;
-    // Do not start the 3×3 background preload while the player, pedestrians and traffic
-    // are still being initialized. Engine.frame() begins streaming on the first gameplay frame.
-    this.progressCallback?.("Стартовый район готов · соседние кварталы начнут загружаться после старта…");
-    return this.totalFeatures;
+    try {
+      await this.ensureIndex();
+      if (this.disposed) return 0;
+
+      const cx = Math.floor(position.x / this.chunkSize);
+      const cz = Math.floor(position.z / this.chunkSize);
+      const id = `${cx}:${cz}`;
+      const chunkKey = id.replace(":", "_");
+      if (this.useIndex && !this.available.has(chunkKey)) {
+        throw new Error(`Нет стартового квартала ${chunkKey} в world-index.json. Проверьте сборку карты.`);
+      }
+
+      // Startup is intentionally a single-cell operation. Do not route it through the
+      // neighbourhood transition: one slow or broken neighbour must never hold the game boot.
+      this.target = id;
+      const task = this.queueLoad(id);
+      this.loading = task;
+      try {
+        await task;
+      } finally {
+        if (this.loading === task) this.loading = null;
+      }
+      if (this.disposed) return 0;
+
+      this.center = id;
+      this.deferredRingPending = true;
+      this.scheduledCenter = "";
+      this.progressCallback?.(`Стартовый квартал ${chunkKey} подключён · ${this.totalFeatures.toLocaleString("ru-RU")} объектов. Остальные загрузятся в фоне…`);
+      return this.totalFeatures;
+    } finally {
+      // The callback belongs to the loading screen only. Background streaming must not
+      // keep mutating a stale startup overlay after the game has entered the world.
+      this.progressCallback = null;
+    }
   }
 
   async update(position: WorldPosition, force = false) {
@@ -165,19 +200,18 @@ export class ChunkManager {
     const cz = Math.floor(position.z / this.chunkSize);
     this.target = `${cx}:${cz}`;
 
-    // A caller arriving mid-transition joins the same load operation. The transition loop
-    // will observe the latest target and finish there, leaving the previous visible area intact.
+    // Current-cell loading is the only awaited part of a transition. Neighbours are
+    // queued independently so a single slow request cannot block the rest of the city.
     if (this.loading) {
       await this.loading;
       return;
     }
-    if (!force && this.target === this.center && !this.deferredRingPending && this.loadedRingRadius >= 1) {
-      this.refreshVisibility();
-      this.prune();
+    if (!force && this.target === this.center && !this.deferredRingPending) {
+      this.scheduleNeighbourhood(this.center);
       return;
     }
 
-    const task = this.loadTargetRing(force);
+    const task = this.loadTargetRing();
     this.loading = task;
     try {
       await task;
@@ -226,52 +260,55 @@ export class ChunkManager {
     }
   }
 
-  private async loadTargetRing(forceCurrent = false) {
-    // Don't move the visibility window until the complete next ring is ready. This avoids
-    // exposing the map boundary while a player crosses a 250m chunk seam.
-    while (!this.disposed && this.target && (this.target !== this.center || forceCurrent || this.deferredRingPending)) {
+  private async loadTargetRing() {
+    while (!this.disposed && this.target) {
       const target = this.target;
-      const [cx, cz] = target.split(":").map(Number);
-      const tasks: Promise<void>[] = [];
+      const chunkKey = target.replace(":", "_");
 
-      // Load only the 3x3 neighbourhood around the player; never eagerly fetch the whole city.
-      const ring = this.startup ? 0 : 1;
-      for (let x = cx - ring; x <= cx + ring; x++) {
-        for (let z = cz - ring; z <= cz + ring; z++) {
-          const id = `${x}:${z}`;
-          if (this.useIndex && !this.available.has(id.replace(":", "_"))) continue;
-          if (this.loaded.has(id)) continue;
-
-          tasks.push(this.queueLoad(id));
-        }
+      // Only the cell the player is entering is on the critical path. Keep the old
+      // visible window until this cell is ready; every surrounding cell is background work.
+      if (this.useIndex && this.available.has(chunkKey) && !this.loaded.has(target)) {
+        const retryAt = this.failedUntil.get(target) ?? 0;
+        if (retryAt > Date.now()) return;
+        await this.queueLoad(target);
       }
-
-      const startupRing = this.startup;
-      await Promise.all(tasks);
       if (this.disposed) return;
-      if (startupRing) {
-        this.progressCallback?.("Квартал собран · завершаем подключение геометрии…");
-        await yieldToBrowser();
-      }
-      // The player may have driven into another chunk while this ring was loading.
-      // In that case, keep the old visible ring and load directly around the newest position.
       if (this.target !== target) continue;
 
       this.center = target;
-      this.loadedRingRadius = Math.max(this.loadedRingRadius, ring);
-      this.startup = false;
       this.deferredRingPending = false;
-      forceCurrent = false;
-      if (startupRing) {
-        this.progressCallback?.("Обновляем видимость стартового района…");
-        await yieldToBrowser();
-      }
       this.refreshVisibility();
-      if (startupRing) {
-        this.progressCallback?.("Очищаем временные объекты района…");
-        await yieldToBrowser();
-      }
       this.prune();
+      this.scheduledCenter = "";
+      this.scheduleNeighbourhood(target);
+      return;
+    }
+  }
+
+  private scheduleNeighbourhood(center: string) {
+    if (!center || this.disposed) return;
+    const now = Date.now();
+    if (this.scheduledCenter === center && now - this.scheduledAt < 750) return;
+    this.scheduledCenter = center;
+    this.scheduledAt = now;
+
+    const [cx, cz] = center.split(":").map(Number);
+    for (let x = cx - 1; x <= cx + 1; x++) {
+      for (let z = cz - 1; z <= cz + 1; z++) {
+        const id = `${x}:${z}`;
+        if (id === center || this.loaded.has(id) || this.pending.has(id)) continue;
+        if (this.useIndex && !this.available.has(id.replace(":", "_"))) continue;
+        if ((this.failedUntil.get(id) ?? 0) > now) continue;
+
+        void this.queueLoad(id).then(() => {
+          if (this.disposed) return;
+          // Each chunk becomes visible as soon as its own build finishes. There is no
+          // Promise.all barrier for the whole 3×3 area.
+          this.refreshVisibility();
+        }).catch(error => {
+          console.warn(`Background Sochi chunk ${id} will be retried after a short cooldown`, error);
+        });
+      }
     }
   }
 
