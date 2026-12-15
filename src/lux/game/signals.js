@@ -166,6 +166,7 @@ export function createSignals(world) {
 }
 
 /** Async startup variant: yield to rendering between bounded slices of the road graph. */
+/** @param {(message: string) => void} [onProgress] */
 export async function createSignalsAsync(world, onProgress = () => {}) {
   const iterator = createSignalsSteps(world)
   let step = iterator.next()
