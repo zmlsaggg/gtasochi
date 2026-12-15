@@ -19,7 +19,6 @@ export class GameMenu {
   private onSettings: (settings: GameSettings) => void;
   private failed = false;
   private loading = false;
-  private loadingVideoTimer: number | undefined;
 
   constructor(onStart: () => void, onSettings: (settings: GameSettings) => void) {
     this.onStart = onStart;
@@ -37,8 +36,16 @@ export class GameMenu {
           <button data-start>НАЧАТЬ ИГРУ</button>
           <button data-settings>НАСТРОЙКИ</button>
           <button data-credits>АВТОРЫ И ЛИЦЕНЗИИ</button>
+          <button data-trailer>ТРЕЙЛЕР СОЧИ · НЕ СОВСЕМ ДОКУМЕНТАЛЬНЫЙ</button>
         </div>
       </div>
+      <section class="gts-trailer" role="dialog" aria-modal="true" aria-label="Трейлер Grand Theft Sochi">
+        <div class="gts-trailer-card">
+          <header><span>GTS · ОФИЦИАЛЬНО НЕОФИЦИАЛЬНЫЙ ТРЕЙЛЕР</span><button type="button" data-trailer-close>ЗАКРЫТЬ</button></header>
+          <video data-trailer-video playsinline controls preload="none"></video>
+          <p data-trailer-note>Бюджет трейлера ушёл на один квартал и половину пальмы.</p>
+        </div>
+      </section>
       <section class="gts-settings" aria-label="Настройки">
         <header><b>НАСТРОЙКИ</b><button type="button" data-back>НАЗАД</button></header>
         <div class="gts-settings-scroll">
@@ -98,6 +105,9 @@ export class GameMenu {
     document.querySelector<HTMLButtonElement>("#loading-retry")?.addEventListener("click", () => location.reload());
     this.root.querySelector("[data-settings]")!.addEventListener("click", () => this.showPanel(".gts-settings"));
     this.root.querySelector("[data-credits]")!.addEventListener("click", () => this.showPanel(".gts-credits"));
+    this.root.querySelector("[data-trailer]")!.addEventListener("click", () => this.openTrailer());
+    this.root.querySelector("[data-trailer-close]")!.addEventListener("click", () => this.closeTrailer());
+    document.addEventListener("keydown", this.onTrailerKeyDown);
     this.root.querySelectorAll("[data-back]").forEach(button => button.addEventListener("click", () => this.showPanel(null)));
 
     const sensitivity = this.root.querySelector<HTMLInputElement>("[data-sensitivity]")!;
@@ -178,23 +188,39 @@ export class GameMenu {
     }
   }
 
-  private startLoadingVideo() {
-    const video = document.querySelector<HTMLVideoElement>("#loading-video");
-    if (!video || video.dataset.started === "true") return;
-    video.dataset.started = "true";
-    video.src = `${import.meta.env.BASE_URL}videos/gts-loading.mp4`;
-    video.load();
-    this.loadingVideoTimer = window.setTimeout(() => {
-      void video.play().then(() => document.querySelector("#loading-screen")?.classList.add("video-active")).catch(() => {});
-    }, 1200);
+  private openTrailer() {
+    const panel = this.root.querySelector<HTMLElement>(".gts-trailer")!;
+    const video = this.root.querySelector<HTMLVideoElement>("[data-trailer-video]")!;
+    const note = this.root.querySelector<HTMLElement>("[data-trailer-note]")!;
+    this.showPanel(".gts-trailer");
+    if (!video.src) {
+      video.src = `${import.meta.env.BASE_URL}videos/gts-loading.mp4`;
+      video.load();
+    }
+    void video.play().then(() => {
+      note.textContent = "Реальность может не совпадать с представленным районом.";
+    }).catch(() => {
+      note.textContent = "Нажми ▶ в плеере, чтобы запустить трейлер.";
+    });
+    panel.focus?.();
   }
 
-  private stopLoadingVideo() {
-    if (this.loadingVideoTimer !== undefined) clearTimeout(this.loadingVideoTimer);
-    const video = document.querySelector<HTMLVideoElement>("#loading-video");
-    if (video) { video.pause(); video.currentTime = 0; }
-    document.querySelector("#loading-screen")?.classList.remove("video-active");
+  private closeTrailer() {
+    const video = this.root.querySelector<HTMLVideoElement>("[data-trailer-video]");
+    if (video) {
+      video.pause();
+      try { video.currentTime = 0; } catch { /* Metadata may not have loaded yet. */ }
+    }
+    this.showPanel(null);
   }
+
+  private onTrailerKeyDown = (event: KeyboardEvent) => {
+    if (event.code === "Escape" && this.root.querySelector(".gts-trailer.visible")) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.closeTrailer();
+    }
+  };
 
   setLoading(message: string) {
     this.loading = true;
@@ -206,13 +232,11 @@ export class GameMenu {
     const status = document.querySelector<HTMLElement>("#loading-status");
     if (status) status.textContent = message;
     document.querySelector<HTMLButtonElement>("#loading-retry")?.classList.add("hidden");
-    if (message.includes("Архив распакован") || message.includes("Стартовый район готов")) this.startLoadingVideo();
   }
 
   hide() {
     this.root.classList.remove("open");
     document.querySelector("#loading-screen")?.classList.add("hidden");
-    this.stopLoadingVideo();
   }
 
   setReady() {
@@ -222,7 +246,6 @@ export class GameMenu {
     this.startButton.disabled = false;
     this.startButton.textContent = "НАЧАТЬ ИГРУ";
     document.querySelector("#loading-screen")?.classList.add("hidden");
-    this.stopLoadingVideo();
   }
 
   setError(message: string) {
@@ -234,17 +257,19 @@ export class GameMenu {
     const status = document.querySelector<HTMLElement>("#loading-status");
     if (status) status.textContent = message;
     document.querySelector<HTMLButtonElement>("#loading-retry")?.classList.remove("hidden");
-    this.stopLoadingVideo();
   }
 
   private showPanel(selector: string | null) {
     this.root.querySelector(".gts-settings")!.classList.toggle("visible", selector === ".gts-settings");
     this.root.querySelector(".gts-credits")!.classList.toggle("visible", selector === ".gts-credits");
+    this.root.querySelector(".gts-trailer")!.classList.toggle("visible", selector === ".gts-trailer");
     this.root.querySelector(".gts-menu-main")!.classList.toggle("panel-open", selector !== null);
   }
 
   destroy() {
-    this.stopLoadingVideo();
+    document.removeEventListener("keydown", this.onTrailerKeyDown);
+    const video = this.root.querySelector<HTMLVideoElement>("[data-trailer-video]");
+    if (video) { video.pause(); video.removeAttribute("src"); video.load(); }
     this.root.remove();
   }
 }
