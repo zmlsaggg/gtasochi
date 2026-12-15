@@ -25,6 +25,7 @@ const pedestrianHeight = ped => ped.edge.bridge ? surfaceHeight(ped.x, -ped.y) :
 // of that, and the saving is what pays for the extra parts.
 
 import * as THREE from 'three'
+import { faceMaterial, fabricMaterial } from '../../render/CharacterMaterials.js'
 import {broadRadius, inBox, SHOULDER, personContact, vehicleThreat} from './vehicles.js'
 import {groundAt} from '../world/ground.js'
 import {createPose, strikeRagdoll, stepRagdoll, ragdollDuration} from './ragdoll.js'
@@ -218,18 +219,24 @@ function buildParts() {
   // A skull is an EGG, longer front to back than it is wide, and it overhangs the neck behind as
   // well as in front. Shifted forward on a round ball it grew a flat wall at the back of the head
   // where the neck met it; the fix is length in Z, not offset.
-  const skull = ball(0.10, 9, 6); skull.scale(0.84, 1.13, 1.16); skull.translate(0, 0.176, 0.008)
+  const skull = ball(0.10, 24, 16); skull.scale(0.84, 1.13, 1.16); skull.translate(0, 0.176, 0.008)
   const jaw = block(0.102, 0.072, 0.112); jaw.translate(0, 0.120, 0.040)
-  const neck = new THREE.CylinderGeometry(0.050, 0.058, 0.09, 6); neck.translate(0, 0.045, -0.008)
+  const neck = new THREE.CylinderGeometry(0.050, 0.058, 0.09, 12); neck.translate(0, 0.045, -0.008)
   const nose = block(0.024, 0.028, 0.034); nose.translate(0, 0.158, 0.122)
   const head = merge([neck, jaw, skull, nose])
+  const headPos = head.attributes.position, faceUV = new Float32Array(headPos.count * 2)
+  for (let i = 0; i < headPos.count; i++) {
+    faceUV[i * 2] = headPos.getX(i) / .19 + .5
+    faceUV[i * 2 + 1] = (headPos.getY(i) - .07) / .235
+  }
+  head.setAttribute("uv", new THREE.BufferAttribute(faceUV, 2))
 
   // Hair is a shell over the skull with the FACE cut out of it, not a beanie sitting on top. The
   // cut is a phi range: three.js measures phi from -X, so +Z (the face) is at pi/2, and leaving
   // 70 degrees open there gives a hairline round a face instead of a helmet with a tab on the back.
   // Wraps down past the widest point of the skull and round the nape, rather than perching on top
   // like a sliced bowl. The phi gap is the face.
-  const cap = new THREE.SphereGeometry(0.104, 9, 6, Math.PI / 2 + 0.60, Math.PI * 2 - 1.20, 0, 1.92)
+  const cap = new THREE.SphereGeometry(0.104, 20, 12, Math.PI / 2 + 0.60, Math.PI * 2 - 1.20, 0, 1.92)
   cap.scale(0.89, 1.17, 1.20); cap.translate(0, 0.174, 0.008)
   const hair = merge([cap])
 
@@ -245,7 +252,7 @@ function buildParts() {
   // means there is no intersection to be ragged: one surface, one silhouette, the waist and the
   // shoulder slope built into the curve. It is also fewer triangles than the stack it replaces.
   const prof = (pts) => {
-    const g = new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 8)
+    const g = new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 16)
     g.scale(1, 1, 0.66)
     return g
   }
@@ -457,7 +464,8 @@ export async function createPedestrians(world, scene, signals, options = {}) {
 
   const geo = buildParts()
   // One material for the lot. Colour is per instance, so sixteen meshes still share one program.
-  const mat = new THREE.MeshLambertMaterial()
+  const mat = fabricMaterial()
+  const skin = faceMaterial()
 
   const mesh = {}
   const ORDER = ['head', 'hair', 'hairLong', 'chest', 'pelvis',
@@ -468,7 +476,7 @@ export async function createPedestrians(world, scene, signals, options = {}) {
     thighL: 'thigh', thighR: 'thigh', shinL: 'shin', shinR: 'shin',
     footL: 'foot', footR: 'foot', bag: 'bag',
   }
-  for (const name of ORDER) mesh[name] = new THREE.InstancedMesh(geo[GEO_OF[name]], mat, count)
+  for (const name of ORDER) mesh[name] = new THREE.InstancedMesh(geo[GEO_OF[name]], name === 'head' ? skin : mat, count)
   const parts = ORDER.map(n => mesh[n])
   for (const m of parts) {
     m.instanceMatrix.setUsage(THREE.DynamicDrawUsage)

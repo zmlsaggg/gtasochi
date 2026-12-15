@@ -433,8 +433,13 @@ export class Player {
       handbrake: this.keys.has("Space")
     };
 
-    stepCar(this.simulation, input, dt, this.world, scratch);
-    stepVertical(this.simulation, dt);
+    // Bounded microsteps reduce frame-rate dependence without an unbounded catch-up spiral.
+    const elapsed = Math.max(0, Math.min(dt, .05));
+    const steps = Math.max(1, Math.ceil(elapsed / (1 / 120)));
+    for (let i = 0; i < steps; i++) {
+      stepCar(this.simulation, input, elapsed / steps, this.world, scratch);
+      stepVertical(this.simulation, elapsed / steps);
+    }
   }
 
   updatePresentation(dt: number) {

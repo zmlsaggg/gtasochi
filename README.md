@@ -69,3 +69,22 @@ Visual acceptance check (requires generated `public/data/`): drive at sunset, dr
 Retail footprints now receive procedural storefronts from explicit OSM shop/name/brand tags; a bake-time containment join carries recognised shop-node identity onto buildings. Mapped bridge segments get railings, mapped benches get wooden geometry, and draped park/beach polygons no longer receive a duplicate height offset. Re-run `npm run world:chunks` to enrich existing data. No external model download is needed.
 
 The interface uses a muted retro palette and local system-font fallbacks, not original GTA fonts. Navigation/click effects are original synthesised tones; radio/music are unchanged. See [references, limitations and acceptance checks](docs/OPEN_WORLD_REFERENCES.md).
+
+## Character, vehicle and water materials
+
+The crowd keeps its instanced animated body parts but now uses smoother skull/hair/limb meshes, an original 256px procedural face atlas (eyes, brows, lips and fine skin variation), instance skin tints, and a subtle fabric shader. The on-foot player uses the same face/fabric treatment. These are stylised procedural characters, not scanned or photorealistic human models.
+
+Cars retain the shared simulation dimensions and wheel animation pivots. Paint/glass were retuned for a generated coastal PMREM lighting probe, with clearer window materials, door hardware and rounder traffic wheels. The probe approximates sky lighting; it is not a live reflection of nearby buildings and is dimmed at night.
+
+Water uses animated world-space ripple normals and view-dependent transparency (more transparent looking down, more reflective at a grazing angle), rather than a flat opaque blue material. This is lightweight alpha blending and a generated environment reflection, **not** depth-based refraction, underwater scattering, ocean bathymetry or real-time reflected scenery. No additional water render pass or external texture downloads are required.
+
+Validation: build and 23 Node tests pass, including vehicle visual-contract/finite-geometry and instancing checks. Browser shader compilation, face placement, water transparency ordering, full-map appearance and GPU/frame-time checks remain to be performed with generated world data; the Node tests do not validate rendered image quality.
+
+## Performance guardrails and handling refinement
+
+- Render resolution is capped by viewport pixel budget (Low 1.1M, Medium 1.6M, High 2.3M) as well as DPR. A 180-frame moving window can lower resolution during sustained slow rendering, recovering only after three good windows. This reduces GPU fill cost, not CPU simulation cost, and is not a crash-prevention guarantee.
+- WebGL context loss stops the loop and shows a return-to-menu action instead of silently continuing to render. Dropped-wallet geometry is bounded to 256 objects. The generated environment target is disposed on Engine destruction.
+- Player driving uses up to six bounded 120Hz microsteps per display frame (no unbounded catch-up). Tyre grip depends on mapped road surface, throttle acceleration tapers with speed, braking is limited to approximately road tyre grip, and longitudinal force reduces the remaining cornering budget. Yaw responds progressively, with bounded handbrake rotation. Idle rolling resistance no longer leaves residual forward velocity when crossing zero.
+- This is still an approximate bicycle/arcade model: no four-wheel raycast suspension, unsprung masses, drivetrain/gears, deformable bodywork or general 3D rigid-body contacts. Shared handling also affects police/services; gameplay tuning must be checked in-world.
+
+31 Node tests cover handling limits, surface grip, invalid timesteps, render pixel budgets and slow/fast-frame adaptation in addition to prior regressions. Full-world frame-time/VRAM profiling, browser shader compilation and visual acceptance are still required. Photorealism and GTA-equivalent physics have **not** been reached or verified by these changes.
