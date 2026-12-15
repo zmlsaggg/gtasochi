@@ -36,7 +36,7 @@ export class GameMenu {
           <button data-start>НАЧАТЬ ИГРУ</button>
           <button data-settings>НАСТРОЙКИ</button>
           <button data-credits>АВТОРЫ И ЛИЦЕНЗИИ</button>
-          <button data-trailer>ТРЕЙЛЕР СОЧИ · НЕ СОВСЕМ ДОКУМЕНТАЛЬНЫЙ</button>
+          <button data-trailer>ТРЕЙЛЕР</button>
         </div>
       </div>
       <section class="gts-trailer" role="dialog" aria-modal="true" aria-label="Трейлер Grand Theft Sochi">
@@ -44,6 +44,7 @@ export class GameMenu {
           <header><span>GTS · ОФИЦИАЛЬНО НЕОФИЦИАЛЬНЫЙ ТРЕЙЛЕР</span><button type="button" data-trailer-close>ЗАКРЫТЬ</button></header>
           <video data-trailer-video playsinline controls preload="none"></video>
           <p data-trailer-note>Бюджет трейлера ушёл на один квартал и половину пальмы.</p>
+          <div class="gts-trailer-credit"><span>ИСТОЧНИК ТРЕЙЛЕРА</span><a href="https://t.me/vokrugtech/10581" target="_blank" rel="noopener noreferrer">@vokrugtech · Telegram</a></div>
         </div>
       </section>
       <section class="gts-settings" aria-label="Настройки">

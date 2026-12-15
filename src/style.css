@@ -387,3 +387,192 @@
   .gts-trailer-card header{font-size:10px;letter-spacing:.08em}
   .gts-trailer-card header button{min-width:100px;min-height:38px}
 }
+
+
+/* Trailer button label and source credit stay inside the trailer window. */
+.gts-menu-actions [data-trailer]{text-transform:uppercase}
+.gts-trailer-credit{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:16px;padding:12px 16px;border-top:1px solid #d6bd773d;color:#aab8ad;font:10px/1.5 Arial,sans-serif;letter-spacing:.08em}
+.gts-trailer-credit span{color:#d9bd75;font-weight:700}
+.gts-trailer-credit a{color:#e8c66e;text-decoration:underline;text-underline-offset:3px}
+.gts-trailer-credit a:hover{color:#fff}
+
+/* Custom extruded phone prop, proportioned from the 6.3-inch iPhone 18 Pro silhouette (150 × 71.9 × 8.75 mm). No third-party model is bundled. */
+.gts-phone{
+  display:none;position:fixed;inset:0;z-index:75;align-items:center;justify-content:flex-end;
+  padding:3vh clamp(24px,9vw,150px);overflow:hidden;border:0;border-radius:0;
+  background:radial-gradient(ellipse at 74% 50%,rgba(27,48,58,.38),rgba(2,7,10,.78) 68%);
+  backdrop-filter:blur(7px);perspective:1500px;
+}
+.gts-phone.open{display:flex;animation:gts-phone-overlay-in .2s ease-out both}
+.gts-phone-stage{width:100%;height:100%;display:flex;align-items:center;justify-content:flex-end;pointer-events:none}
+.gts-phone-device{
+  position:relative;width:min(310px,41vh,78vw);aspect-ratio:71.9/150;border-radius:54px;
+  transform-style:preserve-3d;transform:rotateY(-13deg) rotateX(4deg) rotateZ(-2.2deg);
+  box-shadow:28px 34px 32px rgba(0,0,0,.62);pointer-events:auto;
+  animation:gts-phone-pull-out .62s cubic-bezier(.18,.78,.22,1) both;
+}
+.gts-phone-device:before{
+  content:"";position:absolute;inset:5px;border-radius:52px;
+  background:linear-gradient(100deg,#525a60 0%,#dce1e4 13%,#343b42 28%,#14191e 55%,#c2c9ce 83%,#4b545b 100%);
+  transform:translateZ(-9px);box-shadow:0 12px 24px #000b;
+}
+.gts-phone-depth{
+  position:absolute;inset:2px;border-radius:53px;
+  background:linear-gradient(90deg,#30383f,#cbd1d5 8%,#525b62 18%,#252c32 46%,#d8dcdf 84%,#4a535a 100%);
+  transform:translateZ(-4px);box-shadow:0 0 0 1px #e8edf033;
+}
+.gts-phone-frame{
+  position:absolute;inset:0;padding:7px;border-radius:54px;transform-style:preserve-3d;
+  background:linear-gradient(112deg,#eef1f3 0%,#727b82 7%,#dce1e4 13%,#313a42 22%,#7d858b 49%,#e0e4e6 77%,#59636b 91%,#e9edef 100%);
+  box-shadow:inset 0 0 0 1px #f7fafb, inset 0 0 0 3px #1a2025, 0 0 0 1px #000;
+  transform:translateZ(8px);
+}
+.gts-phone-frame:before{
+  content:"";position:absolute;inset:2px;border:1px solid #ffffff8a;border-radius:51px;pointer-events:none;
+}
+.gts-phone-side-key{
+  position:absolute;z-index:4;width:4px;border-radius:4px;
+  background:linear-gradient(90deg,#4c555c,#f0f3f5 48%,#657078);
+  box-shadow:0 0 2px #000;transform:translateZ(2px);
+}
+.gts-phone-side-key-left{left:-2px;top:18%;height:8%}
+.gts-phone-side-key-right{right:-2px;top:23%;height:11%}
+.gts-phone-screen{
+  position:relative;width:100%;height:100%;overflow:hidden;isolation:isolate;
+  border:1px solid #090d11;border-radius:46px;
+  background:linear-gradient(160deg,#91aebc 0%,#31566a 38%,#142c3d 72%,#09131f 100%);
+  box-shadow:inset 0 0 0 1px #ffffff38,inset 0 0 18px #0008;
+  transform:translateZ(4px);color:#fff;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",Arial,sans-serif;
+}
+.gts-ios-wallpaper{
+  position:absolute;inset:0;z-index:-1;
+  background:
+    radial-gradient(ellipse at 72% 21%,#efd2a5a8 0%,transparent 29%),
+    radial-gradient(ellipse at 23% 56%,#4fa1a2a3 0%,transparent 39%),
+    radial-gradient(ellipse at 90% 73%,#b77d65a6 0%,transparent 42%),
+    linear-gradient(155deg,#365c72 0%,#172f46 48%,#101b2c 100%);
+}
+.gts-ios-statusbar{
+  position:absolute;z-index:5;top:13px;left:27px;right:27px;
+  display:flex;justify-content:space-between;align-items:center;color:#fff;
+  font:700 10px/1 Arial,sans-serif;text-shadow:0 1px 5px #0008;
+}
+.gts-ios-status-icons{font-size:9px;letter-spacing:.06em}
+.gts-ios-dynamic-island{
+  position:absolute;z-index:6;left:50%;top:8px;transform:translateX(-50%);
+  width:82px;height:23px;border-radius:20px;background:#020305;
+  box-shadow:inset 0 1px 2px #ffffff20,0 1px 0 #ffffff17;
+}
+.gts-ios-home-view{position:absolute;inset:0;display:none;padding:56px 18px 34px}
+.gts-ios-home-view.active{display:flex;flex-direction:column}
+.gts-ios-widget{
+  display:flex;flex-direction:column;gap:5px;padding:16px 17px;min-height:132px;
+  border:1px solid #ffffff47;border-radius:23px;
+  background:linear-gradient(135deg,#ffffff35,#ffffff0d);
+  box-shadow:0 8px 26px #0002,inset 0 1px 0 #ffffff40;
+  backdrop-filter:blur(18px);
+}
+.gts-ios-widget-kicker{font:700 9px Arial,sans-serif;letter-spacing:.16em;color:#ffffffc9}
+.gts-ios-widget-date{font:500 10px Arial,sans-serif;color:#ffffffd8;text-transform:capitalize}
+.gts-ios-widget strong{font:600 31px/1 -apple-system,BlinkMacSystemFont,Arial,sans-serif;letter-spacing:-.06em}
+.gts-ios-widget small{font:700 8px Arial,sans-serif;letter-spacing:.16em;color:#d9e8e7}
+.gts-ios-app-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px 8px;margin-top:30px}
+.gts-ios-app-grid>button,.gts-ios-dock>button{
+  display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0;padding:0;
+  border:0;background:transparent;color:#fff;cursor:pointer;text-shadow:0 1px 4px #0008;
+}
+.gts-ios-app-grid small{font:500 9px Arial,sans-serif;white-space:nowrap}
+.gts-ios-app-icon{
+  display:grid;place-items:center;width:48px;height:48px;border-radius:14px;
+  color:#fff;font:500 27px/1 Arial,sans-serif;text-shadow:0 1px 3px #0005;
+  box-shadow:0 5px 12px #0004,inset 0 1px 1px #ffffff75;
+}
+.gts-ios-icon-phone{background:linear-gradient(145deg,#65d890,#1e9e58)}
+.gts-ios-icon-contacts{background:linear-gradient(145deg,#82c9f3,#2876c3)}
+.gts-ios-icon-map{background:linear-gradient(145deg,#f3c96d,#b77b35)}
+.gts-ios-icon-info{background:linear-gradient(145deg,#aeb8c6,#596579)}
+.gts-ios-dock{
+  display:flex;justify-content:space-around;align-items:center;gap:10px;
+  margin-top:auto;padding:12px 10px;border:1px solid #ffffff35;border-radius:25px;
+  background:#dce7ed36;backdrop-filter:blur(18px);
+}
+.gts-ios-dock .gts-ios-app-icon{width:47px;height:47px}
+.gts-ios-app-view{position:absolute;inset:48px 0 27px;display:none;flex-direction:column;padding:17px 17px 10px;background:linear-gradient(160deg,#f6f7fa,#e6ebf0 70%,#d9e1e9);color:#17212a}
+.gts-ios-app-view.active{display:flex}
+.gts-ios-app-header{
+  display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:34px;
+  margin:7px 0 14px;color:#1b2832;font:600 15px Arial,sans-serif;
+}
+.gts-ios-app-header button{
+  display:grid;place-items:center;width:30px;height:30px;min-width:30px;padding:0;
+  border:0;border-radius:50%;background:#dce4ec;color:#2479bd;font:32px/1 Arial,sans-serif;cursor:pointer;
+}
+.gts-ios-app-header span{font:700 7px Arial,sans-serif;letter-spacing:.07em;color:#7a8995}
+.gts-ios-dialer{display:flex;flex:1;flex-direction:column;justify-content:center;min-height:0}
+.gts-ios-dialer input{
+  width:100%;height:42px;margin:0 0 14px;padding:0 8px;border:0;border-bottom:1px solid #b9c5ce;
+  outline:0;background:transparent;color:#1b2731;text-align:center;font:500 23px Arial,sans-serif;
+}
+.gts-ios-keypad{display:grid;grid-template-columns:repeat(3,1fr);gap:7px 18px;max-width:230px;margin:0 auto}
+.gts-ios-keypad button{
+  display:flex;flex-direction:column;justify-content:center;align-items:center;width:54px;height:48px;
+  min-width:0;padding:2px;border:0;border-radius:50%;background:#fff;color:#23313b;
+  box-shadow:0 2px 6px #26374612;font:500 21px Arial,sans-serif;cursor:pointer;
+}
+.gts-ios-keypad button small{font:600 6px Arial,sans-serif;letter-spacing:.12em;color:#81909b}
+.gts-ios-dialer-actions{display:flex;justify-content:center;align-items:center;gap:25px;margin-top:14px}
+.gts-ios-dialer-actions button{width:53px;height:43px;min-width:53px;border:0;border-radius:24px;background:#2dbb68;color:#fff;font-size:23px;cursor:pointer}
+.gts-ios-dialer-actions [data-phone-delete]{width:38px;min-width:38px;background:#dce4eb;color:#536473;font-size:19px}
+.gts-ios-service-list{display:flex;flex-direction:column;overflow:auto;border-radius:14px;background:#fff}
+.gts-ios-service-list>button{
+  display:flex;align-items:center;gap:8px;min-height:66px;padding:8px 9px;border:0;border-bottom:1px solid #e8edf1;
+  background:#fff;color:#1b2731;text-align:left;cursor:pointer;
+}
+.gts-ios-contact-avatar{display:grid;place-items:center;flex:0 0 34px;height:34px;border-radius:10px;background:#3786c9;color:#fff;font-size:19px}
+.gts-ios-contact-avatar.medical{background:#e8f4ec;color:#26a85d}
+.gts-ios-contact-avatar.fire{background:#f8e9df;color:#d94f32}
+.gts-ios-contact-avatar.taxi{background:#f7d96e;color:#614917}
+.gts-ios-contact-copy{display:flex;flex:1;flex-direction:column;gap:3px;min-width:0}
+.gts-ios-contact-copy b{font:600 11px Arial,sans-serif}
+.gts-ios-contact-copy small{font:9px Arial,sans-serif;color:#82909b}
+.gts-ios-service-list strong{font:700 10px Arial,sans-serif;color:#287fbd}
+.gts-ios-service-list i{font:20px Arial,sans-serif;color:#a5afb8;font-style:normal}
+.gts-ios-settings-card{padding:9px 13px;border-radius:15px;background:#fff}
+.gts-ios-settings-row{display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid #edf0f3}
+.gts-ios-settings-symbol{display:grid;place-items:center;width:30px;height:30px;border-radius:8px;background:#438aca;color:white}
+.gts-ios-settings-row>span:nth-child(2){display:flex;flex:1;flex-direction:column;gap:3px}
+.gts-ios-settings-row b{font:600 10px Arial,sans-serif}
+.gts-ios-settings-row small{font:9px Arial,sans-serif;color:#84909a}
+.gts-ios-settings-row strong{color:#25aa60;font:10px Arial,sans-serif}
+.gts-ios-settings-card p{margin:18px 0 8px;color:#74818b;font:9px/1.7 Arial,sans-serif}
+.gts-ios-call-result{
+  position:absolute;z-index:8;left:17px;right:17px;bottom:31px;margin:0;padding:6px 8px;
+  border-radius:9px;background:#0b1527b8;color:#e3f0e9;text-align:center;
+  font:700 8px/1.45 Arial,sans-serif;letter-spacing:.025em;pointer-events:none;
+}
+.gts-ios-call-result.error{color:#ffd2c9;background:#421d25df}
+.gts-ios-home-indicator{
+  position:absolute;z-index:10;left:50%;bottom:8px;transform:translateX(-50%);
+  width:82px;height:4px;min-width:82px;padding:0;border:0;border-radius:5px;background:#fff;
+  box-shadow:0 1px 3px #0008;cursor:pointer;
+}
+.gts-phone-close{
+  position:absolute;top:22px;right:24px;z-index:3;display:grid;place-items:center;
+  width:42px;height:42px;min-width:42px;padding:0;border:1px solid #ffffff42;border-radius:50%;
+  background:#111c24c9;color:#fff;font:26px/1 Arial,sans-serif;cursor:pointer;
+}
+.gts-phone-close:hover{background:#344a55}
+@keyframes gts-phone-overlay-in{from{opacity:0}to{opacity:1}}
+@keyframes gts-phone-pull-out{
+  from{opacity:0;transform:translate3d(170px,280px,-180px) rotateY(-35deg) rotateX(16deg) rotateZ(12deg) scale(.72)}
+  to{opacity:1;transform:rotateY(-13deg) rotateX(4deg) rotateZ(-2.2deg) scale(1)}
+}
+@media(max-width:700px){
+  .gts-phone{justify-content:center;padding:2vh 6vw}
+  .gts-phone-stage{justify-content:center}
+  .gts-phone-device{width:min(310px,41vh,78vw)}
+  .gts-phone-close{top:12px;right:12px;width:36px;height:36px;min-width:36px}
+}
+@media(prefers-reduced-motion:reduce){
+  .gts-phone.open,.gts-phone-device{animation:none}
+}
