@@ -282,11 +282,18 @@ export class Player {
       camY = this.footY - Math.sin(yaw) * safeDistance;
     }
 
-    const ground = groundAt(camX, camY);
+    const distanceEase = 1 - Math.exp(-12 * dt);
+    if (!this.footCameraReady) this.footCameraActualDistance = safeDistance;
+    else this.footCameraActualDistance += (safeDistance - this.footCameraActualDistance) * distanceEase;
+
+    // Apply the eased collision distance before computing camera height and terrain support.
+    const cameraX = this.footX - Math.cos(yaw) * this.footCameraActualDistance;
+    const cameraY = this.footY - Math.sin(yaw) * this.footCameraActualDistance;
+    const ground = groundAt(cameraX, cameraY);
     const targetPosition = new THREE.Vector3(
-      camX,
-      ground + 1.15 + safeDistance * Math.tan(this.footCameraPitch),
-      -camY
+      cameraX,
+      ground + 1.15 + this.footCameraActualDistance * Math.tan(this.footCameraPitch),
+      -cameraY
     );
     const lookTarget = new THREE.Vector3(
       this.footX + Math.cos(yaw) * 1.15,
@@ -295,15 +302,12 @@ export class Player {
     );
     const positionEase = 1 - Math.exp(-10 * dt);
     const targetEase = 1 - Math.exp(-13 * dt);
-    const distanceEase = 1 - Math.exp(-12 * dt);
 
     if (!this.footCameraReady) {
       this.camera.position.copy(targetPosition);
       this.footLookTarget.copy(lookTarget);
-      this.footCameraActualDistance = safeDistance;
       this.footCameraReady = true;
     } else {
-      this.footCameraActualDistance += (safeDistance - this.footCameraActualDistance) * distanceEase;
       this.camera.position.lerp(targetPosition, positionEase);
       this.footLookTarget.lerp(lookTarget, targetEase);
     }
