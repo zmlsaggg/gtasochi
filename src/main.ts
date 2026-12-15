@@ -1,10 +1,13 @@
 import "./style.css";
 import { installUiAudio } from "./ui/UiAudio";
-installUiAudio();
 import { GameMenu, type GameSettings } from "./ui/GameMenu";
+import { installKeyboardBindings } from "./ui/KeyboardBindings";
 import { AudioDirector } from "./game/AudioDirector";
 import { PauseMenu } from "./ui/PauseMenu";
 import type { Engine } from "./core/Engine";
+
+installUiAudio();
+installKeyboardBindings();
 
 let engine:Engine|null=null;
 let settings:GameSettings;
@@ -13,7 +16,7 @@ let active=false;
 let pauseMenu:PauseMenu|null=null;
 const audio=new AudioDirector();
 const menu=new GameMenu(()=>{void startGame();},value=>{
- settings=value;audio.setLevels({musicVolume:value.musicVolume,sfxVolume:value.sfxVolume});
+ settings=value;audio.setLevels({musicVolume:value.musicVolume,sfxVolume:value.sfxVolume});window.dispatchEvent(new CustomEvent("gts-audio-levels",{detail:{sfxVolume:value.sfxVolume}}));
  engine?.setGraphicsQuality(value.quality,value.rayTracing);engine?.setSensitivity(value.sensitivity);
 });
 document.addEventListener("pointerdown",event=>{
@@ -34,21 +37,35 @@ function pauseGame(){
 function resumeGame(){pauseMenu?.hide();engine?.start();audio.setPaused(false);}
 async function startGame(){
  if(starting)return;starting=true;active=false;audio.stop();void audio.playLoading();
- let timer:number|undefined;let expired=false;
  try{
-  await new Promise<void>(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
+  // Give the loading screen a chance to paint, but never let a background-tab RAF
+  // suspend the entire boot sequence indefinitely.
+  await new Promise<void>(resolve=>{
+   let settled=false;let frame=0;let fallback=0;
+   const finish=()=>{
+    if(settled)return;settled=true;
+    if(frame)cancelAnimationFrame(frame);
+    if(fallback)clearTimeout(fallback);
+    document.removeEventListener("visibilitychange",onVisibility);
+    resolve();
+   };
+   const onVisibility=()=>{if(document.hidden)finish();};
+   document.addEventListener("visibilitychange",onVisibility);
+   if(!document.hidden)frame=requestAnimationFrame(finish);
+   fallback=window.setTimeout(finish,180);
+   if(document.hidden)finish();
+  });
   const load=async()=>{
    const [{Engine},{GtaHud},{RadioPlayer}]=await Promise.all([import("./core/Engine"),import("./ui/GtaHud"),import("./game/RadioPlayer")]);
    engine=new Engine(document.querySelector<HTMLCanvasElement>("#game-canvas")!);
    engine.setGraphicsQuality(settings.quality,settings.rayTracing);engine.setSensitivity(settings.sensitivity);
-   await engine.loadWorld(message=>{if(!expired)menu.setLoading(message);});
-   if(expired)return;
+   await engine.loadWorld(message=>menu.setLoading(message));
    try{const saved=JSON.parse(localStorage.getItem("gts-autosave-v1")||"null");if(saved?.state)engine!.restoreSaveState(saved.state);}catch(error){console.warn("Autosave could not be restored",error);}
    const hudEl=document.querySelector<HTMLDivElement>("#hud")!;
    const hud=new GtaHud(hudEl,type=>engine!.requestService(type));
    new RadioPlayer(hudEl);hud.setWorld(engine.getMapEdges());engine!.setUpdateCallback(position=>hud.update(position));
   };
-  await Promise.race([load(),new Promise<never>((_,reject)=>{timer=window.setTimeout(()=>{expired=true;reject(new Error("Не удалось загрузить город за 90 секунд. Нажмите «Повторить загрузку»."));},90000);})]);
+  await load();
   menu.hide();document.querySelector("#hud")!.classList.remove("hidden");audio.stop();engine!.start();active=true;
   pauseMenu=new PauseMenu({
    onResume:resumeGame,
@@ -56,18 +73,37 @@ async function startGame(){
    onRestart:()=>{localStorage.removeItem("gts-autosave-v1");location.reload();},
    onSave:()=>engine!.saveState(),
    onLoad:state=>{try{engine!.restoreSaveState(state);saveAuto();resumeGame();}catch(error){alert(error instanceof Error?error.message:"Не удалось загрузить сохранение.");}},
-   onAudio:levels=>{audio.setLevels(levels);settings={...settings,...levels};},
+   onAudio:levels=>{audio.setLevels(levels);settings={...settings,...levels};window.dispatchEvent(new CustomEvent("gts-audio-levels",{detail:{sfxVolume:levels.sfxVolume}}));},
    onGraphics:(quality,rayTracing)=>{settings={...settings,quality,rayTracing};localStorage.setItem("gts-settings-v1",JSON.stringify(settings));engine?.setGraphicsQuality(quality,rayTracing);},
    audio:audio.settings,quality:settings.quality,rayTracing:settings.rayTracing
   });
   window.setInterval(saveAuto,30000);
- }catch(error){console.error("GTS world boot failed:",error);menu.setError(error instanceof Error?error.message:"Неизвестная ошибка загрузки города.");audio.stop();}
- finally{clearTimeout(timer);starting=false;}
+ }catch(error){
+  console.error("GTS world boot failed:",error);
+  engine?.destroy();
+  engine=null;
+  menu.setError(error instanceof Error?error.message:"Неизвестная ошибка загрузки города.");
+  audio.stop();
+ }finally{starting=false;}
 }
 document.addEventListener("keydown",event=>{
  if(event.code!=="Escape"||event.repeat||!active)return;
  event.preventDefault();event.stopImmediatePropagation();
  if(pauseMenu?.isOpen())resumeGame();else pauseGame();
 },true);
-document.addEventListener("visibilitychange",()=>{if(document.hidden)saveAuto();});
+let resumeAfterVisibility = false;
+document.addEventListener("visibilitychange",()=>{
+ if(document.hidden){
+  saveAuto();
+  // Remember both an already-running game and a boot sequence that may finish while hidden.
+  resumeAfterVisibility = (active && !pauseMenu?.isOpen()) || starting;
+  audio.setPaused(true);
+  if(active && !pauseMenu?.isOpen())engine?.pause();
+ }else if(resumeAfterVisibility){
+  resumeAfterVisibility = false;
+  if(active && !pauseMenu?.isOpen())engine?.start();
+  // Only resume the loading/menu track if the world is still being prepared.
+  if(starting && !active)audio.setPaused(false);
+ }
+});
 window.addEventListener("beforeunload",saveAuto);

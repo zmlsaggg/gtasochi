@@ -1,4 +1,5 @@
 import type { GameHudState } from "../core/Engine";
+import { getActionKeyLabel } from "./KeyboardBindings";
 
 const ORIGIN_LAT = 43.5815;
 const ORIGIN_LON = 39.73;
@@ -19,9 +20,12 @@ export class GtaHud {
   private full: HTMLCanvasElement;
   private mapPanel: HTMLElement;
   private phone: HTMLElement;
+  private phoneClock: HTMLElement;
+  private phoneDate: HTMLElement;
   private numberInput: HTMLInputElement;
   private callResult: HTMLElement;
   private lastServiceStatus = "";
+  private tutorial: HTMLElement;
   private edges: MapEdge[] = [];
   private miniBase = document.createElement("canvas");
   private fullBase = document.createElement("canvas");
@@ -40,6 +44,19 @@ export class GtaHud {
     this.money = document.createElement("div"); this.money.className = "gts-money"; this.money.textContent = "$250"; root.append(this.money);
     this.walletHint = document.createElement("div"); this.walletHint.className = "gts-wallet-hint"; this.walletHint.textContent = "E · ПОДОБРАТЬ КОШЕЛЁК"; root.append(this.walletHint);
 
+    this.tutorial = document.createElement("aside");
+    this.tutorial.className = "gts-tutorial";
+    this.tutorial.innerHTML = '<div class="gts-tutorial-card"><span class="gts-tutorial-kicker">ПЕРВЫЕ ШАГИ</span><p data-tutorial-text></p><button type="button" data-tutorial-dismiss>ПОНЯТНО</button></div>';
+    root.append(this.tutorial);
+    this.tutorial.querySelector("[data-tutorial-dismiss]")!.addEventListener("click", () => {
+      try { localStorage.setItem("gts-tutorial-seen-v1", "1"); } catch { /* Tutorial may still be dismissed for this session. */ }
+      this.tutorial.classList.remove("visible");
+    });
+    let tutorialSeen = false;
+    try { tutorialSeen = localStorage.getItem("gts-tutorial-seen-v1") === "1"; } catch { tutorialSeen = false; }
+    if (!tutorialSeen) this.showTutorial("vehicle");
+    addEventListener("gts-player-mode", this.onPlayerMode as EventListener);
+
     this.mini = document.createElement("canvas");
     this.mini.className = "gts-minimap";
     this.mini.width = this.mini.height = 220;
@@ -53,21 +70,58 @@ export class GtaHud {
 
     this.phone = document.createElement("section");
     this.phone.className = "gts-phone";
-    this.phone.innerHTML = '<header>МОБИЛЬНЫЙ ТЕЛЕФОН <button data-close>×</button></header><div class="gts-phone-time">SOCHI · MOBILE NETWORK</div><div class="gts-contacts"><button data-service="police"><b>102</b><span>Полиция</span></button><button data-service="ambulance"><b>103</b><span>Скорая помощь</span></button><button data-service="fire"><b>101</b><span>Пожарная служба</span></button><button data-service="taxi"><b>555-0101</b><span>Такси</span></button></div><div class="gts-dial"><input inputmode="numeric" placeholder="Набрать номер" maxlength="12"><button data-dial>ВЫЗОВ</button></div><p class="gts-call-result">Контакты города</p>';
+    this.phone.setAttribute("aria-label", "Смартфон персонажа");
+    this.phone.innerHTML = '<div class="gts-phone-stage"><div class="gts-phone-device"><div class="gts-phone-depth" aria-hidden="true"></div><span class="gts-phone-side-key gts-phone-side-key-left"></span><span class="gts-phone-side-key gts-phone-side-key-right"></span><div class="gts-phone-frame"><div class="gts-phone-screen"><div class="gts-ios-wallpaper"></div><div class="gts-ios-statusbar"><span data-phone-clock>09:41</span><span class="gts-ios-status-icons">5G&nbsp; ▮▮▮</span></div><div class="gts-ios-dynamic-island" aria-hidden="true"></div><main class="gts-ios-home-view active"><div class="gts-ios-widget"><span class="gts-ios-widget-kicker">SOCHI · MOBILE</span><span class="gts-ios-widget-date" data-phone-date></span><strong>СОЧИ</strong><small>СЕТЬ ДОСТУПНА · LTE</small></div><div class="gts-ios-app-grid"><button type="button" data-app="dialer"><span class="gts-ios-app-icon gts-ios-icon-phone">☎</span><small>Телефон</small></button><button type="button" data-app="contacts"><span class="gts-ios-app-icon gts-ios-icon-contacts">♙</span><small>Контакты</small></button><button type="button" data-app="map"><span class="gts-ios-app-icon gts-ios-icon-map">⌖</span><small>Карты</small></button><button type="button" data-app="info"><span class="gts-ios-app-icon gts-ios-icon-info">◉</span><small>Настройки</small></button></div><div class="gts-ios-dock"><button type="button" data-app="dialer" aria-label="Телефон"><span class="gts-ios-app-icon gts-ios-icon-phone">☎</span></button><button type="button" data-app="contacts" aria-label="Контакты"><span class="gts-ios-app-icon gts-ios-icon-contacts">♙</span></button><button type="button" data-app="map" aria-label="Карты"><span class="gts-ios-app-icon gts-ios-icon-map">⌖</span></button></div></main><section class="gts-ios-app-view" data-phone-app="dialer"><header class="gts-ios-app-header"><button type="button" data-phone-home aria-label="Домой">‹</button><b>Телефон</b><span>SOCHI MOBILE</span></header><div class="gts-ios-dialer"><input inputmode="numeric" autocomplete="off" placeholder="Набрать номер" maxlength="12" aria-label="Набрать номер"><div class="gts-ios-keypad"><button type="button" data-digit="1">1<small>&nbsp;</small></button><button type="button" data-digit="2">2<small>ABC</small></button><button type="button" data-digit="3">3<small>DEF</small></button><button type="button" data-digit="4">4<small>GHI</small></button><button type="button" data-digit="5">5<small>JKL</small></button><button type="button" data-digit="6">6<small>MNO</small></button><button type="button" data-digit="7">7<small>PQRS</small></button><button type="button" data-digit="8">8<small>TUV</small></button><button type="button" data-digit="9">9<small>WXYZ</small></button><button type="button" data-digit="*">*</button><button type="button" data-digit="0">0<small>+</small></button><button type="button" data-digit="#">#</button></div><div class="gts-ios-dialer-actions"><button type="button" data-dial aria-label="Позвонить">☎</button><button type="button" data-phone-delete aria-label="Удалить последнюю цифру">⌫</button></div></div></section><section class="gts-ios-app-view" data-phone-app="contacts"><header class="gts-ios-app-header"><button type="button" data-phone-home aria-label="Домой">‹</button><b>Контакты</b><span>ГОРОДСКИЕ СЛУЖБЫ</span></header><div class="gts-ios-service-list"><button type="button" data-service="police"><span class="gts-ios-contact-avatar police">✦</span><span class="gts-ios-contact-copy"><b>Полиция</b><small>Экстренная служба</small></span><strong>102</strong><i>›</i></button><button type="button" data-service="ambulance"><span class="gts-ios-contact-avatar medical">+</span><span class="gts-ios-contact-copy"><b>Скорая помощь</b><small>Экстренная служба</small></span><strong>103</strong><i>›</i></button><button type="button" data-service="fire"><span class="gts-ios-contact-avatar fire">✹</span><span class="gts-ios-contact-copy"><b>Пожарная служба</b><small>Экстренная служба</small></span><strong>101</strong><i>›</i></button><button type="button" data-service="taxi"><span class="gts-ios-contact-avatar taxi">↗</span><span class="gts-ios-contact-copy"><b>Такси</b><small>Городской перевозчик</small></span><strong>555-0101</strong><i>›</i></button></div></section><section class="gts-ios-app-view" data-phone-app="info"><header class="gts-ios-app-header"><button type="button" data-phone-home aria-label="Домой">‹</button><b>Настройки</b><span>GTS MOBILE</span></header><div class="gts-ios-settings-card"><div class="gts-ios-settings-row"><span class="gts-ios-settings-symbol">◉</span><span><b>Сеть Сочи Mobile</b><small>Подключено · LTE</small></span><strong>●</strong></div><div class="gts-ios-settings-row"><span class="gts-ios-settings-symbol">⌖</span><span><b>Геолокация</b><small>Городская карта доступна</small></span><strong>●</strong></div><p>Телефон персонажа · GTS 01<br>Нажми P, чтобы убрать устройство.</p></div></section><p class="gts-ios-call-result" data-call-result role="status">ГОРОДСКИЕ СЛУЖБЫ НА СВЯЗИ</p><button type="button" class="gts-ios-home-indicator" data-phone-home aria-label="На главный экран"></button></div></div></div></div><button type="button" class="gts-phone-close" data-close aria-label="Закрыть телефон">×</button></div>';
     root.append(this.phone);
+    this.phoneClock = this.phone.querySelector("[data-phone-clock]")!;
+    this.phoneDate = this.phone.querySelector("[data-phone-date]")!;
     this.numberInput = this.phone.querySelector("input")!;
-    this.callResult = this.phone.querySelector(".gts-call-result")!;
+    this.callResult = this.phone.querySelector("[data-call-result]")!;
     this.phone.querySelector("[data-close]")!.addEventListener("click",()=>this.togglePhone(false));
+    this.phone.querySelectorAll<HTMLButtonElement>("[data-phone-home]").forEach(button=>button.addEventListener("click",()=>this.showPhoneApp(null)));
+    this.phone.querySelectorAll<HTMLButtonElement>("[data-app]").forEach(button=>button.addEventListener("click",()=>{
+      const app = button.dataset.app;
+      if(app==="map"){this.togglePhone(false);this.mapPanel.classList.add("open");return;}
+      this.showPhoneApp(app as "dialer"|"contacts"|"info");
+    }));
     this.phone.querySelectorAll<HTMLButtonElement>("[data-service]").forEach(button=>button.addEventListener("click",()=>this.call(button.dataset.service as "police"|"ambulance"|"fire"|"taxi")));
+    this.phone.querySelectorAll<HTMLButtonElement>("[data-digit]").forEach(button=>button.addEventListener("click",()=>{
+      if(this.numberInput.value.length<12)this.numberInput.value+=button.dataset.digit??"";
+    }));
+    this.phone.querySelector("[data-phone-delete]")!.addEventListener("click",()=>{this.numberInput.value=this.numberInput.value.slice(0,-1);});
     this.phone.querySelector("[data-dial]")!.addEventListener("click",()=>this.dial());
     this.numberInput.addEventListener("keydown",event=>{if(event.key==="Enter")this.dial();});
+    this.phone.addEventListener("click",event=>{if(event.target===this.phone||((event.target as HTMLElement).classList.contains("gts-phone-stage")))this.togglePhone(false);});
     addEventListener("keydown",this.onKey);
   }
 
+  private showTutorial(mode: "vehicle" | "foot") {
+    let dismissed = false;
+    try { dismissed = localStorage.getItem("gts-tutorial-seen-v1") === "1"; } catch { dismissed = false; }
+    if (dismissed) return;
+    const text = this.tutorial.querySelector<HTMLElement>("[data-tutorial-text]")!;
+    if (mode === "vehicle") {
+      text.textContent = `${getActionKeyLabel("forward")} / ${getActionKeyLabel("backward")} — газ и тормоз · ${getActionKeyLabel("left")} / ${getActionKeyLabel("right")} — руль · ${getActionKeyLabel("handbrake")} — ручник · ${getActionKeyLabel("enterExit")} — выйти из машины.`;
+    } else {
+      text.textContent = `${getActionKeyLabel("forward")} / ${getActionKeyLabel("backward")} — движение · ${getActionKeyLabel("left")} / ${getActionKeyLabel("right")} — поворот · ${getActionKeyLabel("sprint")} — бег · зажми ЛКМ и двигай мышь, чтобы вращать камеру. Подойди к машине и нажми ${getActionKeyLabel("enterExit")}, чтобы сесть.`;
+    }
+    this.tutorial.classList.add("visible");
+  }
+
+  private onPlayerMode = (event: CustomEvent<{ mode: "vehicle" | "foot" }>) => {
+    this.showTutorial(event.detail.mode);
+  };
+
   private onKey = (event: KeyboardEvent) => {
     if (event.repeat || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
-    if (event.code === "KeyM") this.mapPanel.classList.toggle("open");
-    if (event.code === "KeyP") this.togglePhone();
+    if (event.code === "KeyM") {
+      this.togglePhone(false);
+      this.mapPanel.classList.toggle("open");
+    }
+    if (event.code === "KeyP") {
+      this.mapPanel.classList.remove("open");
+      this.togglePhone();
+    }
     if (event.code === "Escape") { this.mapPanel.classList.remove("open"); this.togglePhone(false); }
   };
 
@@ -87,8 +141,22 @@ export class GtaHud {
   }
 
   private togglePhone(force?:boolean) {
-    this.phone.classList.toggle("open",force ?? !this.phone.classList.contains("open"));
-    if(this.phone.classList.contains("open")) this.numberInput.focus();
+    const open = force ?? !this.phone.classList.contains("open");
+    this.phone.classList.toggle("open",open);
+    if(open){this.updatePhoneClock();this.showPhoneApp(null);}
+    else this.numberInput.blur();
+  }
+
+  private updatePhoneClock() {
+    const now = new Date();
+    this.phoneClock.textContent = new Intl.DateTimeFormat("ru-RU",{timeZone:"Europe/Moscow",hour:"2-digit",minute:"2-digit"}).format(now);
+    this.phoneDate.textContent = new Intl.DateTimeFormat("ru-RU",{timeZone:"Europe/Moscow",weekday:"long",day:"numeric",month:"long"}).format(now).toUpperCase();
+  }
+
+  private showPhoneApp(app:"dialer"|"contacts"|"info"|null) {
+    this.phone.querySelector(".gts-ios-home-view")?.classList.toggle("active",app===null);
+    this.phone.querySelectorAll<HTMLElement>("[data-phone-app]").forEach(view=>view.classList.toggle("active",view.dataset.phoneApp===app));
+    if(app==="dialer")this.numberInput.focus();
   }
 
   private call(type:"police"|"ambulance"|"fire"|"taxi") {
@@ -153,7 +221,7 @@ export class GtaHud {
     this.coords.textContent = `${latitude.toFixed(4)}° N  ${longitude.toFixed(4)}° E`;
     this.speed.textContent = String(position.speedKmh);
     this.money.textContent = `${Math.max(0, position.cash ?? 0).toLocaleString("ru-RU")}`;
-    this.walletHint.textContent = position.nearbyWallet ? "E · PICK UP WALLET" : position.isOnFoot && position.nearVehicle ? "E · ENTER VEHICLE" : position.isOnFoot ? "WASD · WALK  /  SHIFT · RUN  /  E · ENTER NEAR CAR" : "E · EXIT VEHICLE";
+    this.walletHint.textContent = position.nearbyWallet ? "E · PICK UP WALLET" : position.isOnFoot && position.nearVehicle ? "E · ENTER VEHICLE · DRAG MOUSE TO LOOK" : position.isOnFoot ? "WASD · WALK  /  SHIFT · RUN  /  DRAG MOUSE TO LOOK" : "E · EXIT VEHICLE";
     this.walletHint.classList.toggle("visible", !!position.nearbyWallet || !!position.isOnFoot);
     this.wanted.textContent = "★".repeat(position.stars) + "☆".repeat(5 - position.stars);
     this.wantedMessage.textContent = position.message;

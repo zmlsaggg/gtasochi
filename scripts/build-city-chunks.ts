@@ -1,4 +1,5 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { gzipSync } from "node:zlib";
 
 import { pointInFootprint, retailStyle } from "../src/world/map-style.js";
 
@@ -24,7 +25,7 @@ type Feature = {
 type OSM = { elements: OsmElement[]; coverage?: { tiles?: number; succeeded?: number; failed?: string[] } };
 
 const raw = JSON.parse(await readFile("build-data/osm-sochi.json", "utf8")) as OSM;
-const originLat = 43.5815, originLon = 39.73, chunkSize = 500;
+const originLat = 43.5815, originLon = 39.73, chunkSize = 250;
 const metresPerDegreeLon = 111320 * Math.cos(originLat * Math.PI / 180);
 const toLocal = (lat: number, lon: number): Point3 => ({
   x: (lon - originLon) * metresPerDegreeLon,
@@ -37,6 +38,55 @@ for (const element of raw.elements) {
   if (element.type === "node" && element.lat != null && element.lon != null) {
     nodes.set(element.id, toLocal(element.lat, element.lon));
   }
+}
+
+// The global physics snapshot needs road junctions and shape, not every survey vertex.
+const nodeWayUse = new Map<number, number>();
+for (const element of raw.elements) {
+  if (element.type !== "way") continue;
+  for (const id of element.nodes ?? []) nodeWayUse.set(id, (nodeWayUse.get(id) ?? 0) + 1);
+}
+
+// Iterative Ramer-Douglas-Peucker simplification, split at every shared OSM node.
+// Render chunks retain full surveyed geometry; this compact line is physics-only.
+const GRAPH_TOLERANCE = 1.0;
+function simplifyRoadPoints(ids: number[], points: Point3[]): MapPoint[] {
+  if (points.length <= 2 || ids.length !== points.length) return points.map(toMap);
+  const anchors = [0];
+  for (let i = 1; i < ids.length - 1; i++) {
+    if ((nodeWayUse.get(ids[i]) ?? 0) > 1) anchors.push(i);
+  }
+  anchors.push(points.length - 1);
+  const keep = new Uint8Array(points.length);
+  keep[0] = 1;
+  keep[points.length - 1] = 1;
+  const toleranceSq = GRAPH_TOLERANCE * GRAPH_TOLERANCE;
+  for (let span = 1; span < anchors.length; span++) {
+    const first = anchors[span - 1], last = anchors[span];
+    keep[first] = 1; keep[last] = 1;
+    const stack: Array<[number, number]> = [[first, last]];
+    while (stack.length) {
+      const [start, end] = stack.pop()!;
+      const a = points[start], b = points[end];
+      const dx = b.x - a.x, dz = b.z - a.z;
+      const lengthSq = dx * dx + dz * dz;
+      let farthest = -1, maxDistanceSq = toleranceSq;
+      for (let i = start + 1; i < end; i++) {
+        const point = points[i];
+        const t = lengthSq > 0 ? Math.max(0, Math.min(1, ((point.x - a.x) * dx + (point.z - a.z) * dz) / lengthSq)) : 0;
+        const px = a.x + dx * t, pz = a.z + dz * t;
+        const distanceSq = (point.x - px) ** 2 + (point.z - pz) ** 2;
+        if (distanceSq > maxDistanceSq) { maxDistanceSq = distanceSq; farthest = i; }
+      }
+      if (farthest >= 0) {
+        keep[farthest] = 1;
+        stack.push([start, farthest], [farthest, end]);
+      }
+    }
+  }
+  const result: MapPoint[] = [];
+  for (let i = 0; i < points.length; i++) if (keep[i]) result.push(toMap(points[i]));
+  return result;
 }
 
 const chunks = new Map<string, Feature[]>();
@@ -141,7 +191,8 @@ for (const element of raw.elements) {
     if (drivable.has(tags.highway)) {
       const onewayTag = tags.oneway ?? "";
       const oneway = onewayTag === "yes" || onewayTag === "1" || onewayTag === "true" || onewayTag === "-1";
-      const pts = onewayTag === "-1" ? [...mapPoints].reverse() : mapPoints;
+      const pts = simplifyRoadPoints(element.nodes ?? [], points);
+      if (onewayTag === "-1") pts.reverse();
       city.roads.push({
         id: element.id, pts, kind: tags.highway, width,
         name: tags.name ?? null, oneway,
@@ -282,35 +333,48 @@ for (const element of raw.elements) {
 }
 
 await mkdir("public/data", { recursive: true });
-await writeFile("public/data/city.json", JSON.stringify(city));
+// The boot snapshot contains only global simulation data. Full building footprints and
+// render-only parks/beaches already live in the compressed 250m chunk files and are streamed
+// into the collision grid only while those districts are nearby.
+const physicsCity = {
+  roads: city.roads,
+  buildings: [],
+  benches: city.benches,
+  trees: city.trees,
+  lamps: city.lamps,
+  signals: city.signals,
+  crossings: city.crossings,
+  water: city.water,
+  coastline: city.coastline
+};
+const cityJson = JSON.stringify(physicsCity);
+const cityArchive = gzipSync(cityJson, { level: 9 });
+await rm("public/data/city.json", { force: true });
+await writeFile("public/data/city.json.gz", cityArchive);
 
-// GitHub Pages has to publish every artifact file. Pack 8x8 neighbouring 500m
-// chunks into one regional JSON file, while keeping per-chunk lazy loading in-game.
-const bundleSize = 2;
-const bundles = new Map<string, Record<string, { features: Feature[] }>>();
-const chunkBundles: Record<string, string> = {};
-for (const [key, features] of chunks) {
-  const [x, z] = key.split("_").map(Number);
-  const bundleKey = `${Math.floor(x / bundleSize)}_${Math.floor(z / bundleSize)}`;
-  const bundle = bundles.get(bundleKey) ?? {};
-  bundle[key] = { features };
-  bundles.set(bundleKey, bundle);
-  chunkBundles[key] = `bundles/${bundleKey}.json`;
-}
-
+// Store each 500m chunk in its own compressed file. 2x2 regional bundles caused
+// neighbouring districts to be downloaded even when the player needed only one.
 await rm("public/data/chunks", { recursive: true, force: true });
 await rm("public/data/bundles", { recursive: true, force: true });
-await mkdir("public/data/bundles", { recursive: true });
-for (const [key, bundle] of bundles) {
-  await writeFile(`public/data/bundles/${key}.json`, JSON.stringify(bundle));
+await mkdir("public/data/chunks", { recursive: true });
+const chunkFiles: Record<string, string> = {};
+let chunkArchiveBytes = 0;
+for (const [key, features] of chunks) {
+  const archive = gzipSync(JSON.stringify({ features }), { level: 9 });
+  chunkArchiveBytes += archive.byteLength;
+  const path = `chunks/${key}.json.gz`;
+  chunkFiles[key] = path;
+  await writeFile(`public/data/${path}`, archive);
 }
+const cityBytes = Buffer.byteLength(cityJson);
 await writeFile("public/data/world-index.json", JSON.stringify({
   originLat, originLon, chunkSize, chunks: [...chunks.keys()],
-  bundles: chunkBundles, bundleSize,
+  files: chunkFiles, chunkCount: chunks.size,
+  cityBytes, cityGzipBytes: cityArchive.byteLength, chunkGzipBytes: chunkArchiveBytes,
   roads: roadCount, buildings: buildingCount, parks: parkCount, water: waterCount,
   coastSegments: coastCount, trees: treeCount, lamps: lampCount, signals: signalCount,
   pointsOfInterest: poiCount, coverage: raw.coverage ?? null
 }));
 console.log(
-  `Built Greater Sochi: ${chunks.size} chunks packed into ${bundles.size} regional files (${bundleSize}x${bundleSize} chunks each) | ${city.roads.length} road ways / ${roadCount} segments | ${buildingCount} buildings | ${treeCount} trees | ${parkCount} parks | ${waterCount} water polygons.`
+  `Built Greater Sochi: city ${(cityBytes/1048576).toFixed(1)} MB → gzip ${(cityArchive.byteLength/1048576).toFixed(1)} MB; ${chunks.size} individual chunks → ${(chunkArchiveBytes/1048576).toFixed(1)} MB gzip total | ${city.roads.length} road ways / ${roadCount} segments | ${buildingCount} buildings | ${treeCount} trees | ${parkCount} parks | ${waterCount} water polygons.`
 );
