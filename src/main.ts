@@ -102,7 +102,8 @@ document.addEventListener("visibilitychange",()=>{
  }else if(resumeAfterVisibility){
   resumeAfterVisibility = false;
   if(active && !pauseMenu?.isOpen())engine?.start();
-  if(active || starting)audio.setPaused(false);
+  // Only resume the loading/menu track if the world is still being prepared.
+  if(starting && !active)audio.setPaused(false);
  }
 });
 window.addEventListener("beforeunload",saveAuto);
