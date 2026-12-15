@@ -87,7 +87,7 @@ export class GtaHud {
     if (mode === "vehicle") {
       text.textContent = `${getActionKeyLabel("forward")} / ${getActionKeyLabel("backward")} — газ и тормоз · ${getActionKeyLabel("left")} / ${getActionKeyLabel("right")} — руль · ${getActionKeyLabel("handbrake")} — ручник · ${getActionKeyLabel("enterExit")} — выйти из машины.`;
     } else {
-      text.textContent = `${getActionKeyLabel("forward")} / ${getActionKeyLabel("backward")} — движение · ${getActionKeyLabel("left")} / ${getActionKeyLabel("right")} — поворот · ${getActionKeyLabel("sprint")} — бег. Подойди к машине и нажми ${getActionKeyLabel("enterExit")}, чтобы сесть.`;
+      text.textContent = `${getActionKeyLabel("forward")} / ${getActionKeyLabel("backward")} — движение · ${getActionKeyLabel("left")} / ${getActionKeyLabel("right")} — поворот · ${getActionKeyLabel("sprint")} — бег · зажми ЛКМ и двигай мышь, чтобы вращать камеру. Подойди к машине и нажми ${getActionKeyLabel("enterExit")}, чтобы сесть.`;
     }
     this.tutorial.classList.add("visible");
   }
@@ -185,7 +185,7 @@ export class GtaHud {
     this.coords.textContent = `${latitude.toFixed(4)}° N  ${longitude.toFixed(4)}° E`;
     this.speed.textContent = String(position.speedKmh);
     this.money.textContent = `${Math.max(0, position.cash ?? 0).toLocaleString("ru-RU")}`;
-    this.walletHint.textContent = position.nearbyWallet ? "E · PICK UP WALLET" : position.isOnFoot && position.nearVehicle ? "E · ENTER VEHICLE" : position.isOnFoot ? "WASD · WALK  /  SHIFT · RUN  /  E · ENTER NEAR CAR" : "E · EXIT VEHICLE";
+    this.walletHint.textContent = position.nearbyWallet ? "E · PICK UP WALLET" : position.isOnFoot && position.nearVehicle ? "E · ENTER VEHICLE · DRAG MOUSE TO LOOK" : position.isOnFoot ? "WASD · WALK  /  SHIFT · RUN  /  DRAG MOUSE TO LOOK" : "E · EXIT VEHICLE";
     this.walletHint.classList.toggle("visible", !!position.nearbyWallet || !!position.isOnFoot);
     this.wanted.textContent = "★".repeat(position.stars) + "☆".repeat(5 - position.stars);
     this.wantedMessage.textContent = position.message;
