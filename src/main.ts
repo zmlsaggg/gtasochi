@@ -38,7 +38,23 @@ function resumeGame(){pauseMenu?.hide();engine?.start();audio.setPaused(false);}
 async function startGame(){
  if(starting)return;starting=true;active=false;audio.stop();void audio.playLoading();
  try{
-  await new Promise<void>(resolve=>requestAnimationFrame(()=>setTimeout(resolve,0)));
+  // Give the loading screen a chance to paint, but never let a background-tab RAF
+  // suspend the entire boot sequence indefinitely.
+  await new Promise<void>(resolve=>{
+   let settled=false;let frame=0;let fallback=0;
+   const finish=()=>{
+    if(settled)return;settled=true;
+    if(frame)cancelAnimationFrame(frame);
+    if(fallback)clearTimeout(fallback);
+    document.removeEventListener("visibilitychange",onVisibility);
+    resolve();
+   };
+   const onVisibility=()=>{if(document.hidden)finish();};
+   document.addEventListener("visibilitychange",onVisibility);
+   if(!document.hidden)frame=requestAnimationFrame(finish);
+   fallback=window.setTimeout(finish,180);
+   if(document.hidden)finish();
+  });
   const load=async()=>{
    const [{Engine},{GtaHud},{RadioPlayer}]=await Promise.all([import("./core/Engine"),import("./ui/GtaHud"),import("./game/RadioPlayer")]);
    engine=new Engine(document.querySelector<HTMLCanvasElement>("#game-canvas")!);
@@ -75,5 +91,16 @@ document.addEventListener("keydown",event=>{
  event.preventDefault();event.stopImmediatePropagation();
  if(pauseMenu?.isOpen())resumeGame();else pauseGame();
 },true);
-document.addEventListener("visibilitychange",()=>{if(document.hidden)saveAuto();});
+let resumeAfterVisibility = false;
+document.addEventListener("visibilitychange",()=>{
+ if(document.hidden){
+  saveAuto();
+  // Suspend rendering/audio while hidden to avoid throttled background frames and stale delta.
+  resumeAfterVisibility = active && !pauseMenu?.isOpen();
+  if(resumeAfterVisibility){engine?.pause();audio.setPaused(true);}
+ }else if(resumeAfterVisibility){
+  resumeAfterVisibility = false;
+  if(active && !pauseMenu?.isOpen()){engine?.start();audio.setPaused(false);}
+ }
+});
 window.addEventListener("beforeunload",saveAuto);
