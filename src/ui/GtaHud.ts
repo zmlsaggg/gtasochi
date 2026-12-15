@@ -114,8 +114,14 @@ export class GtaHud {
 
   private onKey = (event: KeyboardEvent) => {
     if (event.repeat || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
-    if (event.code === "KeyM") this.mapPanel.classList.toggle("open");
-    if (event.code === "KeyP") this.togglePhone();
+    if (event.code === "KeyM") {
+      this.togglePhone(false);
+      this.mapPanel.classList.toggle("open");
+    }
+    if (event.code === "KeyP") {
+      this.mapPanel.classList.remove("open");
+      this.togglePhone();
+    }
     if (event.code === "Escape") { this.mapPanel.classList.remove("open"); this.togglePhone(false); }
   };
 
