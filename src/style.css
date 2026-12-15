@@ -68,11 +68,10 @@
 .gts-menu-bottom span:last-child{max-width:52%;text-align:right;font-size:9px;line-height:1.5}
 
 /* Dedicated city boot screen: keep the menu out of the way while the world is prepared. */
-#loading-screen{z-index:100;display:block;overflow:hidden;background:radial-gradient(ellipse at 68% 48%,#e99a6250 0,transparent 34%),linear-gradient(180deg,#302e48 0%,#8d5964 36%,#e18b62 58%,#253b43 59%,#0a171c 100%);color:#fff}
+#loading-screen{z-index:100;display:block;overflow:hidden;background:#101719;color:#fff}
 #loading-screen:before{content:"";position:absolute;inset:0;background:linear-gradient(180deg,transparent 48%,#071014a8 100%),radial-gradient(ellipse at 26% 62%,#ffc77a55,transparent 34%);pointer-events:none}
-.loading-scene{position:absolute;inset:0;background:linear-gradient(165deg,transparent 0 42%,#182c35 42.2% 49%,transparent 49.2%),linear-gradient(174deg,transparent 0 48%,#203b43 48.2% 56%,transparent 56.2%),repeating-linear-gradient(90deg,transparent 0 3.2%,#14242d 3.25% 4.1%,transparent 4.2% 5.7%);opacity:.72;mask-image:linear-gradient(180deg,transparent 18%,#000 46%,#000 100%)}
-.loading-scene:before{content:"";position:absolute;left:-5%;right:-5%;bottom:16%;height:28%;background:repeating-linear-gradient(90deg,transparent 0 3%,#101e24 3.1% 4.2%,transparent 4.3% 6.1%),linear-gradient(180deg,#253b40,#0c171c);clip-path:polygon(0 42%,5% 38%,8% 52%,13% 26%,17% 40%,21% 15%,25% 43%,30% 31%,34% 50%,39% 20%,44% 42%,50% 12%,56% 45%,61% 28%,67% 49%,72% 18%,77% 40%,82% 25%,88% 48%,93% 20%,100% 40%,100% 100%,0 100%)}
-.loading-scene:after{content:"";position:absolute;width:clamp(110px,18vw,240px);height:clamp(110px,18vw,240px);border-radius:50%;left:23%;top:32%;background:#ffc77a;box-shadow:0 0 55px 24px #f7a76b55;opacity:.9}
+.loading-scene{position:absolute;inset:0;background:linear-gradient(90deg,rgba(5,9,12,.32),rgba(5,9,12,.06) 62%,rgba(5,9,12,.12)),url("../gts-sochi-loading.webp") center center / cover no-repeat;opacity:1;mask-image:none}
+.loading-scene:before,.loading-scene:after{display:none;content:none}
 .loading-content{position:absolute;left:clamp(24px,8vw,120px);bottom:clamp(86px,14vh,150px);width:min(580px,82vw);z-index:1;text-shadow:0 3px 18px #000b}
 .loading-eyebrow,.loading-subtitle,.loading-footer{font:10px 'Roboto Mono',monospace;letter-spacing:.28em;color:#f3d6b4}
 #loading-screen .loading-title{font-size:clamp(34px,7vw,78px);font-weight:700;letter-spacing:-.045em;line-height:.95;margin:14px 0 8px}
