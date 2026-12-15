@@ -246,8 +246,13 @@ export class ChunkManager {
         }
       }
 
+      const startupRing = this.startup;
       await Promise.all(tasks);
       if (this.disposed) return;
+      if (startupRing) {
+        this.progressCallback?.("Квартал собран · завершаем подключение геометрии…");
+        await yieldToBrowser();
+      }
       // The player may have driven into another chunk while this ring was loading.
       // In that case, keep the old visible ring and load directly around the newest position.
       if (this.target !== target) continue;
@@ -257,12 +262,17 @@ export class ChunkManager {
       this.startup = false;
       this.deferredRingPending = false;
       forceCurrent = false;
+      if (startupRing) {
+        this.progressCallback?.("Обновляем видимость стартового района…");
+        await yieldToBrowser();
+      }
       this.refreshVisibility();
+      if (startupRing) {
+        this.progressCallback?.("Очищаем временные объекты района…");
+        await yieldToBrowser();
+      }
       this.prune();
     }
-
-    this.refreshVisibility();
-    this.prune();
   }
 
   private async load(id: string) {
@@ -359,6 +369,7 @@ export class ChunkManager {
         this.scene.add(group);
         group.visible = this.isVisible(id);
         this.progressCallback?.(`Квартал ${chunkKey} готов · ${count.toLocaleString("ru-RU")} объектов`);
+        await yieldToBrowser();
       });
     } catch (error) {
       if (!this.disposed) {

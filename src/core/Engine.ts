@@ -10,7 +10,7 @@ import { configureTerrain, surfaceHeight, surfaceNormal } from "../lux/world/ter
 import { setGroundSampler, setNormalSampler } from "../lux/world/ground.js";
 import { roadUnder } from "../lux/game/car.js";
 import { makeCar } from "../lux/render/car.js";
-import { createSignals } from "../lux/game/signals.js";
+import { createSignalsAsync } from "../lux/game/signals.js";
 import { createTraffic } from "../lux/game/traffic.js";
 import { createPolice } from "../lux/game/police.js";
 import { createPedestrians } from "../lux/game/pedestrians.js";
@@ -233,7 +233,7 @@ export class Engine {
 
     progress("Синхронизируем светофоры и перекрёстки…");
     await new Promise<void>(resolve => setTimeout(resolve, 0));
-    this.signals = createSignals(this.world);
+    this.signals = await createSignalsAsync(this.world, progress);
     (this.world as any).signalState = this.signals;
 
     progress(`Создаём пешеходов · ${population.pedestrians} активных…`);
