@@ -441,7 +441,7 @@ export class Player {
       updateCarVisual(this.visual, this.simulation, dt);
       const h = groundAt(this.footX, this.footY);
       this.pedestrian.position.set(this.footX, h, -this.footY);
-      this.pedestrian.rotation.y = -this.footHeading + Math.PI / 2;
+      this.pedestrian.rotation.y = this.footHeading + Math.PI / 2;
       const swing = Math.sin(this.walkPhase) * (this.keys.size ? 0.48 : 0.04);
       for (const part of this.pedestrian.children) {
         if (part.name === "leftLeg" || part.name === "rightArm") part.rotation.x = swing;
