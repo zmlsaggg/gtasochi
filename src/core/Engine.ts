@@ -8,12 +8,12 @@ import { SkidMarks } from "../game/SkidMarks";
 import { ChunkManager } from "./ChunkManager";
 import { TerrainBuilder } from "../world/TerrainBuilder";
 import { Player } from "../entities/Player";
-import { buildWorld } from "../lux/world/model.js";
+import { buildWorldAsync } from "../lux/world/model.js";
 import { configureTerrain, surfaceHeight, surfaceNormal } from "../lux/world/terrain.js";
 import { setGroundSampler, setNormalSampler } from "../lux/world/ground.js";
 import { roadUnder } from "../lux/game/car.js";
 import { makeCar } from "../lux/render/car.js";
-import { createSignals } from "../lux/game/signals.js";
+import { createSignalsAsync } from "../lux/game/signals.js";
 import { createTraffic } from "../lux/game/traffic.js";
 import { createPolice } from "../lux/game/police.js";
 import { createPedestrians } from "../lux/game/pedestrians.js";
@@ -29,9 +29,12 @@ type CityData = {
   trees?: [number, number][];
   lamps?: [number, number][];
   signals?: [number, number][];
+  crossings?: [number, number][];
+  water?: [number, number][][];
+  coastline?: [number, number][][];
 };
 
-type SochiWorld = ReturnType<typeof buildWorld>;
+type SochiWorld = Awaited<ReturnType<typeof buildWorldAsync>>;
 const installGroundSampler = setGroundSampler as unknown as (fn: (x: number, y: number, reference?: number) => number) => void;
 const installNormalSampler = setNormalSampler as unknown as (fn: (x: number, y: number, reference?: number) => { x: number; y: number; z: number }) => void;
 export type GameHudState = WorldPosition & {
@@ -105,7 +108,8 @@ export class Engine {
   private weapons: WeaponSystem;
   private spawn: { x: number; y: number; heading: number } | null = null;
   private clockSeconds = 0;
-  private gameHours = 19.2;
+  // Start in late golden hour; the full day/night cycle still advances during play.
+  private gameHours = 17.25;
   private cash = 250;
   private wallets: Array<{x:number;y:number;value:number;mesh:THREE.Mesh}> = [];
   private walletPickupRequested = false;
@@ -114,10 +118,17 @@ export class Engine {
   constructor(canvas: HTMLCanvasElement) {
     this.scene.background = new THREE.Color(0x9bbbc1);
     this.scene.fog = new THREE.Fog(0x9bbbc1, 1000, 4200);
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(boundedPixelRatio(innerWidth,innerHeight,devicePixelRatio,this.quality));
+    const mobileRenderer = matchMedia("(max-width: 760px), (pointer: coarse)").matches ||
+      (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4);
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: !mobileRenderer,
+      powerPreference: mobileRenderer ? "low-power" : "high-performance"
+    });
+    const initialPixelRatio = boundedPixelRatio(innerWidth, innerHeight, devicePixelRatio, this.quality);
+    this.renderer.setPixelRatio(mobileRenderer ? Math.min(1, initialPixelRatio) : initialPixelRatio);
     this.renderer.setSize(innerWidth, innerHeight);
-    this.renderer.domElement.addEventListener("webglcontextlost",this.onContextLost);
+    this.renderer.domElement.addEventListener("webglcontextlost", this.onContextLost);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -126,7 +137,7 @@ export class Engine {
     this.environmentTarget = createCoastalEnvironment(this.renderer);
     this.scene.environment = this.environmentTarget.texture;
     this.scene.environmentIntensity = .65;
-    this.player = new Player(this.camera);
+    this.player = new Player(this.camera, canvas);
     this.weapons = new WeaponSystem(this.scene, this.player.object, (origin, direction, range, kind) => {
       // Only firearm use escalates wanted level; fists, knuckles and the bat remain melee.
       if (kind === "firearm") {
@@ -147,14 +158,18 @@ export class Engine {
   private onContextLost = (event: Event) => {
     event.preventDefault();
     this.pause();
-    if(document.getElementById("gts-gpu-error")) return;
-    const panel=document.createElement("div"); panel.id="gts-gpu-error";
-    panel.setAttribute("role","alert");
-    panel.style.cssText="position:fixed;inset:0;z-index:1000;background:#141713ed;color:#eee7d2;display:grid;place-content:center;text-align:center;padding:24px;gap:20px";
-    const message=document.createElement("p");
-    message.textContent="Видеокарта сбросила 3D-контекст. Игра остановлена. Вернитесь в меню и выберите более низкое качество графики.";
-    const button=document.createElement("button");button.textContent="Вернуться в меню";
-    button.onclick=()=>location.reload();panel.append(message,button);document.body.append(panel);
+    if (document.getElementById("gts-gpu-error")) return;
+    const panel = document.createElement("div");
+    panel.id = "gts-gpu-error";
+    panel.setAttribute("role", "alert");
+    panel.style.cssText = "position:fixed;inset:0;z-index:1000;background:#141713ed;color:#eee7d2;display:grid;place-content:center;text-align:center;padding:24px;gap:20px";
+    const message = document.createElement("p");
+    message.textContent = "Видеокарта сбросила 3D-контекст. Игра остановлена. Вернитесь в меню и выберите более низкое качество графики.";
+    const button = document.createElement("button");
+    button.textContent = "Вернуться в меню";
+    button.onclick = () => location.reload();
+    panel.append(message, button);
+    document.body.append(panel);
   };
 
   private onEconomyKey = (event: KeyboardEvent) => {
@@ -171,19 +186,25 @@ export class Engine {
     progress("Получаем снимок города в фоновом потоке…");
     const city = await new Promise<CityData>((resolve,reject)=>{
       const worker=new Worker(new URL("../workers/city-data.worker.ts",import.meta.url),{type:"module"});
-      const timeout=window.setTimeout(()=>{worker.terminate();reject(new Error("Загрузка карты превысила 45 секунд. Проверьте соединение и попробуйте ещё раз."));},45000);
-      worker.onmessage=(event:MessageEvent<{ok:boolean;city?:CityData;error?:string}>)=>{
-        clearTimeout(timeout);worker.terminate();
-        if(event.data.ok&&event.data.city)resolve(event.data.city);
-        else reject(new Error("Не удалось разобрать базу города: "+(event.data.error??"неизвестная ошибка")));
+      const timeout=window.setTimeout(()=>{worker.terminate();reject(new Error("Загрузка карты превысила 120 секунд. Проверьте соединение и попробуйте ещё раз."));},120000);
+      worker.onmessage=(event:MessageEvent<{type?:"progress";message?:string;ok?:boolean;city?:CityData;error?:string}>)=>{
+        const data=event.data;
+        // Progress messages are not terminal: keep the Worker alive until it returns the parsed city.
+        if(data?.type==="progress"){
+          if(data.message)progress(data.message);
+          return;
+        }
+        clearTimeout(timeout);
+        worker.terminate();
+        if(data?.ok&&data.city)resolve(data.city);
+        else reject(new Error("Не удалось разобрать базу города: "+(data?.error??"фоновый обработчик вернул пустой ответ")));
       };
       worker.onerror=event=>{clearTimeout(timeout);worker.terminate();reject(new Error("Фоновый обработчик карты завершился с ошибкой: "+event.message));};
-      worker.postMessage({url:`${base}data/city.json`});
+      worker.postMessage({url:`${base}data/city.json.gz`});
     });
-    progress("Город загружен в фоне. Строим дорожный граф и коллизии…");
-    progress("Связываем перекрёстки и рассчитываем коллизии…");
-    await new Promise<void>(resolve => setTimeout(resolve, 0));
-    this.world = buildWorld(city);
+    progress("Архив карты загружен. Собираем дорожный граф…");
+    this.world = await buildWorldAsync(city, null, message => progress(message));
+    progress("Настраиваем высоты дорог, мостов и рельефа…");
     configureTerrain(this.world);
 
     // Every moving system and the ground renderer share the same ground/bridge height and normal.
@@ -194,21 +215,29 @@ export class Engine {
     // inside the carriageway are excluded in both systems, so an OSM survey point cannot become
     // an invisible roadblock.
     const props: Array<{ x: number; y: number; kind: string }> = [];
+    let indexed = 0;
     for (const [x, y] of city.trees ?? []) {
       if (!this.world.onRoad(x, y, 0.25)) props.push({ x, y, kind: "tree" });
+      if (++indexed % 512 === 0) { progress("Регистрируем деревья и фонари…"); await new Promise<void>(resolve => setTimeout(resolve, 0)); }
     }
     for (const [x, y] of city.lamps ?? []) {
       if (!this.world.onRoad(x, y, 0.15)) props.push({ x, y, kind: "lamp" });
+      if (++indexed % 512 === 0) { progress("Регистрируем деревья и фонари…"); await new Promise<void>(resolve => setTimeout(resolve, 0)); }
     }
     this.world.registerProps(props);
     // Register once from canonical data, not from streamed meshes (no duplicates on revisits).
-    for (const [x,y] of city.benches ?? []) this.world.registerProps(benchColliders(x,y));
+    for (const [x,y] of city.benches ?? []) {
+      this.world.registerProps(benchColliders(x,y));
+      if (++indexed % 256 === 0) { progress("Готовим коллизии уличной мебели…"); await new Promise<void>(resolve => setTimeout(resolve, 0)); }
+    }
+    let bridgeSegments = 0;
     for (const road of city.roads) {
       if (!road.bridge || road.tunnel) continue;
       for (let i=1; i<road.pts.length; i++) {
         const a=road.pts[i-1], b=road.pts[i];
         this.world.registerProps(railColliders({x:a[0],z:-a[1]}, {x:b[0],z:-b[1]}, road.width ?? 5,
           (x: number,z: number) => surfaceHeight(x,z)));
+        if (++bridgeSegments % 128 === 0) { progress("Готовим ограждения мостов…"); await new Promise<void>(resolve => setTimeout(resolve, 0)); }
       }
     }
     this.player.setWorld(this.world);
@@ -220,18 +249,38 @@ export class Engine {
     this.spawn = spawn;
     this.player.setSpawn(spawn.x, -spawn.y, spawn.heading);
     progress("Прокладываем ближайшие улицы и собираем видимые здания…");
-    const count = await this.chunks.loadAround(this.player.position);
+    const count = await this.chunks.loadAround(this.player.position, message => progress(message));
 
-    progress("Запускаем городской трафик, светофоры и пешеходов…");
-    this.signals = createSignals(this.world);
+    // Give mobile browsers a smaller active population. The full city remains available;
+    // only nearby ambient agents are capped to fit mobile CPU/GPU and memory budgets.
+    const mobile = matchMedia("(max-width: 760px), (pointer: coarse)").matches ||
+      (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4);
+    const population = mobile
+      ? { pedestrians: 90, traffic: 36, police: 8 }
+      : { pedestrians: 260, traffic: 100, police: 24 };
+
+    progress("Синхронизируем светофоры и перекрёстки…");
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    this.signals = await createSignalsAsync(this.world, progress);
     (this.world as any).signalState = this.signals;
-    this.crowd = createPedestrians(this.world, this.scene, this.signals);
-    this.police = createPolice(this.world, this.scene, makeCar, this.signals);
-    this.traffic = createTraffic(this.world, this.scene, this.signals);
+
+    progress(`Создаём пешеходов · ${population.pedestrians} активных…`);
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    this.crowd = await createPedestrians(this.world, this.scene, this.signals, { count: population.pedestrians, centerX: this.player.position.x, centerY: -this.player.position.z, onProgress: progress });
+
+    progress(`Расставляем городскую полицию · ${population.police} экипажей…`);
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    this.police = createPolice(this.world, this.scene, makeCar, this.signals, { standingCount: population.police });
+
+    progress(`Заполняем улицы трафиком · ${population.traffic} машин…`);
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    this.traffic = createTraffic(this.world, this.scene, this.signals, { count: population.traffic });
+
     this.vehicleBodies = createVehicleBodies(this.player.state, this.traffic, this.police);
     this.services = createServices(this.world, this.scene, makeCar);
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
 
-    progress(`Большой Сочи готов · ${count.toLocaleString("ru-RU")} объектов загружено`);
+    progress(`Стартовый район открыт · ${count.toLocaleString("ru-RU")} объектов · соседние кварталы подгружаются в фоне`);
     progress("WASD — ехать · Space — ручник · C — камера сверху · колесо — зум");
   }
 
@@ -243,9 +292,11 @@ export class Engine {
     this.quality = quality;
     this.rayTracing = rayTracing;
     this.atmosphere.setQuality(quality);
-    const ratio = boundedPixelRatio(innerWidth,innerHeight,devicePixelRatio,quality,this.renderBudget.scale);
-    this.renderer.setPixelRatio(ratio);
-    this.renderer.shadowMap.enabled = quality !== "low" || rayTracing;
+    const mobile = matchMedia("(max-width: 760px), (pointer: coarse)").matches ||
+      (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4);
+    const budgetedRatio = boundedPixelRatio(innerWidth, innerHeight, devicePixelRatio, quality, this.renderBudget.scale);
+    this.renderer.setPixelRatio(mobile ? Math.min(1, budgetedRatio) : budgetedRatio);
+    this.renderer.shadowMap.enabled = !mobile && (quality !== "low" || rayTracing);
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.shadowMap.autoUpdate = true;
 
@@ -286,8 +337,10 @@ export class Engine {
     this.pause();
     removeEventListener("resize", this.resize);
     removeEventListener("keydown", this.onEconomyKey);
-    this.renderer.domElement.removeEventListener("webglcontextlost",this.onContextLost);
+    this.renderer.domElement.removeEventListener("webglcontextlost", this.onContextLost);
+    this.scene.environment = null;
     this.environmentTarget?.dispose();
+    this.chunks.dispose();
     this.player.destroy();
     this.renderer.dispose();
   }
@@ -295,7 +348,7 @@ export class Engine {
   private frame = () => {
     const rawDelta = this.clock.getDelta();
     const dt = Math.min(rawDelta, 0.05);
-    if(this.renderBudget.record(rawDelta)) this.setGraphicsQuality(this.quality);
+    if (this.renderBudget.record(rawDelta)) this.setGraphicsQuality(this.quality);
     this.gameHours = (this.gameHours + dt / 60) % 24;
     this.clockSeconds += dt;
 
@@ -318,9 +371,11 @@ export class Engine {
       mesh.rotation.y = ((ped.x + ped.y) * 0.07) % Math.PI;
       this.scene.add(mesh);
       this.wallets.push({ x: ped.x, y: ped.y, value, mesh });
-      if(this.wallets.length>256){
-        const oldest=this.wallets.shift()!;this.scene.remove(oldest.mesh);
-        oldest.mesh.geometry.dispose();(oldest.mesh.material as THREE.Material).dispose();
+      if (this.wallets.length > 256) {
+        const oldest = this.wallets.shift()!;
+        this.scene.remove(oldest.mesh);
+        oldest.mesh.geometry.dispose();
+        (oldest.mesh.material as THREE.Material).dispose();
       }
     }
     let nearbyWallet = false;
@@ -366,7 +421,7 @@ export class Engine {
     this.player.updatePresentation(dt);
     const playerPosition = this.player.position;
     TerrainBuilder.update(playerPosition.x, playerPosition.z);
-    void this.chunks.update(playerPosition);
+    void this.chunks.update(playerPosition).catch(error => console.warn("Chunk streaming update failed", error));
     this.traffic.render(this.player.cameraEye);
     this.crowd.render(this.player.cameraEye);
     const latestService = [...this.services.active].reverse().find((service: any) => service.status !== "finished");
@@ -390,7 +445,7 @@ export class Engine {
     this.atmosphere.update(this.gameHours, this.camera.position, this.player.isOnFoot ? this.player.pedestrian.position : this.player.object.position);
     this.skidMarks.update(car.x, car.y, car.heading, this.player.object.position.y,
       this.quality !== "low" && !this.player.isOnFoot && this.player.isDrifting && this.player.speedKmh > 18 && !car.inWater && !car.airborne);
-    this.scene.environmentIntensity = THREE.MathUtils.lerp(.12,.65,1-nightFactor(this.gameHours));
+    this.scene.environmentIntensity = THREE.MathUtils.lerp(.12, .65, 1 - nightFactor(this.gameHours));
     updateWater(this.clockSeconds);
     this.renderer.render(this.scene, this.camera);
   };
