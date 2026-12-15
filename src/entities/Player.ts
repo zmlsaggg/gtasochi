@@ -33,14 +33,22 @@ export class Player {
   private footY = 0;
   private footHeading = 0;
   private footCameraDistance = 5.2;
+  private footCameraActualDistance = 5.2;
+  private footCameraOrbitOffset = 0;
+  private footCameraPitch = 0.24;
   private footCameraReady = false;
+  private footCameraDragging = false;
+  private lastPointer = { x: 0, y: 0 };
+  private footLookTarget = new THREE.Vector3();
   private walkPhase = 0;
+  private canvas: HTMLCanvasElement;
   private visual: any;
   private keys = new Set<string>();
   private sensitivity = 1;
 
-  constructor(camera: THREE.PerspectiveCamera) {
+  constructor(camera: THREE.PerspectiveCamera, canvas: HTMLCanvasElement) {
     this.camera = camera;
+    this.canvas = canvas;
     this.object = makeCar(0xb72d25);
     this.visual = createCarVisual(this.object);
     this.buildPedestrian();
@@ -51,6 +59,11 @@ export class Player {
     addEventListener("keyup", this.onKeyUp);
     addEventListener("blur", this.clearKeys);
     addEventListener("wheel", this.onWheel, { passive: false });
+    canvas.addEventListener("pointerdown", this.onFootPointerDown);
+    canvas.addEventListener("pointermove", this.onFootPointerMove);
+    canvas.addEventListener("pointerup", this.onFootPointerUp);
+    canvas.addEventListener("pointercancel", this.onFootPointerUp);
+    canvas.addEventListener("lostpointercapture", this.onFootPointerUp);
   }
 
   private onKeyDown = (event: KeyboardEvent) => {
@@ -68,16 +81,121 @@ export class Player {
   };
 
   private buildPedestrian() {
-    const skin = new THREE.MeshStandardMaterial({ color: 0xc98e69, roughness: 0.9 });
-    const jacket = new THREE.MeshStandardMaterial({ color: 0x283c48, roughness: 0.95 });
-    const pants = new THREE.MeshStandardMaterial({ color: 0x25282b, roughness: 0.95 });
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.23, 0.55, 4, 8), jacket); body.position.y = 1.02; body.castShadow = true;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 12, 10), skin); head.position.y = 1.48; head.castShadow = true;
-    const leftLeg = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.42, 3, 6), pants); leftLeg.position.set(-0.12, 0.48, 0); leftLeg.name = "leftLeg";
-    const rightLeg = leftLeg.clone(); rightLeg.position.x = 0.12; rightLeg.name = "rightLeg";
-    const leftArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.38, 3, 6), jacket); leftArm.position.set(-0.29, 1.02, 0); leftArm.name = "leftArm";
-    const rightArm = leftArm.clone(); rightArm.position.x = 0.29; rightArm.name = "rightArm";
-    this.pedestrian.add(body, head, leftLeg, rightLeg, leftArm, rightArm);
+    // A readable, roughly human-proportioned pedestrian assembled from lightweight meshes.
+    // The face points along local +Z, matching the character's movement orientation.
+    const skin = new THREE.MeshStandardMaterial({ color: 0xc98d68, roughness: 0.88 });
+    const skinShadow = new THREE.MeshStandardMaterial({ color: 0x9d624c, roughness: 0.92 });
+    const jacket = new THREE.MeshStandardMaterial({ color: 0x315269, roughness: 0.92 });
+    const jacketDark = new THREE.MeshStandardMaterial({ color: 0x192f3d, roughness: 0.96 });
+    const shirt = new THREE.MeshStandardMaterial({ color: 0xd5d0bd, roughness: 0.95 });
+    const pants = new THREE.MeshStandardMaterial({ color: 0x252b34, roughness: 0.96 });
+    const shoes = new THREE.MeshStandardMaterial({ color: 0x171b20, roughness: 0.88 });
+    const hair = new THREE.MeshStandardMaterial({ color: 0x29211e, roughness: 0.96 });
+    const eyeWhite = new THREE.MeshStandardMaterial({ color: 0xf0e9dc, roughness: 0.55 });
+    const eyeDark = new THREE.MeshStandardMaterial({ color: 0x34251f, roughness: 0.6 });
+    const mouth = new THREE.MeshStandardMaterial({ color: 0x75463d, roughness: 0.9 });
+
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.38, 6, 12), jacket);
+    torso.position.y = 1.04;
+    torso.castShadow = true;
+    torso.receiveShadow = true;
+
+    const shirtPanel = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.31, 0.018), shirt);
+    shirtPanel.position.set(0, 1.08, 0.218);
+    const zipper = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.31, 0.012), jacketDark);
+    zipper.position.set(0, 1.08, 0.232);
+    const collarLeft = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.09, 0.07), jacketDark);
+    collarLeft.position.set(-0.075, 1.27, 0.14);
+    collarLeft.rotation.z = -0.25;
+    const collarRight = collarLeft.clone();
+    collarRight.position.x = 0.075;
+    collarRight.rotation.z = 0.25;
+
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.085, 0.16, 12), skin);
+    neck.position.y = 1.34;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.165, 20, 16), skin);
+    head.scale.set(0.93, 1.13, 0.96);
+    head.position.set(0, 1.535, 0.015);
+    head.castShadow = true;
+
+    const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.17, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.62), hair);
+    hairCap.scale.set(0.98, 1.05, 0.98);
+    hairCap.position.set(0, 1.565, -0.005);
+    const backHair = new THREE.Mesh(new THREE.SphereGeometry(0.15, 14, 10), hair);
+    backHair.scale.set(0.98, 0.78, 0.62);
+    backHair.position.set(0, 1.49, -0.075);
+
+    const leftEar = new THREE.Mesh(new THREE.SphereGeometry(0.043, 10, 8), skin);
+    leftEar.scale.set(0.72, 1, 0.7);
+    leftEar.position.set(-0.15, 1.53, 0.015);
+    const rightEar = leftEar.clone();
+    rightEar.position.x = 0.15;
+
+    const leftEye = new THREE.Mesh(new THREE.SphereGeometry(0.025, 10, 8), eyeWhite);
+    leftEye.scale.set(1, 0.8, 0.5);
+    leftEye.position.set(-0.057, 1.56, 0.155);
+    const rightEye = leftEye.clone();
+    rightEye.position.x = 0.057;
+    const leftPupil = new THREE.Mesh(new THREE.SphereGeometry(0.012, 8, 6), eyeDark);
+    leftPupil.position.set(-0.057, 1.558, 0.17);
+    const rightPupil = leftPupil.clone();
+    rightPupil.position.x = 0.057;
+
+    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.052, 0.012, 0.018), hair);
+    brow.position.set(-0.057, 1.598, 0.151);
+    brow.rotation.z = -0.08;
+    const rightBrow = brow.clone();
+    rightBrow.position.x = 0.057;
+    rightBrow.rotation.z = 0.08;
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.026, 10, 8), skinShadow);
+    nose.scale.set(0.75, 0.8, 1.1);
+    nose.position.set(0, 1.525, 0.174);
+    const mouthLine = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.009, 0.012), mouth);
+    mouthLine.position.set(0, 1.475, 0.158);
+
+    const makeLimb = (name: string, side: number, arm: boolean) => {
+      const pivot = new THREE.Group();
+      pivot.name = name;
+      if (arm) {
+        pivot.position.set(side * 0.27, 1.235, 0);
+        const sleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.073, 0.34, 5, 10), jacket);
+        sleeve.position.y = -0.19;
+        sleeve.castShadow = true;
+        const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.068, 0.08, 10), jacketDark);
+        cuff.position.y = -0.36;
+        const hand = new THREE.Mesh(new THREE.SphereGeometry(0.064, 10, 8), skin);
+        hand.position.y = -0.435;
+        pivot.add(sleeve, cuff, hand);
+      } else {
+        pivot.position.set(side * 0.115, 0.69, 0);
+        const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.078, 0.35, 5, 10), pants);
+        leg.position.y = -0.245;
+        leg.castShadow = true;
+        const knee = new THREE.Mesh(new THREE.SphereGeometry(0.078, 10, 8), pants);
+        knee.position.y = -0.37;
+        const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.105, 0.29), shoes);
+        shoe.position.set(0, -0.55, 0.065);
+        shoe.castShadow = true;
+        const sole = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.025, 0.295), jacketDark);
+        sole.position.set(0, -0.607, 0.065);
+        pivot.add(leg, knee, shoe, sole);
+      }
+      return pivot;
+    };
+
+    const leftArm = makeLimb("leftArm", -1, true);
+    const rightArm = makeLimb("rightArm", 1, true);
+    const leftLeg = makeLimb("leftLeg", -1, false);
+    const rightLeg = makeLimb("rightLeg", 1, false);
+    const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.31, 0.4, 0.14), jacketDark);
+    backpack.position.set(0, 1.06, -0.19);
+    backpack.castShadow = true;
+
+    this.pedestrian.add(
+      backpack, torso, shirtPanel, zipper, collarLeft, collarRight, neck, head,
+      hairCap, backHair, leftEar, rightEar, leftEye, rightEye, leftPupil,
+      rightPupil, brow, rightBrow, nose, mouthLine, leftArm, rightArm, leftLeg, rightLeg
+    );
     this.pedestrian.visible = false;
   }
 
@@ -90,6 +208,10 @@ export class Player {
       this.footX = exit[0];
       this.footY = exit[1];
       this.footHeading = this.simulation.heading;
+      this.footCameraOrbitOffset = 0;
+      this.footCameraPitch = 0.24;
+      this.footCameraActualDistance = this.footCameraDistance;
+      this.footCameraDragging = false;
       this.keys.clear();
       this.footCameraReady = false;
     } else {
@@ -133,29 +255,91 @@ export class Player {
     if (moving) {
       const speed = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight") ? 5.0 : 2.7;
       const length = Math.hypot(forward, side) || 1;
-      const f = forward / length, s = side / length;
-      const dx = (Math.cos(this.footHeading) * f + Math.cos(this.footHeading + Math.PI/2) * s) * speed * dt;
-      const dy = (Math.sin(this.footHeading) * f + Math.sin(this.footHeading + Math.PI/2) * s) * speed * dt;
+      const f = forward / length, strafe = side / length;
+      const dx = (Math.cos(this.footHeading) * f + Math.cos(this.footHeading + Math.PI / 2) * strafe) * speed * dt;
+      const dy = (Math.sin(this.footHeading) * f + Math.sin(this.footHeading + Math.PI / 2) * strafe) * speed * dt;
+      const beforeX = this.footX, beforeY = this.footY;
       if (this.canWalk(this.footX + dx, this.footY)) this.footX += dx;
       if (this.canWalk(this.footX, this.footY + dy)) this.footY += dy;
-      this.footHeading = Math.atan2(dy || Math.sin(this.footHeading), dx || Math.cos(this.footHeading));
-      this.walkPhase += dt * (speed > 3 ? 11 : 7);
+      const actualX = this.footX - beforeX, actualY = this.footY - beforeY;
+      if (Math.hypot(actualX, actualY) > 0.0005) {
+        const wantedHeading = Math.atan2(actualY, actualX);
+        const delta = Math.atan2(Math.sin(wantedHeading - this.footHeading), Math.cos(wantedHeading - this.footHeading));
+        this.footHeading += delta * (1 - Math.exp(-12 * dt));
+        this.walkPhase += dt * (speed > 3 ? 11 : 7);
+      }
     }
   }
 
   private updateFootCamera(dt: number) {
-    let dist = this.footCameraDistance;
-    let camX = this.footX - Math.cos(this.footHeading) * dist;
-    let camY = this.footY - Math.sin(this.footHeading) * dist;
-    while (dist > 1.6 && !this.canWalk(camX, camY)) { dist -= 0.6; camX = this.footX - Math.cos(this.footHeading) * dist; camY = this.footY - Math.sin(this.footHeading) * dist; }
-    const tx = camX, tz = -camY;
+    const yaw = this.footHeading + this.footCameraOrbitOffset;
+    let safeDistance = this.footCameraDistance;
+    let camX = this.footX - Math.cos(yaw) * safeDistance;
+    let camY = this.footY - Math.sin(yaw) * safeDistance;
+    while (safeDistance > 1.6 && !this.canWalk(camX, camY)) {
+      safeDistance = Math.max(1.6, safeDistance - 0.45);
+      camX = this.footX - Math.cos(yaw) * safeDistance;
+      camY = this.footY - Math.sin(yaw) * safeDistance;
+    }
+
     const ground = groundAt(camX, camY);
-    const k = 1 - Math.exp(-7 * dt);
-    if (!this.footCameraReady) { this.camera.position.set(tx, ground + 3.0, tz); this.footCameraReady = true; }
-    else { this.camera.position.x += (tx - this.camera.position.x) * k; this.camera.position.y += (ground + 2.35 - this.camera.position.y) * k; this.camera.position.z += (tz - this.camera.position.z) * k; }
-    this.camera.up.set(0,1,0);
-    this.camera.lookAt(this.footX + Math.cos(this.footHeading)*1.2, ground + 1.15, -(this.footY + Math.sin(this.footHeading)*1.2));
+    const targetPosition = new THREE.Vector3(
+      camX,
+      ground + 1.15 + safeDistance * Math.tan(this.footCameraPitch),
+      -camY
+    );
+    const lookTarget = new THREE.Vector3(
+      this.footX + Math.cos(yaw) * 1.15,
+      groundAt(this.footX, this.footY) + 1.12,
+      -(this.footY + Math.sin(yaw) * 1.15)
+    );
+    const positionEase = 1 - Math.exp(-10 * dt);
+    const targetEase = 1 - Math.exp(-13 * dt);
+    const distanceEase = 1 - Math.exp(-12 * dt);
+
+    if (!this.footCameraReady) {
+      this.camera.position.copy(targetPosition);
+      this.footLookTarget.copy(lookTarget);
+      this.footCameraActualDistance = safeDistance;
+      this.footCameraReady = true;
+    } else {
+      this.footCameraActualDistance += (safeDistance - this.footCameraActualDistance) * distanceEase;
+      this.camera.position.lerp(targetPosition, positionEase);
+      this.footLookTarget.lerp(lookTarget, targetEase);
+    }
+
+    // Smooth both the camera position and its look target. Updating only one caused the
+    // violent yaw jitter when the pedestrian changed direction or crossed uneven terrain.
+    this.camera.up.set(0, 1, 0);
+    this.camera.lookAt(this.footLookTarget);
   }
+
+  private onFootPointerDown = (event: PointerEvent) => {
+    if (!this.onFoot || (event.pointerType === "mouse" && event.button !== 0)) return;
+    this.footCameraDragging = true;
+    this.lastPointer.x = event.clientX;
+    this.lastPointer.y = event.clientY;
+    event.preventDefault();
+    try { this.canvas.setPointerCapture(event.pointerId); } catch { /* Capture may be unavailable in older browsers. */ }
+  };
+
+  private onFootPointerMove = (event: PointerEvent) => {
+    if (!this.onFoot || !this.footCameraDragging) return;
+    const dx = event.clientX - this.lastPointer.x;
+    const dy = event.clientY - this.lastPointer.y;
+    this.lastPointer.x = event.clientX;
+    this.lastPointer.y = event.clientY;
+    this.footCameraOrbitOffset -= dx * 0.006 * this.sensitivity;
+    this.footCameraPitch = THREE.MathUtils.clamp(this.footCameraPitch + dy * 0.0035, 0.08, 0.56);
+    event.preventDefault();
+  };
+
+  private onFootPointerUp = (event: PointerEvent) => {
+    this.footCameraDragging = false;
+    try {
+      if (this.canvas.hasPointerCapture(event.pointerId)) this.canvas.releasePointerCapture(event.pointerId);
+    } catch { /* Pointer capture may already have been released by the browser. */ }
+  };
 
   private onKeyUp = (event: KeyboardEvent) => {
     this.keys.delete(event.code);
@@ -300,6 +484,11 @@ export class Player {
     removeEventListener("keyup", this.onKeyUp);
     removeEventListener("blur", this.clearKeys);
     removeEventListener("wheel", this.onWheel);
+    this.canvas.removeEventListener("pointerdown", this.onFootPointerDown);
+    this.canvas.removeEventListener("pointermove", this.onFootPointerMove);
+    this.canvas.removeEventListener("pointerup", this.onFootPointerUp);
+    this.canvas.removeEventListener("pointercancel", this.onFootPointerUp);
+    this.canvas.removeEventListener("lostpointercapture", this.onFootPointerUp);
     this.pedestrian.traverse(object => { if (object instanceof THREE.Mesh) { object.geometry.dispose(); if (Array.isArray(object.material)) object.material.forEach(m=>m.dispose()); else object.material.dispose(); } });
   }
 }
