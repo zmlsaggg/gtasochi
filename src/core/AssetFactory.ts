@@ -56,7 +56,8 @@ export class AssetFactory {
     const texture = new THREE.CanvasTexture(canvas);
     texture.colorSpace = THREE.SRGBColorSpace;
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-    texture.repeat.set(0.2, 0.22);
+    // One 5-window by 6-floor tile covers ~15m × 18m.
+    texture.repeat.set(1 / 15, 1 / 18);
     texture.anisotropy = 4;
     return texture;
   }

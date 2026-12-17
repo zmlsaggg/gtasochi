@@ -88,3 +88,11 @@ Validation: build and 23 Node tests pass, including vehicle visual-contract/fini
 - This is still an approximate bicycle/arcade model: no four-wheel raycast suspension, unsprung masses, drivetrain/gears, deformable bodywork or general 3D rigid-body contacts. Shared handling also affects police/services; gameplay tuning must be checked in-world.
 
 31 Node tests cover handling limits, surface grip, invalid timesteps, render pixel budgets and slow/fast-frame adaptation in addition to prior regressions. Full-world frame-time/VRAM profiling, browser shader compilation and visual acceptance are still required. Photorealism and GTA-equivalent physics have **not** been reached or verified by these changes.
+
+## Facade fix and mobile controls
+
+Fixed the building material slots: Three.js extrusion caps use material 0 and walls material 1; these were reversed, leaving solid-colour walls and facade textures on roofs. Walls now get explicit elevation-based UVs and consistent ~15×18m facade tile scale, including sloped/diagonal footprints.
+
+Touch controls auto-enable for coarse-pointer or touch-capable devices only during gameplay. A translucent captured-pointer joystick provides analog steering/walking, with gas, reverse/brake, handbrake/run, enter/exit, camera and pause buttons. Multi-touch pedals can be held while steering; blur, visibility changes and pause reset analog input. Desktop keyboard controls remain available. Physical-device touch usability still needs checking.
+
+Car hull sections now have rolled shoulders and inset rocker panels rather than rectangular flat sections, shared by hero/fleet bodies without changing animation pivots or collision dimensions. This is a procedural silhouette refinement, not a new photorealistic scanned vehicle. Build and 32 Node tests pass; new UV regression checks extrusion wall slot and elevation mapping. Full-map/browser visual verification is still outstanding.
