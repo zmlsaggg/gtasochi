@@ -75,7 +75,8 @@ const REPATH_EVERY = 0.7
 
 const SPEEDING = 24         // m/s past which the police take an interest at all
 
-export function createPolice(world, scene, makeCar, signals) {
+export function createPolice(world, scene, makeCar, signals, options = {}) {
+  const standingCount = Number.isFinite(options.standingCount) ? Math.max(0, Math.floor(options.standingCount)) : 30;
   const cops = []
   const lightOrder = []
   const MAX_LIT_COPS = 4
@@ -130,7 +131,7 @@ export function createPolice(world, scene, makeCar, signals) {
    * A parked cop costs a position and a dot. Only a responding one runs the car model, so the
    * frame cost is what it always was until somebody is actually being chased.
    */
-  const STANDING = 30
+  const STANDING = standingCount
 
   function spawnCop(x, y, heading) {
     const car = createCar(x, y, heading)

@@ -90,17 +90,34 @@ function aabbOf(pts) {
  * physics does not, because testing a box twice is cheaper than a Set allocation every frame.
  */
 class Grid {
-  constructor(items) {
+  constructor(items = []) {
     this.cells = new Map()
-    for (const item of items) {
-      const {minX, minY, maxX, maxY} = item.aabb
-      for (let cx = Math.floor(minX / GRID); cx <= Math.floor(maxX / GRID); cx++) {
-        for (let cy = Math.floor(minY / GRID); cy <= Math.floor(maxY / GRID); cy++) {
-          const key = cellKey(cx, cy)
-          const bucket = this.cells.get(key)
-          if (bucket) bucket.push(item)
-          else this.cells.set(key, [item])
-        }
+    for (const item of items) this.add(item)
+  }
+
+  add(item) {
+    const {minX, minY, maxX, maxY} = item.aabb
+    for (let cx = Math.floor(minX / GRID); cx <= Math.floor(maxX / GRID); cx++) {
+      for (let cy = Math.floor(minY / GRID); cy <= Math.floor(maxY / GRID); cy++) {
+        const key = cellKey(cx, cy)
+        const bucket = this.cells.get(key)
+        if (bucket) bucket.push(item)
+        else this.cells.set(key, [item])
+      }
+    }
+    return item
+  }
+
+  remove(item) {
+    const {minX, minY, maxX, maxY} = item.aabb
+    for (let cx = Math.floor(minX / GRID); cx <= Math.floor(maxX / GRID); cx++) {
+      for (let cy = Math.floor(minY / GRID); cy <= Math.floor(maxY / GRID); cy++) {
+        const key = cellKey(cx, cy)
+        const bucket = this.cells.get(key)
+        if (!bucket) continue
+        const index = bucket.indexOf(item)
+        if (index >= 0) bucket.splice(index, 1)
+        if (!bucket.length) this.cells.delete(key)
       }
     }
   }
@@ -333,25 +350,33 @@ function buildForest(bounds) {
   const outer = {minX: minX - FOREST_OUTER, minY: minY - FOREST_OUTER,
                  maxX: maxX + FOREST_OUTER, maxY: maxY + FOREST_OUTER}
   const trees = []
-  // A 3.6m forest grid is appropriate for a small city slice, but quadratic work over a
-  // 70km Greater Sochi bounding square would need billions of tests. Scale the boundary forest
-  // with the world extent; the ring remains impassable to a car without filling the whole square.
   const extent = Math.max(maxX - minX, maxY - minY)
   const spacing = Math.max(FOREST_SPACING, Math.min(60, extent / 1200))
   const jitter = Math.min(FOREST_JITTER, spacing * 0.32)
-  for (let x = outer.minX; x <= outer.maxX; x += spacing) {
-    for (let y = outer.minY; y <= outer.maxY; y += spacing) {
-      // Only the ring: everything strictly inside the inner rectangle is city, and stays city.
-      if (x > inner.minX && x < inner.maxX && y > inner.minY && y < inner.maxY) continue
-      // Thin the innermost rows so the treeline fades in rather than starting as a hedge.
+
+  // Visit only the perimeter band, not the millions of empty cells in the city interior.
+  const nx = Math.floor((outer.maxX - outer.minX) / spacing)
+  const ny = Math.floor((outer.maxY - outer.minY) / spacing)
+  const innerX0 = Math.ceil((inner.minX - outer.minX) / spacing)
+  const innerX1 = Math.floor((inner.maxX - outer.minX) / spacing)
+  const innerY0 = Math.ceil((inner.minY - outer.minY) / spacing)
+  const innerY1 = Math.floor((inner.maxY - outer.minY) / spacing)
+  for (let iy = 0; iy <= ny; iy++) {
+    const y = outer.minY + iy * spacing
+    const fullRow = iy < innerY0 || iy > innerY1
+    const addAt = (ix) => {
+      const x = outer.minX + ix * spacing
       const intoX = Math.min(inner.minX - x, x - inner.maxX)
       const intoY = Math.min(inner.minY - y, y - inner.maxY)
-      const depth = Math.max(intoX, intoY)                 // <0 inside the ring's inner lip
-      if (depth < 20 && rand() > 0.25 + Math.max(0, depth) / 26) continue
-      trees.push([
-        x + (rand() - 0.5) * 2 * jitter,
-        y + (rand() - 0.5) * 2 * jitter,
-      ])
+      const depth = Math.max(intoX, intoY)
+      if (depth < 20 && rand() > 0.25 + Math.max(0, depth) / 26) return
+      trees.push([x + (rand() - 0.5) * 2 * jitter, y + (rand() - 0.5) * 2 * jitter])
+    }
+    if (fullRow) {
+      for (let ix = 0; ix <= nx; ix++) addAt(ix)
+    } else {
+      for (let ix = 0; ix < innerX0; ix++) addAt(ix)
+      for (let ix = innerX1 + 1; ix <= nx; ix++) addAt(ix)
     }
   }
   return trees
@@ -359,7 +384,7 @@ function buildForest(bounds) {
 
 const weldKey = (x, y) => `${Math.round(x / WELD)}:${Math.round(y / WELD)}`
 
-export function buildWorld(city, findel = null) {
+function* buildWorldSteps(city, findel = null) {
   const drivable = city.roads.filter(r => ROAD_KINDS[r.kind]?.drivable && r.pts.length >= 2)
 
   // Junctions are NOT just polyline ends. In OSM a side road habitually meets a main road at a
@@ -367,14 +392,17 @@ export function buildWorld(city, findel = null) {
   // T-junction in the city invisible and the graph in disconnected stubs. A vertex shared by two
   // or more distinct ways is a junction wherever it falls, and roads are split there.
   const sharedBy = new Map()
-  drivable.forEach((road, roadIndex) => {
+  let work = 0
+  for (let roadIndex = 0; roadIndex < drivable.length; roadIndex++) {
+    const road = drivable[roadIndex]
     for (const [x, y] of road.pts) {
       const key = weldKey(x, y)
       const owners = sharedBy.get(key)
       if (owners) owners.add(roadIndex)
       else sharedBy.set(key, new Set([roadIndex]))
+      if (++work % 4096 === 0) yield "Индексируем перекрёстки и дорожные узлы…"
     }
-  })
+  }
   const isJunction = (x, y) => (sharedBy.get(weldKey(x, y))?.size ?? 0) > 1
 
   const nodeSet = new NodeSet()
@@ -421,6 +449,7 @@ export function buildWorld(city, findel = null) {
         addEdge(run, road)
         run = [pt]
       }
+      if (++work % 4096 === 0) yield "Собираем дорожный граф Большого Сочи…"
     }
     addEdge(run, road)
   }
@@ -442,6 +471,7 @@ export function buildWorld(city, findel = null) {
           const bucket = roadCells.get(key)
           if (bucket) bucket.push(seg)
           else roadCells.set(key, [seg])
+          if (++work % 4096 === 0) yield "Готовим коллизии дорог и проездов…"
         }
       }
     }
@@ -484,7 +514,17 @@ export function buildWorld(city, findel = null) {
   // it already hands back its synthetic townhouse footprints through `registerBuildings`. One source
   // of truth: what is drawn is what is collided with.
 
-  const buildings = city.buildings.map((b, id) => ({id, pts: b.pts, h: b.h, aabb: aabbOf(b.pts)}))
+  const buildings = []
+  for (let id = 0; id < city.buildings.length; id++) {
+    const b = city.buildings[id]
+    buildings.push({id, pts: b.pts, h: b.h, aabb: aabbOf(b.pts)})
+    if (id > 0 && id % 2048 === 0) yield "Подготавливаем контуры зданий и столкновения…"
+  }
+
+  const buildingGrid = new Grid(buildings)
+  const buildingChunks = new Map()
+  let nextBuildingId = buildings.length
+  const makeBuilding = b => ({id: nextBuildingId++, pts: b.pts, h: b.h ?? 12, aabb: aabbOf(b.pts)})
 
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
   const stretch = (box) => {
@@ -559,6 +599,7 @@ export function buildWorld(city, findel = null) {
         if (bucket) bucket.push(segment)
         else coastCells.set(key, [segment])
       }
+      if (++work % 2048 === 0) yield "Связываем береговую линию и водные зоны…"
     }
   }
   function insidePolygon(x, y, polygon) {
@@ -569,9 +610,52 @@ export function buildWorld(city, findel = null) {
     }
     return inside
   }
+  // Inland-water polygons used to be tested by scanning every polygon for every road
+  // vertex and both sidewalks. On Greater Sochi this multiplied tens of thousands of road
+  // samples by the entire water dataset during pedestrian startup. Index polygon bounds once;
+  // point-in-polygon now sees only candidates in the point's 256m cell.
+  const WATER_CELL = 256
+  const waterCells = new Map()
+  const largeWaterPolygons = []
+  let indexedWaterPolygons = 0
+  for (const polygon of (city.water ?? [])) {
+    if (!Array.isArray(polygon) || polygon.length < 3) continue
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+    for (const point of polygon) {
+      const x = point?.[0], y = point?.[1]
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue
+      minX = Math.min(minX, x); minY = Math.min(minY, y)
+      maxX = Math.max(maxX, x); maxY = Math.max(maxY, y)
+    }
+    if (!Number.isFinite(minX)) continue
+    const minCellX = Math.floor(minX / WATER_CELL), maxCellX = Math.floor(maxX / WATER_CELL)
+    const minCellY = Math.floor(minY / WATER_CELL), maxCellY = Math.floor(maxY / WATER_CELL)
+    const cellCount = (maxCellX - minCellX + 1) * (maxCellY - minCellY + 1)
+    const entry = {polygon, minX, minY, maxX, maxY}
+    if (cellCount > 96) {
+      largeWaterPolygons.push(entry)
+    } else {
+      for (let cx = minCellX; cx <= maxCellX; cx++) for (let cy = minCellY; cy <= maxCellY; cy++) {
+        const key = cellKey(cx, cy)
+        const bucket = waterCells.get(key)
+        if (bucket) bucket.push(entry)
+        else waterCells.set(key, [entry])
+      }
+    }
+    indexedWaterPolygons++
+    if (indexedWaterPolygons % 128 === 0) yield "Индексируем водоёмы для пешеходов…"
+  }
   const waterCache = new Map()
   function isWater(x, y) {
-    for (const polygon of (city.water ?? [])) if (insidePolygon(x, y, polygon)) return true
+    const candidates = waterCells.get(cellKey(Math.floor(x / WATER_CELL), Math.floor(y / WATER_CELL))) ?? []
+    for (const entry of largeWaterPolygons) {
+      if (x >= entry.minX && x <= entry.maxX && y >= entry.minY && y <= entry.maxY &&
+          insidePolygon(x, y, entry.polygon)) return true
+    }
+    for (const entry of candidates) {
+      if (x >= entry.minX && x <= entry.maxX && y >= entry.minY && y <= entry.maxY &&
+          insidePolygon(x, y, entry.polygon)) return true
+    }
     if (!coastSegments.length) return false
     // Cache only points comfortably away from the shoreline. Near the beach the exact point
     // matters, otherwise a coarse cache cell could classify both sand and surf identically.
@@ -626,9 +710,41 @@ export function buildWorld(city, findel = null) {
      */
     registerBuildings(extra) {
       for (const b of extra) {
-        buildings.push({id: buildings.length, pts: b.pts, h: b.h ?? 12, aabb: aabbOf(b.pts)})
+        const item = makeBuilding(b)
+        buildings.push(item)
+        buildingGrid.add(item)
       }
-      this.grid = new Grid(buildings)     // one rebuild, at load; near() reads it every frame after
+      return buildings.length
+    },
+    // Building footprints are streamed with their 250m render chunks. Only nearby buildings
+    // need collision entries; keeping every OSM footprint in the boot payload was the largest
+    // duplicated part of the full-city snapshot.
+    registerBuildingChunk(chunkId, extra) {
+      const previous = buildingChunks.get(chunkId)
+      if (previous) {
+        for (const item of previous) buildingGrid.remove(item)
+        const removed = new Set(previous)
+        for (let i = buildings.length - 1; i >= 0; i--) {
+          if (removed.has(buildings[i])) buildings.splice(i, 1)
+        }
+      }
+      const added = extra.map(makeBuilding)
+      for (const item of added) {
+        buildings.push(item)
+        buildingGrid.add(item)
+      }
+      buildingChunks.set(chunkId, added)
+      return added.length
+    },
+    unregisterBuildingChunk(chunkId) {
+      const previous = buildingChunks.get(chunkId)
+      if (!previous) return buildings.length
+      for (const item of previous) buildingGrid.remove(item)
+      const removed = new Set(previous)
+      for (let i = buildings.length - 1; i >= 0; i--) {
+        if (removed.has(buildings[i])) buildings.splice(i, 1)
+      }
+      buildingChunks.delete(chunkId)
       return buildings.length
     },
     /**
@@ -665,7 +781,7 @@ export function buildWorld(city, findel = null) {
     edges,
     roadGrid,
     buildings,
-    grid: new Grid(buildings),
+    grid: buildingGrid,
     obstacles,
     /** The boundary wood, for the renderer to instance. Same shape as `trees`. */
     forest,
@@ -677,7 +793,7 @@ export function buildWorld(city, findel = null) {
     coastline: city.coastline ?? [],
     beaches: city.beaches ?? [],
     isWater,
-    green: city.green,
+    green: city.green ?? [],
     // Positional data the model does not derive anything from, carried through so both halves can
     // read it. Explicitly listed rather than spread: this object is the contract, and a silent
     // passthrough is how a consumer ends up depending on a key nobody documented.
@@ -690,4 +806,26 @@ export function buildWorld(city, findel = null) {
     fountains: city.fountains ?? [],
     squares: city.squares ?? [],
   }
+}
+
+
+// Keep the synchronous API for deterministic unit tests and offline tooling.
+export function buildWorld(city, findel = null) {
+  const iterator = buildWorldSteps(city, findel)
+  let step = iterator.next()
+  while (!step.done) step = iterator.next()
+  return step.value
+}
+
+// Browser startup drains the same deterministic builder in small slices.
+/** @param {(message: string) => void} [onProgress] */
+export async function buildWorldAsync(city, findel = null, onProgress = () => {}) {
+  const iterator = buildWorldSteps(city, findel)
+  let step = iterator.next()
+  while (!step.done) {
+    if (step.value) onProgress(step.value)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    step = iterator.next()
+  }
+  return step.value
 }

@@ -402,8 +402,8 @@ function fleetTrimGeometry(spec) {
     addGeo(d, box(a.rearW * 0.56, a.lampH * 0.7, 0.05, 0, a.lampY - a.rh * 0.22, a.tailZ + 0.018), TRIM.black);
   }
 
-  if (!spec.bus) for (const side of [-1,1]) for (const z of [spec.wheelZ[0]*.25,spec.wheelZ[1]*.55]) {
-    addGeo(d, box(.035,.045,.22,side*(a.halfW+.015),spec.beltY-.12,z),TRIM.rim);
+  if (!spec.bus) for (const side of [-1, 1]) for (const z of [spec.wheelZ[0] * 0.25, spec.wheelZ[1] * 0.55]) {
+    addGeo(d, box(0.035, 0.045, 0.22, side * (a.halfW + 0.015), spec.beltY - 0.12, z), TRIM.rim);
   }
   return colouredGeom(d);
 }
@@ -813,12 +813,12 @@ export function makeCar(tint = 0xc22f1f, {police = false, body = 'car'} = {}) {
 
   // Flush door hardware: baked into one shared-material detail mesh per vehicle.
   if (!spec.bus) {
-    const detail=parts();
-    for (const side of [-1,1]) for (const z of [wzF*.25,wzR*.55]) {
-      addGeo(detail,box(.035,.045,.22,side*(halfW+.015),spec.beltY-.12,z),TRIM.rim);
-      addGeo(detail,box(.018,Math.max(.15,spec.beltY-spec.sill-.22),.012,side*(halfW+.008),(spec.beltY+spec.sill)/2,z+.24),TRIM.black);
+    const detail = parts();
+    for (const side of [-1, 1]) for (const z of [wzF * 0.25, wzR * 0.55]) {
+      addGeo(detail, box(0.035, 0.045, 0.22, side * (halfW + 0.015), spec.beltY - 0.12, z), TRIM.rim);
+      addGeo(detail, box(0.018, Math.max(0.15, spec.beltY - spec.sill - 0.22), 0.012, side * (halfW + 0.008), (spec.beltY + spec.sill) / 2, z + 0.24), TRIM.black);
     }
-    car.add(new THREE.Mesh(colouredGeom(detail),new THREE.MeshStandardMaterial({vertexColors:true,metalness:.45,roughness:.3})));
+    car.add(new THREE.Mesh(colouredGeom(detail), new THREE.MeshStandardMaterial({vertexColors: true, metalness: 0.45, roughness: 0.3})));
   }
   car.traverse(o => { if (o.isMesh) o.castShadow = true; });
   return car;

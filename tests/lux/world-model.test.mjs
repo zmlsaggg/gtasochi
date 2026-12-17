@@ -40,3 +40,19 @@ test('building broad phase includes the same footprint the simulation collides w
   const nearby = world.grid.near(36, 14, 2)
   assert.ok(nearby.some(building => building.h === 12))
 })
+
+test('building collision chunks register, replace and unload incrementally', () => {
+  const world = buildWorld({...city, buildings: []});
+  const first = [[30, 8], [42, 8], [42, 20], [30, 20]];
+  const second = [[130, 8], [142, 8], [142, 20], [130, 20]];
+
+  world.registerBuildingChunk('1:1', [{pts: first, h: 12}]);
+  assert.ok(world.grid.near(36, 14, 2).some(building => building.h === 12));
+
+  world.registerBuildingChunk('1:1', [{pts: second, h: 7}]);
+  assert.equal(world.grid.near(36, 14, 2).some(building => building.h === 12), false);
+  assert.ok(world.grid.near(136, 14, 2).some(building => building.h === 7));
+
+  world.unregisterBuildingChunk('1:1');
+  assert.equal(world.grid.near(136, 14, 2).some(building => building.h === 7), false);
+});

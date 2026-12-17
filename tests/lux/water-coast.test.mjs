@@ -46,3 +46,22 @@ test("a car entering water loses propulsion and momentum", () => {
   assert.ok(car.vx < 8, "water drag must reduce forward velocity");
   assert.ok(car.x < 12.8, "throttle must not add normal road acceleration underwater");
 });
+
+
+test("inland water spatial index preserves exact classification across cell boundaries", () => {
+  const polygons = [];
+  for (let i = 0; i < 300; i++) {
+    const x = 1000 + i * 400;
+    polygons.push([[x, 0], [x + 20, 0], [x + 20, 20], [x, 20], [x, 0]]);
+  }
+  const world = buildWorld({
+    roads: [], buildings: [], trees: [], lamps: [],
+    water: polygons,
+    coastline: [],
+    green: []
+  });
+  assert.equal(world.isWater(1005, 5), true);
+  assert.equal(world.isWater(1195, 5), false);
+  assert.equal(world.isWater(1405, 5), true);
+  assert.equal(world.isWater(200000, 200000), false);
+});

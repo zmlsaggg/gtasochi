@@ -25,7 +25,7 @@ const pedestrianHeight = ped => ped.edge.bridge ? surfaceHeight(ped.x, -ped.y) :
 // of that, and the saving is what pays for the extra parts.
 
 import * as THREE from 'three'
-import {faceMaterial, fabricMaterial} from '../../render/CharacterMaterials.js'
+import { faceMaterial, fabricMaterial } from '../../render/CharacterMaterials.js'
 import {broadRadius, inBox, SHOULDER, personContact, vehicleThreat} from './vehicles.js'
 import {groundAt} from '../world/ground.js'
 import {createPose, strikeRagdoll, stepRagdoll, ragdollDuration} from './ragdoll.js'
@@ -201,12 +201,12 @@ function merge(pieces) {
 }
 
 /** A tapered limb segment hanging DOWN from its joint, which is where every limb pivot sits. */
-function segment(rTop, rBot, len, seg = 12) {
+function segment(rTop, rBot, len, seg = 6) {
   const g = new THREE.CylinderGeometry(rTop, rBot, len, seg, 1, false)
   g.translate(0, -len / 2, 0)
   return g
 }
-function ball(r, w = 12, h = 8) { return new THREE.SphereGeometry(r, w, h) }
+function ball(r, w = 6, h = 4) { return new THREE.SphereGeometry(r, w, h) }
 function block(x, y, z) { return new THREE.BoxGeometry(x, y, z) }
 
 /** Every part, authored with its pivot at its joint and the figure facing local +Z. */
@@ -224,9 +224,12 @@ function buildParts() {
   const neck = new THREE.CylinderGeometry(0.050, 0.058, 0.09, 12); neck.translate(0, 0.045, -0.008)
   const nose = block(0.024, 0.028, 0.034); nose.translate(0, 0.158, 0.122)
   const head = merge([neck, jaw, skull, nose])
-  const headPos=head.attributes.position, faceUV=new Float32Array(headPos.count*2)
-  for(let i=0;i<headPos.count;i++) { faceUV[i*2]=headPos.getX(i)/.19+.5; faceUV[i*2+1]=(headPos.getY(i)-.07)/.235 }
-  head.setAttribute('uv',new THREE.BufferAttribute(faceUV,2))
+  const headPos = head.attributes.position, faceUV = new Float32Array(headPos.count * 2)
+  for (let i = 0; i < headPos.count; i++) {
+    faceUV[i * 2] = headPos.getX(i) / .19 + .5
+    faceUV[i * 2 + 1] = (headPos.getY(i) - .07) / .235
+  }
+  head.setAttribute("uv", new THREE.BufferAttribute(faceUV, 2))
 
   // Hair is a shell over the skull with the FACE cut out of it, not a beanie sitting on top. The
   // cut is a phi range: three.js measures phi from -X, so +Z (the face) is at pi/2, and leaving
@@ -389,31 +392,74 @@ function wrap(d) {
   return d
 }
 
-export function createPedestrians(world, scene, signals) {
+export async function createPedestrians(world, scene, signals, options = {}) {
+  const count = Number.isFinite(options.count) ? Math.max(1, Math.floor(options.count)) : COUNT;
+  const reportProgress = typeof options.onProgress === 'function' ? options.onProgress : () => {};
   const rand = mulberry(20260919)
-  // Walkable edges: everything drivable, plus the pedestrian streets, which is where they belong.
-  const walkable = world.edges.filter(e => {
-    if (e.length <= 8) return false
-    // Bridges are supported walking surfaces even though the water polygon is directly below.
-    if (e.bridge) return true
-    if (typeof world.isWater !== 'function') return true
-    // Reject a whole road edge if its centreline or either sidewalk falls into water.
-    for (let i = 0; i < e.pts.length; i++) {
-      const [x, y] = e.pts[i]
-      if (world.isWater(x, y)) return false
-      if (i > 0) {
-        const [px, py] = e.pts[i - 1]
-        const dx = x - px, dy = y - py, length = Math.hypot(dx, dy) || 1
-        const offset = e.width * 0.5 + SIDEWALK
-        for (const side of [-1, 1]) {
-          const sx = (x + px) * 0.5 - dy / length * offset * side
-          const sy = (y + py) * 0.5 + dx / length * offset * side
-          if (world.isWater(sx, sy)) return false
+  // Index every road edge cheaply, but do NOT run water/shoreline geometry tests over
+  // the entire 400k+ edge graph during startup. Walkability is checked lazily only for
+  // streets near the spawn, crossings, or a pedestrian respawn location.
+  const CELL = 64
+  const byCell = new Map()
+  const walkability = new WeakMap()
+  for (let edgeIndex = 0; edgeIndex < world.edges.length; edgeIndex++) {
+    const edge = world.edges[edgeIndex]
+    if (edge.length > 8 && edge.pts?.length) {
+      const mid = edge.pts[Math.floor(edge.pts.length / 2)]
+      const key = `${Math.floor(mid[0] / CELL)}:${Math.floor(mid[1] / CELL)}`
+      const bucket = byCell.get(key)
+      if (bucket) bucket.push(edge)
+      else byCell.set(key, [edge])
+    }
+    if ((edgeIndex + 1) % 32768 === 0) {
+      reportProgress(`Индексируем дороги для пешеходов · ${(edgeIndex + 1).toLocaleString('ru-RU')}/${world.edges.length.toLocaleString('ru-RU')}…`);
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+  }
+
+  function isWalkable(edge) {
+    const cached = walkability.get(edge)
+    if (cached !== undefined) return cached
+    let allowed = edge.length > 8
+    if (allowed && !edge.bridge && typeof world.isWater === 'function') {
+      for (let i = 0; i < edge.pts.length && allowed; i++) {
+        const [x, y] = edge.pts[i]
+        if (world.isWater(x, y)) { allowed = false; break }
+        if (i > 0) {
+          const [px, py] = edge.pts[i - 1]
+          const dx = x - px, dy = y - py, length = Math.hypot(dx, dy) || 1
+          const offset = (edge.width ?? 5) * 0.5 + SIDEWALK
+          for (const side of [-1, 1]) {
+            const sx = (x + px) * 0.5 - dy / length * offset * side
+            const sy = (y + py) * 0.5 + dx / length * offset * side
+            if (world.isWater(sx, sy)) { allowed = false; break }
+          }
         }
       }
     }
-    return true
-  })
+    walkability.set(edge, allowed)
+    return allowed
+  }
+
+  function edgeCandidates(x, y, radius = CELL) {
+    const found = []
+    for (let cx = Math.floor((x - radius) / CELL); cx <= Math.floor((x + radius) / CELL); cx++) {
+      for (let cy = Math.floor((y - radius) / CELL); cy <= Math.floor((y + radius) / CELL); cy++) {
+        const bucket = byCell.get(`${cx}:${cy}`)
+        if (bucket) for (const edge of bucket) if (isWalkable(edge)) found.push(edge)
+      }
+    }
+    return found
+  }
+
+  // Populate the initial crowd around the actual spawn, not randomly across the whole city.
+  // Later recycling queries the same global index around the player's current position.
+  const centerX = Number.isFinite(options.centerX) ? options.centerX : 0
+  const centerY = Number.isFinite(options.centerY) ? options.centerY : 0
+  reportProgress('Проверяем тротуары рядом с точкой старта…');
+  let walkable = edgeCandidates(centerX, centerY, 220)
+  if (!walkable.length) walkable = edgeCandidates(centerX, centerY, 640)
+  if (!walkable.length) walkable = edgeCandidates(centerX, centerY, 1600)
   if (walkable.length === 0) return {update() {}, peds: []}
 
   const geo = buildParts()
@@ -430,7 +476,7 @@ export function createPedestrians(world, scene, signals) {
     thighL: 'thigh', thighR: 'thigh', shinL: 'shin', shinR: 'shin',
     footL: 'foot', footR: 'foot', bag: 'bag',
   }
-  for (const name of ORDER) mesh[name] = new THREE.InstancedMesh(geo[GEO_OF[name]], name === 'head' ? skin : mat, COUNT)
+  for (const name of ORDER) mesh[name] = new THREE.InstancedMesh(geo[GEO_OF[name]], name === 'head' ? skin : mat, count)
   const parts = ORDER.map(n => mesh[n])
   for (const m of parts) {
     m.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
@@ -444,28 +490,6 @@ export function createPedestrians(world, scene, signals) {
     m.castShadow = true
   }
 
-  // Edges bucketed by midpoint, so "a street near the car" is a lookup rather than a scan of 2,465.
-  const CELL = 64
-  const byCell = new Map()
-  for (const e of walkable) {
-    const mid = e.pts[Math.floor(e.pts.length / 2)]
-    const key = `${Math.floor(mid[0] / CELL)}:${Math.floor(mid[1] / CELL)}`
-    const bucket = byCell.get(key)
-    if (bucket) bucket.push(e)
-    else byCell.set(key, [e])
-  }
-
-  /** Edges whose midpoint cell is near (x, y) — the candidate set for snapping a crossing. */
-  function edgeCandidates(x, y) {
-    const found = []
-    for (let cx = Math.floor((x - CELL) / CELL); cx <= Math.floor((x + CELL) / CELL); cx++) {
-      for (let cy = Math.floor((y - CELL) / CELL); cy <= Math.floor((y + CELL) / CELL); cy++) {
-        const bucket = byCell.get(`${cx}:${cy}`)
-        if (bucket) for (const e of bucket) found.push(e)
-      }
-    }
-    return found
-  }
 
   /** A walkable edge within `r` of (x, y), or null if that part of town has no streets. */
   // Where everybody is, bucketed, rebuilt once at the end of each update. Traffic runs after the
@@ -614,7 +638,7 @@ export function createPedestrians(world, scene, signals) {
     for (let cx = Math.floor((x - r) / CELL); cx <= Math.floor((x + r) / CELL); cx++) {
       for (let cy = Math.floor((y - r) / CELL); cy <= Math.floor((y + r) / CELL); cy++) {
         const bucket = byCell.get(`${cx}:${cy}`)
-        if (bucket) for (const e of bucket) found.push(e)
+        if (bucket) for (const e of bucket) if (isWalkable(e)) found.push(e)
       }
     }
     return found.length ? found[(rand() * found.length) | 0] : null
@@ -625,6 +649,8 @@ export function createPedestrians(world, scene, signals) {
   // they cross wherever they happen to turn, which is the single most obviously wrong thing a
   // crowd can do in a city that is otherwise real.
   const crossingsOn = new Map()          // edge id -> [t along the edge]
+  let crossingIndex = 0
+  reportProgress('Привязываем пешеходные переходы…');
   for (const [cx, cy] of world.crossings ?? []) {
     let best = null
     for (const e of edgeCandidates(cx, cy)) {
@@ -645,12 +671,17 @@ export function createPedestrians(world, scene, signals) {
     const list = crossingsOn.get(best.edge.id)
     if (list) list.push(best.t)
     else crossingsOn.set(best.edge.id, [best.t])
+    crossingIndex++;
+    if (crossingIndex % 32 === 0) {
+      reportProgress(`Привязываем переходы · ${crossingIndex}/${(world.crossings ?? []).length}…`);
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
   }
 
   const peds = []
   const tint = new THREE.Color()
   const pick = (palette) => palette[(rand() * palette.length) | 0]
-  for (let i = 0; i < COUNT; i++) {
+  for (let i = 0; i < count; i++) {
     const build = buildFor(rand)
     // Walking pace is personal. A crowd that all moves at exactly 1.25 m/s is a conveyor belt, and
     // the cadence is derived from the pace below so nobody's feet skate.
