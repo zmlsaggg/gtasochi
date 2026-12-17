@@ -1,4 +1,6 @@
 import "./style.css";
+import { TouchControls } from "./input/TouchControls";
+const touchControls = new TouchControls();
 import { installUiAudio } from "./ui/UiAudio";
 installUiAudio();
 import { GameMenu, type GameSettings } from "./ui/GameMenu";
@@ -29,9 +31,9 @@ function saveAuto(){
 }
 function pauseGame(){
  if(!active||!engine||!pauseMenu)return;
- engine.pause();audio.setPaused(true);saveAuto();pauseMenu.show();
+ engine.pause();touchControls.show(false);audio.setPaused(true);saveAuto();pauseMenu.show();
 }
-function resumeGame(){pauseMenu?.hide();engine?.start();audio.setPaused(false);}
+function resumeGame(){pauseMenu?.hide();engine?.start();touchControls.show(true);audio.setPaused(false);}
 async function startGame(){
  if(starting)return;starting=true;active=false;audio.stop();void audio.playLoading();
  let timer:number|undefined;let expired=false;
@@ -49,7 +51,7 @@ async function startGame(){
    new RadioPlayer(hudEl);hud.setWorld(engine.getMapEdges());engine!.setUpdateCallback(position=>hud.update(position));
   };
   await Promise.race([load(),new Promise<never>((_,reject)=>{timer=window.setTimeout(()=>{expired=true;reject(new Error("Не удалось загрузить город за 90 секунд. Нажмите «Повторить загрузку»."));},90000);})]);
-  menu.hide();document.querySelector("#hud")!.classList.remove("hidden");audio.stop();engine!.start();active=true;
+  menu.hide();document.querySelector("#hud")!.classList.remove("hidden");audio.stop();engine!.start();active=true;touchControls.show(true);
   pauseMenu=new PauseMenu({
    onResume:resumeGame,
    onMain:()=>{saveAuto();location.reload();},

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { touchInput, resetTouchInput } from "../input/TouchControls";
 import { faceMaterial, fabricMaterial } from "../render/CharacterMaterials.js";
 import { makeCar } from "../lux/render/car.js";
 import { groundAt } from "../lux/world/ground.js";
@@ -135,11 +136,11 @@ export class Player {
   }
 
   private updateOnFoot(dt: number) {
-    const forward = Number(this.keys.has("KeyW") || this.keys.has("ArrowUp")) - Number(this.keys.has("KeyS") || this.keys.has("ArrowDown"));
-    const side = Number(this.keys.has("KeyD") || this.keys.has("ArrowRight")) - Number(this.keys.has("KeyA") || this.keys.has("ArrowLeft"));
+    const forward = touchInput.y + Number(this.keys.has("KeyW") || this.keys.has("ArrowUp")) - Number(this.keys.has("KeyS") || this.keys.has("ArrowDown"));
+    const side = touchInput.x + Number(this.keys.has("KeyD") || this.keys.has("ArrowRight")) - Number(this.keys.has("KeyA") || this.keys.has("ArrowLeft"));
     const moving = Math.hypot(forward, side) > 0;
     if (moving) {
-      const speed = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight") ? 5.0 : 2.7;
+      const speed = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight") || touchInput.handbrake ? 5.0 : 2.7;
       const length = Math.hypot(forward, side) || 1;
       const f = forward / length, s = side / length;
       const dx = (Math.cos(this.footHeading) * f + Math.cos(this.footHeading + Math.PI/2) * s) * speed * dt;
@@ -197,7 +198,7 @@ export class Player {
     resetChase(this.chase);
   }
 
-  clearInput() { this.keys.clear(); }
+  clearInput() { this.keys.clear(); resetTouchInput(); }
 
   saveState() {
     return this.onFoot
@@ -237,17 +238,17 @@ export class Player {
     if (this.onFoot) { this.updateOnFoot(dt); return; }
 
     const throttle =
-      Number(this.keys.has("KeyW") || this.keys.has("ArrowUp")) -
+      touchInput.throttle - touchInput.brake + Number(this.keys.has("KeyW") || this.keys.has("ArrowUp")) -
       Number(this.keys.has("KeyS") || this.keys.has("ArrowDown"));
     // The donor simulation defines positive steering as left (counter-clockwise).
     const steer = (
-      Number(this.keys.has("KeyA") || this.keys.has("ArrowLeft")) -
+      -touchInput.x + Number(this.keys.has("KeyA") || this.keys.has("ArrowLeft")) -
       Number(this.keys.has("KeyD") || this.keys.has("ArrowRight"))
     ) * this.sensitivity;
     const input: DrivingInput = {
-      throttle,
+      throttle: THREE.MathUtils.clamp(throttle,-1,1),
       steer,
-      handbrake: this.keys.has("Space")
+      handbrake: this.keys.has("Space") || touchInput.handbrake
     };
 
     // Bounded microsteps reduce frame-rate dependence without an unbounded catch-up spiral.
@@ -267,7 +268,7 @@ export class Player {
       const h = groundAt(this.footX, this.footY);
       this.pedestrian.position.set(this.footX, h, -this.footY);
       this.pedestrian.rotation.y = -this.footHeading + Math.PI / 2;
-      const swing = Math.sin(this.walkPhase) * (this.keys.size ? 0.48 : 0.04);
+      const swing = Math.sin(this.walkPhase) * (this.keys.size || Math.hypot(touchInput.x,touchInput.y)>.05 ? 0.48 : 0.04);
       for (const part of this.pedestrian.children) {
         if (part.name === "leftLeg" || part.name === "rightArm") part.rotation.x = swing;
         if (part.name === "rightLeg" || part.name === "leftArm") part.rotation.x = -swing;

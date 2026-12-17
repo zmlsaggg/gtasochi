@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mapBuildingUV } from "../render/BuildingUV.js";
 import { waterMaterial } from "../render/WaterSurface";
 import { retailDetails, bridgeDetails, parkBench } from "../world/MapDetails";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -631,7 +632,10 @@ export class ChunkManager {
       const seed = Math.abs(Number(feature.id) || 1);
       const era = classifyBuilding(feature);
       const palette = buildingStyles[era];
-      const material = palette[seed % palette.length];
+      // Extrude caps use slot 0, vertical walls slot 1.
+      const [facade, roof] = palette[seed % palette.length];
+      const material = [roof, facade];
+      mapBuildingUV(geometry);
       const mesh = new THREE.Mesh(geometry, material);
       mesh.position.y = base;
       mesh.castShadow = true;

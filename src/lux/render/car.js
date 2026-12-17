@@ -30,29 +30,26 @@ import {fleetTypeFor} from '../game/vehicles.js';
 // length is right, smooth around the section is not.
 // 12 vertices per station: 0,1 deck · 2,3 left flank · 4,5 right flank · 6,7 floor · 8..11 caps.
 function loft(profile, widths, floorRail) {
-  const n = profile.length, pos = [], idx = [];
-  for (let i = 0; i < n; i++) {
-    const [z, y] = profile[i], w = widths[i], f = floorRail[i];
-    pos.push(-w, y, z,  w, y, z);            // 0 deckL   1 deckR
-    pos.push(-w, y, z,  -w, f, z);           // 2 sideTL  3 sideBL
-    pos.push( w, y, z,   w, f, z);           // 4 sideTR  5 sideBR
-    pos.push(-w, f, z,   w, f, z);           // 6 floorL  7 floorR
-    pos.push(-w, y, z,   w, y, z,  -w, f, z,  w, f, z); // 8..11 cap ring
+  // Rounded shoulder and tucked rocker instead of four flat rectangular panels.
+  // Eight vertices per section, shared normals around the rolled shoulder.
+  const pos=[],idx=[],ring=8;
+  for(let i=0;i<profile.length;i++) {
+    const [z,y]=profile[i],w=widths[i],f=floorRail[i],h=Math.max(.01,y-f);
+    const corners=[[-w*.88,y],[w*.88,y],[w*.985,y-h*.14],[w,y-h*.55],
+      [w*.91,f],[-w*.91,f],[-w,y-h*.55],[-w*.985,y-h*.14]];
+    for(const [x,py] of corners)pos.push(x,py,z);
   }
-  const at = (i, k) => i * 12 + k;
-  // Winding matters twice over: it decides which way computeVertexNormals points, and with
-  // per-ring vertices there is no longer any smoothing to disguise a normal that points into the
-  // body. Every ring below is wound so its normal faces OUT.
-  for (let i = 0; i < n - 1; i++) {
-    idx.push(at(i,0), at(i,1), at(i+1,0),  at(i,1), at(i+1,1), at(i+1,0));        // deck   (+y)
-    idx.push(at(i,2), at(i+1,2), at(i,3),  at(i+1,2), at(i+1,3), at(i,3));        // left   (-x)
-    idx.push(at(i,4), at(i,5), at(i+1,4),  at(i+1,4), at(i,5), at(i+1,5));        // right  (+x)
-    idx.push(at(i,6), at(i+1,6), at(i,7),  at(i+1,6), at(i+1,7), at(i,7));        // floor  (-y)
+  for(let i=0;i<profile.length-1;i++)for(let j=0;j<ring;j++) {
+    const a=i*ring+j,b=i*ring+(j+1)%ring,c=(i+1)*ring+j,d=(i+1)*ring+(j+1)%ring;
+    idx.push(a,b,c,b,d,c);
   }
-  idx.push(at(0,8), at(0,10), at(0,9), at(0,9), at(0,10), at(0,11));              // nose cap (+z)
-  const L = n - 1;
-  idx.push(at(L,8), at(L,9), at(L,10), at(L,9), at(L,11), at(L,10));              // tail cap (-z)
-  return {pos, idx};
+  // Separate cap vertices keep front/rear normals out of the rounded side panels.
+  for(const [section,reverse] of [[0,true],[profile.length-1,false]]) {
+    const start=pos.length/3;
+    for(let j=0;j<ring;j++)pos.push(...pos.slice((section*ring+j)*3,(section*ring+j)*3+3));
+    for(let j=1;j<ring-1;j++)idx.push(start, start+(reverse?j+1:j), start+(reverse?j:j+1));
+  }
+  return {pos,idx};
 }
 
 function geomFrom({pos, idx}) {
