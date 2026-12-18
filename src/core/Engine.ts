@@ -2,6 +2,11 @@ import * as THREE from "three";
 import { boundedPixelRatio, RenderBudget } from "../render/RenderBudget.js";
 import { createCoastalEnvironment } from "../render/Environment";
 import { updateWater } from "../render/WaterSurface";
+import { setFacadeLighting } from "../render/FacadeMaterials";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { Atmosphere } from "./Atmosphere";
 import { benchColliders, railColliders } from "../world/map-style.js";
 import { SkidMarks } from "../game/SkidMarks";
@@ -90,6 +95,8 @@ export class Engine {
   private clock = new THREE.Clock();
   private renderBudget = new RenderBudget();
   private environmentTarget?: THREE.WebGLRenderTarget;
+  private composer: EffectComposer | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
   private atmosphere: Atmosphere;
   private skidMarks: SkidMarks;
   private quality: "low" | "medium" | "high" = "high";
@@ -152,6 +159,15 @@ export class Engine {
     addEventListener("resize", this.resize);
     this.atmosphere = new Atmosphere(this.scene);
     this.skidMarks = new SkidMarks(this.scene);
+    // A restrained bloom pass brings out sun glints, wet-road highlights and illuminated windows.
+    // The mobile path stays on the direct renderer to protect memory and fill-rate.
+    if (!mobileRenderer) {
+      this.composer = new EffectComposer(this.renderer);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .24, .42, .84);
+      this.composer.addPass(this.bloomPass);
+      this.composer.addPass(new OutputPass());
+    }
     addEventListener("keydown", this.onEconomyKey);
   }
 
@@ -299,7 +315,13 @@ export class Engine {
     this.renderer.shadowMap.enabled = !mobile && (quality !== "low" || rayTracing);
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.shadowMap.autoUpdate = true;
-
+    if (this.composer) {
+      this.composer.setPixelRatio(this.renderer.getPixelRatio());
+      this.composer.setSize(innerWidth, innerHeight);
+    }
+    if (this.bloomPass) {
+      this.bloomPass.strength = mobile ? 0 : quality === "high" ? .24 : quality === "medium" ? .14 : .06;
+    }
   }
 
   requestService(type: "police" | "ambulance" | "fire" | "taxi") {
@@ -340,6 +362,7 @@ export class Engine {
     this.renderer.domElement.removeEventListener("webglcontextlost", this.onContextLost);
     this.scene.environment = null;
     this.environmentTarget?.dispose();
+    this.composer?.dispose();
     this.chunks.dispose();
     this.player.destroy();
     this.renderer.dispose();
@@ -350,6 +373,7 @@ export class Engine {
     const dt = Math.min(rawDelta, 0.05);
     if (this.renderBudget.record(rawDelta)) this.setGraphicsQuality(this.quality);
     this.gameHours = (this.gameHours + dt / 60) % 24;
+    setFacadeLighting(this.gameHours);
     this.clockSeconds += dt;
 
     // 1. Player and vertical support use the shared road/terrain collision model.
@@ -445,9 +469,10 @@ export class Engine {
     this.atmosphere.update(this.gameHours, this.camera.position, this.player.isOnFoot ? this.player.pedestrian.position : this.player.object.position);
     this.skidMarks.update(car.x, car.y, car.heading, this.player.object.position.y,
       this.quality !== "low" && !this.player.isOnFoot && this.player.isDrifting && this.player.speedKmh > 18 && !car.inWater && !car.airborne);
-    this.scene.environmentIntensity = THREE.MathUtils.lerp(.12, .65, 1 - nightFactor(this.gameHours));
+    this.scene.environmentIntensity = THREE.MathUtils.lerp(.16, .82, 1 - nightFactor(this.gameHours));
     updateWater(this.clockSeconds);
-    this.renderer.render(this.scene, this.camera);
+    if (this.composer) this.composer.render();
+    else this.renderer.render(this.scene, this.camera);
   };
 
   private resize = () => {

@@ -44,7 +44,7 @@ export class Atmosphere {
     this.sky.renderOrder = -100;
     this.sun.castShadow = true;
     this.moon.castShadow = false;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.mapSize.set(3072, 3072);
     Object.assign(this.sun.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 1, far: 650 });
     this.sun.shadow.bias = -0.00015;
     this.sun.shadow.normalBias = 0.12;
@@ -53,7 +53,16 @@ export class Atmosphere {
     this.update(19.2, new THREE.Vector3(), new THREE.Vector3());
   }
 
-  setQuality(quality: "low" | "medium" | "high") { this.quality = quality; }
+  setQuality(quality: "low" | "medium" | "high") {
+    this.quality = quality;
+    const resolution = quality === "high" ? 3072 : quality === "medium" ? 2048 : 1024;
+    if (this.sun.shadow.mapSize.x !== resolution || this.sun.shadow.mapSize.y !== resolution) {
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+      this.sun.shadow.mapSize.set(resolution, resolution);
+      this.sun.shadow.needsUpdate = true;
+    }
+  }
 
   update(hours: number, eye: THREE.Vector3, focus: THREE.Vector3) {
     const angle = (hours - 6) / 24 * Math.PI * 2;
@@ -80,7 +89,7 @@ export class Atmosphere {
     this.moon.position.copy(this.moon.target.position).addScaledVector(this.direction, -300);
     this.moon.intensity = 1.05 * night;
     // Snap the local shadow window to texels to reduce shimmer while driving.
-    const texel = 220 / 2048;
+    const texel = 220 / this.sun.shadow.mapSize.x;
     this.sun.target.position.set(Math.round(focus.x / texel) * texel, focus.y, Math.round(focus.z / texel) * texel);
     this.sun.position.copy(this.sun.target.position).addScaledVector(this.direction, 300);
   }

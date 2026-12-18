@@ -96,3 +96,14 @@ Fixed the building material slots: Three.js extrusion caps use material 0 and wa
 Touch controls auto-enable for coarse-pointer or touch-capable devices only during gameplay. A translucent captured-pointer joystick provides analog steering/walking, with gas, reverse/brake, handbrake/run, enter/exit, camera and pause buttons. Multi-touch pedals can be held while steering; blur, visibility changes and pause reset analog input. Desktop keyboard controls remain available. Physical-device touch usability still needs checking.
 
 Car hull sections now have rolled shoulders and inset rocker panels rather than rectangular flat sections, shared by hero/fleet bodies without changing animation pivots or collision dimensions. This is a procedural silhouette refinement, not a new photorealistic scanned vehicle. Build and 32 Node tests pass; new UV regression checks extrusion wall slot and elevation mapping. Full-map/browser visual verification is still outstanding.
+
+
+## Strada-inspired rendering pass
+
+The city keeps its real OSM geometry and streamed terrain, with a richer material pipeline layered onto it:
+- Facades use shared tangent-space normal and roughness maps plus per-building emissive window maps.
+- Window emission follows the in-game day/night cycle instead of remaining uniformly bright.
+- DEM terrain tiles use a higher-resolution albedo, normal and roughness texture set.
+- Desktop rendering adds a restrained bloom pass and quality-scaled sun shadow maps; the mobile renderer avoids the extra post-processing pass.
+
+This is an adaptation of rendering techniques, not a replacement of Sochi's world, vehicle simulation or chunk streamer with Strada's fixed-route engine.

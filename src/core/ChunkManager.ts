@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { mapBuildingUV } from "../render/BuildingUV.js";
+import { createFacadeMaterial } from "../render/FacadeMaterials";
 import { waterMaterial } from "../render/WaterSurface";
 import { retailDetails, bridgeDetails, parkBench } from "../world/MapDetails";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
@@ -46,7 +47,13 @@ const facadePalettes: Record<BuildingEra, [string,string][]> = {
 const buildingStyles = Object.fromEntries((Object.keys(facadePalettes) as BuildingEra[]).map(era => [
   era,
   facadePalettes[era].map(([wall, roof], index) => [
-    new THREE.MeshStandardMaterial({ map: AssetFactory.facade(71 + index * 37 + (era==="modern"?500:era==="historic"?900:0), wall, era), roughness: era==="modern" ? 0.62 : 0.9, metalness: era==="modern" ? 0.12 : 0 }),
+    createFacadeMaterial(
+      AssetFactory.facade(71 + index * 37 + (era==="modern"?500:era==="historic"?900:0), wall, era),
+      71 + index * 37 + (era==="modern"?500:era==="historic"?900:0),
+      era,
+      era==="modern" ? 0.62 : 0.9,
+      era==="modern" ? 0.12 : 0
+    ),
     new THREE.MeshStandardMaterial({ color: roof, roughness: 0.96 })
   ])
 ])) as unknown as Record<BuildingEra, THREE.Material[][]>;
