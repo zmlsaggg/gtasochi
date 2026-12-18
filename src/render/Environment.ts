@@ -1,6 +1,7 @@
 import * as THREE from "three";
 
 function seededRandom(seed: number) {
+  // Stable procedural clouds keep the reflection probe consistent between sessions.
   let state = seed >>> 0;
   return () => {
     state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
