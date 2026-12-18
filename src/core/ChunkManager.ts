@@ -84,7 +84,7 @@ function createBuildingStyles(library: PBRTextureLibrary | null): BuildingStyles
       );
       return [facade, new THREE.MeshStandardMaterial({ color: roof, roughness: 0.96 })];
     })
-  ])) as BuildingStyles;
+  ])) as unknown as BuildingStyles;
 }
 
 const buildingStylesReady = getPBRTextureLibrary().then(library => {
