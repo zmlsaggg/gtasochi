@@ -247,29 +247,92 @@ export class TerrainBuilder {
   }
 
   private static createTerrainMaterial() {
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 256;
-    const context = canvas.getContext("2d");
-    if (!context) return new THREE.MeshStandardMaterial({ color: 0x879879, roughness: 1 });
-    context.fillStyle = "#819374";
-    context.fillRect(0, 0, canvas.width, canvas.height);
-
+    const size = 512;
+    const colorCanvas = document.createElement("canvas");
+    colorCanvas.width = colorCanvas.height = size;
+    const colorContext = colorCanvas.getContext("2d")!;
+    const colorImage = colorContext.createImageData(size, size);
+    const heights = new Float32Array(size * size);
+    const rocks = new Float32Array(size * size);
     let seed = 0x51c01;
     const random = () => {
-      seed = (seed * 1664525 + 1013904223) >>> 0;
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
       return seed / 4294967296;
     };
-    for (let i = 0; i < 9000; i++) {
-      const tone = Math.floor(72 + random() * 48);
-      context.fillStyle = `rgba(${tone},${tone + 15},${tone - 8},${0.1 + random() * 0.18})`;
-      const size = 0.8 + random() * 2.2;
-      context.fillRect(random() * 256, random() * 256, size, size);
+
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const i = y * size + x;
+        const broad = Math.sin(x * .013 + Math.sin(y * .009) * 1.3) * .5 +
+          Math.cos(y * .011 + Math.sin(x * .006) * 1.1) * .5;
+        const middle = Math.sin(x * .071 + y * .034) * .5 +
+          Math.cos(y * .063 - x * .027) * .5;
+        const grain = random() - .5;
+        const h = Math.max(0, Math.min(1, .52 + broad * .13 + middle * .065 + grain * .075));
+        heights[i] = h;
+        const rock = Math.max(0, Math.min(1, (broad * .52 + middle * .36 + grain * .18 - .27) * 1.45));
+        rocks[i] = rock;
+        const grassR = 77 + h * 16 + grain * 17;
+        const grassG = 112 + h * 24 + broad * 13 + grain * 19;
+        const grassB = 65 + h * 10 + middle * 8 + grain * 12;
+        const stoneR = 112 + middle * 15 + grain * 20;
+        const stoneG = 112 + middle * 14 + grain * 18;
+        const stoneB = 102 + middle * 13 + grain * 16;
+        const blend = rock;
+        const p = i * 4;
+        colorImage.data[p] = Math.max(0, Math.min(255, grassR * (1 - blend) + stoneR * blend));
+        colorImage.data[p + 1] = Math.max(0, Math.min(255, grassG * (1 - blend) + stoneG * blend));
+        colorImage.data[p + 2] = Math.max(0, Math.min(255, grassB * (1 - blend) + stoneB * blend));
+        colorImage.data[p + 3] = 255;
+      }
     }
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-    texture.repeat.set(1, 1);
-    texture.anisotropy = 4;
-    return new THREE.MeshStandardMaterial({ map: texture, color: 0xc3c6a9, roughness: 1 });
+    colorContext.putImageData(colorImage, 0, 0);
+
+    const normalCanvas = document.createElement("canvas");
+    normalCanvas.width = normalCanvas.height = size;
+    const normalContext = normalCanvas.getContext("2d")!;
+    const normalImage = normalContext.createImageData(size, size);
+    const roughCanvas = document.createElement("canvas");
+    roughCanvas.width = roughCanvas.height = size;
+    const roughContext = roughCanvas.getContext("2d")!;
+    const roughImage = roughContext.createImageData(size, size);
+    for (let y = 0; y < size; y++) {
+      const above = Math.max(0, y - 1), below = Math.min(size - 1, y + 1);
+      for (let x = 0; x < size; x++) {
+        const left = Math.max(0, x - 1), right = Math.min(size - 1, x + 1);
+        const i = y * size + x;
+        let nx = -(heights[y * size + right] - heights[y * size + left]) * 2.2;
+        let ny = -(heights[below * size + x] - heights[above * size + x]) * 2.2;
+        let nz = 1;
+        const inverseLength = 1 / Math.hypot(nx, ny, nz);
+        nx *= inverseLength; ny *= inverseLength; nz *= inverseLength;
+        const p = i * 4;
+        normalImage.data[p] = Math.round((nx * .5 + .5) * 255);
+        normalImage.data[p + 1] = Math.round((ny * .5 + .5) * 255);
+        normalImage.data[p + 2] = Math.round((nz * .5 + .5) * 255);
+        normalImage.data[p + 3] = 255;
+        const rough = Math.round(196 + rocks[i] * 44);
+        roughImage.data[p] = rough;
+        roughImage.data[p + 1] = rough;
+        roughImage.data[p + 2] = rough;
+        roughImage.data[p + 3] = 255;
+      }
+    }
+    normalContext.putImageData(normalImage, 0, 0);
+    roughContext.putImageData(roughImage, 0, 0);
+
+    const map = new THREE.CanvasTexture(colorCanvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    const normalMap = new THREE.CanvasTexture(normalCanvas);
+    const roughnessMap = new THREE.CanvasTexture(roughCanvas);
+    for (const texture of [map, normalMap, roughnessMap]) {
+      texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+      texture.anisotropy = 8;
+    }
+    const material = new THREE.MeshStandardMaterial({
+      map, normalMap, roughnessMap, roughness: .93, metalness: 0
+    });
+    material.normalScale.set(.47, .47);
+    return material;
   }
 }
