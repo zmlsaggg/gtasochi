@@ -59,3 +59,29 @@ The Tilezen attribution guide requests the following source credits when the cor
 - United Kingdom: © Environment Agency copyright and/or database right 2015. All rights reserved.
 
 The list above documents Tilezen's attribution guidance; it is not a claim that every listed regional dataset contributes to the Sochi tiles. The generated `terrain-sources.json` manifest should be checked when updating or redistributing the baked heightfield. Attribution should be presented in a place reasonable for the medium, such as the game's credits/about screen and repository documentation.
+
+
+## Surface texture assets — CC0 1.0
+
+All bundled surface maps are redistributed under CC0 1.0; they are stored locally under `public/textures/` and are not fetched from a third-party host while the game runs.
+
+### Building facades and asphalt — Poly Haven
+
+- [brick_wall_001](https://polyhaven.com/a/brick_wall_001) — `public/textures/buildings/brick-*.jpg`.
+- [white_stucco](https://polyhaven.com/a/white_stucco) — `public/textures/buildings/stucco-*.jpg`.
+- [concrete_wall_008](https://polyhaven.com/a/concrete_wall_008) — `public/textures/buildings/concrete-*.jpg`.
+- [weathered_plank_siding](https://polyhaven.com/a/weathered_plank_siding) — `public/textures/buildings/siding-*.jpg`.
+- [asphalt_02](https://polyhaven.com/a/asphalt_02) — `public/textures/road/asphalt-*.jpg`.
+
+The local copies originated from the CC0 texture inventory in [California Drive](https://github.com/roszhan2684/california-drive/blob/main/ASSET_LICENSES.md); the original assets are from Poly Haven.
+
+### Terrain — ambientCG
+
+Terrain PBR maps (albedo, OpenGL normal and packed AO/roughness/height material maps) are CC0 1.0 ambientCG assets:
+
+- [Grass001](https://ambientcg.com/view?id=Grass001) — grass.
+- [Rock035](https://ambientcg.com/view?id=Rock035) — exposed rock on steep slopes.
+- [Ground068](https://ambientcg.com/view?id=Ground068) — dirt and unpaved roads.
+- [Ground037](https://ambientcg.com/view?id=Ground037) — beach sand.
+
+The local copies originated from the documented terrain asset set in [Vestige](https://github.com/milnet01/Vestige/blob/main/ASSET_LICENSES.md). Packed material maps use R=AO, G=roughness, B=height; Three.js reads their green channel for roughness.

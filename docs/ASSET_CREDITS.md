@@ -26,3 +26,14 @@ Station discovery uses the public [Radio Browser](https://www.radio-browser.info
 
 - Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL.
 - Terrain data attribution is documented by the terrain pipeline and its source dataset.
+
+
+## PBR surface materials
+
+The browser renderer bundles local CC0 surface textures instead of relying on flat canvas patterns:
+
+- **Facades:** Poly Haven `brick_wall_001`, `white_stucco`, `concrete_wall_008` and `weathered_plank_siding` (albedo + OpenGL normal maps), assigned by building era.
+- **Roads:** Poly Haven `asphalt_02` albedo + normal maps; unpaved OSM surfaces use ambientCG `Ground068`.
+- **Terrain:** ambientCG `Grass001` grass, `Rock035` exposed rock, `Ground068` dirt and `Ground037` sand, with albedo/normal/packed roughness maps.
+
+All source assets are CC0 1.0. Asset names and source links are recorded in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md); runtime textures are served from `public/textures/` with no external CDN requests.

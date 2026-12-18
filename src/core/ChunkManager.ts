@@ -5,6 +5,7 @@ import { waterMaterial } from "../render/WaterSurface";
 import { retailDetails, bridgeDetails, parkBench } from "../world/MapDetails";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { AssetFactory } from "./AssetFactory";
+import { getPBRTextureLibrary, type PBRTextureLibrary, type PBRTexturePair } from "../render/PBRTextureLibrary";
 import type { WorldPosition } from "../types";
 import { TerrainBuilder } from "../world/TerrainBuilder";
 import { drapeGeometry } from "../lux/render/terrain-mesh.js";
@@ -36,6 +37,7 @@ export type RoadSpawn = { x: number; z: number; yaw: number; distance: number };
 
 const drapeSurface = drapeGeometry as unknown as (geometry: THREE.BufferGeometry, offset?: number | null) => void;
 const roadMaterial = new THREE.MeshStandardMaterial({ map: AssetFactory.asphalt(), roughness: 0.98 });
+const dirtRoadMaterial = new THREE.MeshStandardMaterial({ color: 0x81735d, roughness: 1 });
 const roadMarking = new THREE.MeshBasicMaterial({ color: 0xe6dfc9, side: THREE.DoubleSide });
 const curbMaterial = new THREE.MeshStandardMaterial({ color: 0x777b76, roughness: 0.95 });
 type BuildingEra = "soviet" | "modern" | "historic";
@@ -44,19 +46,59 @@ const facadePalettes: Record<BuildingEra, [string,string][]> = {
   modern: [["#aeb9b8","#596b70"],["#c6c7bd","#78858a"],["#b7c3c4","#526d78"],["#d0c9b8","#8e9692"]],
   historic: [["#c9b99c","#9d8064"],["#d1c2a8","#9b8872"],["#b9a58f","#827568"],["#d3c7b1","#a28f78"]]
 };
-const buildingStyles = Object.fromEntries((Object.keys(facadePalettes) as BuildingEra[]).map(era => [
-  era,
-  facadePalettes[era].map(([wall, roof], index) => [
-    createFacadeMaterial(
-      AssetFactory.facade(71 + index * 37 + (era==="modern"?500:era==="historic"?900:0), wall, era),
-      71 + index * 37 + (era==="modern"?500:era==="historic"?900:0),
-      era,
-      era==="modern" ? 0.62 : 0.9,
-      era==="modern" ? 0.12 : 0
-    ),
-    new THREE.MeshStandardMaterial({ color: roof, roughness: 0.96 })
-  ])
-])) as unknown as Record<BuildingEra, THREE.Material[][]>;
+type BuildingStyles = Record<BuildingEra, THREE.Material[][]>;
+let buildingStyles: BuildingStyles | null = null;
+
+function bindSurface(material: THREE.MeshStandardMaterial, surface: PBRTexturePair | undefined, repeat: number) {
+  if (!surface) return;
+  material.map = surface.color.clone();
+  material.normalMap = surface.normal.clone();
+  material.roughnessMap = surface.material?.clone() ?? null;
+  for (const texture of [material.map, material.normalMap, material.roughnessMap]) {
+    if (!texture) continue;
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.repeat.set(repeat, repeat);
+    texture.anisotropy = 8;
+  }
+  material.color.set(0xffffff);
+  material.normalScale.set(.52, .52);
+  material.needsUpdate = true;
+}
+
+function createBuildingStyles(library: PBRTextureLibrary | null): BuildingStyles {
+  const surfaceByEra: Record<BuildingEra, ("brick" | "stucco" | "concrete" | "siding")[]> = {
+    soviet: ["concrete", "concrete", "stucco", "concrete"],
+    modern: ["concrete", "stucco", "siding", "concrete"],
+    historic: ["brick", "stucco", "siding", "brick"]
+  };
+  return Object.fromEntries((Object.keys(facadePalettes) as BuildingEra[]).map(era => [
+    era,
+    facadePalettes[era].map(([wall, roof], index) => {
+      const seed = 71 + index * 37 + (era === "modern" ? 500 : era === "historic" ? 900 : 0);
+      const surface = library?.facades[surfaceByEra[era][index % surfaceByEra[era].length]];
+      const image = surface?.color.image as CanvasImageSource | undefined;
+      const baseMap = AssetFactory.facade(seed, wall, era, image);
+      const facade = createFacadeMaterial(
+        baseMap, seed, era, era === "modern" ? 0.62 : 0.9,
+        era === "modern" ? 0.12 : 0, surface?.normal
+      );
+      return [facade, new THREE.MeshStandardMaterial({ color: roof, roughness: 0.96 })];
+    })
+  ])) as unknown as BuildingStyles;
+}
+
+const buildingStylesReady = getPBRTextureLibrary().then(library => {
+  buildingStyles = createBuildingStyles(library);
+  bindSurface(roadMaterial, library.asphalt, 2.8);
+  bindSurface(dirtRoadMaterial, library.terrain.dirt, 2.8);
+  bindSurface(parkMaterial, library.terrain.grass, 0.4);
+  bindSurface(sandMaterial, library.terrain.sand, 0.4);
+  return buildingStyles;
+}).catch(error => {
+  console.warn("[render] PBR texture library unavailable; keeping procedural materials.", error);
+  buildingStyles = createBuildingStyles(null);
+  return buildingStyles;
+});
 
 function classifyBuilding(feature: Feature): BuildingEra {
   const tags = feature.tags ?? {};
@@ -290,6 +332,7 @@ export class ChunkManager {
   }
 
   private async ensureIndex() {
+    await buildingStylesReady;
     if (this.indexReady) return;
     try {
       const response = await fetch(`${import.meta.env.BASE_URL}data/world-index.json`, { cache: "no-cache", signal: AbortSignal.any([this.abortController.signal, AbortSignal.timeout(20000)]) });
@@ -659,7 +702,10 @@ export class ChunkManager {
     const leftA = at(0, 1), rightA = at(0, -1), leftB = at(length, 1), rightB = at(length, -1);
     const group = new THREE.Group();
     const isBridge = !!tags?.bridge && tags.bridge !== "no" && tags.bridge !== "false";
-    const surface = this.quad([leftA, rightA, leftB, rightB], roadMaterial, [0, 0, 0, width / 7, length / 7, 0, length / 7, width / 7]);
+    const roadType = tags?.surface ?? "";
+    const isUnpaved = /^(dirt|ground|earth|unpaved|gravel|fine_gravel|compacted)$/i.test(roadType) ||
+      (tags?.tracktype !== undefined && tags.tracktype !== "grade1");
+    const surface = this.quad([leftA, rightA, leftB, rightB], isUnpaved ? dirtRoadMaterial : roadMaterial, [0, 0, 0, width / 7, length / 7, 0, length / 7, width / 7]);
     if (!isBridge) drapeSurface(surface.geometry, 0.02);
     surface.receiveShadow = true;
     group.add(surface);
@@ -776,7 +822,7 @@ export class ChunkManager {
       geometry.rotateX(-Math.PI / 2);
       const seed = Math.abs(Number(feature.id) || 1);
       const era = classifyBuilding(feature);
-      const palette = buildingStyles[era];
+      const palette = buildingStyles![era];
       // Extrude caps use slot 0, vertical walls slot 1.
       const [facade, roof] = palette[seed % palette.length];
       const material = [roof, facade];

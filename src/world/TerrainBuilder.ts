@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { setHeightfield, groundHeight, surfaceHeight, groundNormal, terrainField } from "../lux/world/terrain.js";
 import { groundGeometry } from "../lux/render/terrain-mesh.js";
+import { getPBRTextureLibrary, type PBRTextureLibrary } from "../render/PBRTextureLibrary";
 
 type Heightfield = {
   nx: number;
@@ -37,7 +38,8 @@ export class TerrainBuilder {
     const group = new THREE.Group();
     group.name = "Streamed Sochi terrain";
     this.group = group;
-    this.material = this.createTerrainMaterial();
+    const textureLibrary = await getPBRTextureLibrary();
+    this.material = this.createTerrainMaterial(textureLibrary.terrain);
     this.tiles.clear();
     this.centerKey = "";
 
@@ -217,6 +219,15 @@ export class TerrainBuilder {
     geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
+    if (material.userData.terrainSlopeBlend) {
+      const normals = geometry.getAttribute("normal");
+      const slopes = new Float32Array(normals.count);
+      for (let i = 0; i < normals.count; i++) {
+        const slope = 1 - Math.abs(normals.getY(i));
+        slopes[i] = Math.max(0, Math.min(1, (slope - 0.16) / 0.44));
+      }
+      geometry.setAttribute("terrainSlope", new THREE.Float32BufferAttribute(slopes, 1));
+    }
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
 
@@ -246,7 +257,7 @@ export class TerrainBuilder {
     return groundNormal(x, z);
   }
 
-  private static createTerrainMaterial() {
+  private static createTerrainMaterial(terrain: PBRTextureLibrary["terrain"]) {
     const size = 512;
     const colorCanvas = document.createElement("canvas");
     colorCanvas.width = colorCanvas.height = size;
@@ -321,18 +332,53 @@ export class TerrainBuilder {
     normalContext.putImageData(normalImage, 0, 0);
     roughContext.putImageData(roughImage, 0, 0);
 
-    const map = new THREE.CanvasTexture(colorCanvas);
-    map.colorSpace = THREE.SRGBColorSpace;
-    const normalMap = new THREE.CanvasTexture(normalCanvas);
-    const roughnessMap = new THREE.CanvasTexture(roughCanvas);
-    for (const texture of [map, normalMap, roughnessMap]) {
+    const fallbackMap = new THREE.CanvasTexture(colorCanvas);
+    fallbackMap.colorSpace = THREE.SRGBColorSpace;
+    const fallbackNormal = new THREE.CanvasTexture(normalCanvas);
+    const fallbackRoughness = new THREE.CanvasTexture(roughCanvas);
+    for (const texture of [fallbackMap, fallbackNormal, fallbackRoughness]) {
       texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
       texture.anisotropy = 8;
+    }
+    const map = terrain.grass?.color.clone() ?? fallbackMap;
+    const normalMap = terrain.grass?.normal.clone() ?? fallbackNormal;
+    const roughnessMap = terrain.grass?.material?.clone() ?? fallbackRoughness;
+    for (const texture of [map, normalMap, roughnessMap]) {
+      texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+      texture.repeat.set(20, 20);
+      texture.anisotropy = 8;
+    }
+    const rockMap = terrain.rock?.color.clone();
+    if (rockMap) {
+      rockMap.wrapS = rockMap.wrapT = THREE.RepeatWrapping;
+      rockMap.repeat.set(20, 20);
+      rockMap.anisotropy = 8;
     }
     const material = new THREE.MeshStandardMaterial({
       map, normalMap, roughnessMap, roughness: .93, metalness: 0
     });
-    material.normalScale.set(.47, .47);
+    material.normalScale.set(.62, .62);
+    if (rockMap) {
+      material.userData.terrainSlopeBlend = true;
+      material.onBeforeCompile = shader => {
+        shader.uniforms.terrainRockMap = { value: rockMap };
+        shader.vertexShader = shader.vertexShader.replace(
+          "#include <common>",
+          "#include <common>\nattribute float terrainSlope;\nvarying float vTerrainSlope;"
+        ).replace(
+          "#include <begin_vertex>",
+          "#include <begin_vertex>\nvTerrainSlope = terrainSlope;"
+        );
+        shader.fragmentShader = shader.fragmentShader.replace(
+          "#include <common>",
+          "#include <common>\nuniform sampler2D terrainRockMap;\nvarying float vTerrainSlope;"
+        ).replace(
+          "#include <map_fragment>",
+          "#include <map_fragment>\nvec4 terrainRockTexel = texture2D(terrainRockMap, vMapUv);\nfloat terrainRockBlend = smoothstep(0.22, 0.62, vTerrainSlope) * 0.82;\ndiffuseColor.rgb = mix(diffuseColor.rgb, terrainRockTexel.rgb, terrainRockBlend);"
+        );
+      };
+      material.customProgramCacheKey = () => "gts-terrain-slope-pbr-v1";
+    }
     return material;
   }
 }
