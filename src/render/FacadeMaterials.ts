@@ -43,7 +43,8 @@ export function createFacadeMaterial(
   seed: number,
   era: BuildingEra,
   roughness: number,
-  metalness: number
+  metalness: number,
+  surfaceNormalMap?: THREE.Texture
 ) {
   const source = readPixels(baseMap);
   if (!source) return new THREE.MeshStandardMaterial({ map: baseMap, roughness, metalness });
@@ -62,10 +63,16 @@ export function createFacadeMaterial(
   const emissiveMap = textureFromPixels(
     derived.emissive, source.width, source.height, THREE.SRGBColorSpace, baseMap
   );
+  const normalMap = surfaceNormalMap ? surfaceNormalMap.clone() : maps.normal;
+  if (surfaceNormalMap) {
+    normalMap.wrapS = normalMap.wrapT = THREE.RepeatWrapping;
+    normalMap.repeat.set(6 / 15, 7 / 18);
+    normalMap.anisotropy = 8;
+  }
   const material = new THREE.MeshPhysicalMaterial({
     map: baseMap,
-    normalMap: maps.normal,
-    normalScale: new THREE.Vector2(.34, .34),
+    normalMap,
+    normalScale: new THREE.Vector2(.48, .48),
     roughnessMap: maps.roughness,
     roughness,
     metalness,

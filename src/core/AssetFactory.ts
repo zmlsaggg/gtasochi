@@ -1,12 +1,35 @@
 import * as THREE from "three";
 
 export class AssetFactory {
-  static facade(seed = 1, color = "#c8b7a0", era: "soviet" | "modern" | "historic" = "soviet") {
+  static facade(
+    seed = 1,
+    color = "#c8b7a0",
+    era: "soviet" | "modern" | "historic" = "soviet",
+    surfaceImage?: CanvasImageSource
+  ) {
     const canvas = document.createElement("canvas");
-    canvas.width = 512; canvas.height = 512;
+    canvas.width = 1024; canvas.height = 1024;
     const context = canvas.getContext("2d")!;
     context.fillStyle = color;
-    context.fillRect(0, 0, 512, 512);
+    context.fillRect(0, 0, 1024, 1024);
+    if (surfaceImage) {
+      const tileWidth = canvas.width / 6;
+      const tileHeight = canvas.height / 7;
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = "high";
+      for (let row = 0; row < 7; row++) {
+        for (let col = 0; col < 6; col++) {
+          context.drawImage(surfaceImage, col * tileWidth, row * tileHeight, tileWidth + 1, tileHeight + 1);
+        }
+      }
+      context.globalCompositeOperation = "multiply";
+      context.globalAlpha = .34;
+      context.fillStyle = color;
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.globalAlpha = 1;
+      context.globalCompositeOperation = "source-over";
+    }
+    context.setTransform(2, 0, 0, 2, 0, 0);
     let state = seed >>> 0;
     const random = () => { state = (state * 1664525 + 1013904223) >>> 0; return state / 4294967296; };
 
@@ -58,7 +81,7 @@ export class AssetFactory {
     texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
     // One 5-window by 6-floor tile covers ~15m × 18m.
     texture.repeat.set(1 / 15, 1 / 18);
-    texture.anisotropy = 4;
+    texture.anisotropy = 8;
     return texture;
   }
 
