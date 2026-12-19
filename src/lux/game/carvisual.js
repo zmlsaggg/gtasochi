@@ -7,6 +7,7 @@
 // good model look like a sticker.
 
 import * as THREE from 'three'
+import {wheelSupports,settleSpring} from './suspension.js'
 import {groundNormalAt} from '../world/ground.js'
 
 const WHEEL_RADIUS = 0.34
@@ -62,7 +63,7 @@ export function createCarVisual(mesh) {
   // straight-ahead axis — scything sideways like a wheel on a bent hub. 'YXZ' spins about the axle
   // first and yaws the spinning wheel afterwards, which is what a steering knuckle actually does.
   for (const w of wheels) if (w) w.rotation.order = 'YXZ'
-  return {mesh, wheels, steered, spin: 0, roll: 0, pitch: 0, lastSpeed: 0}
+  return {mesh, wheels, steered, spin: 0, roll: 0, pitch: 0, lastSpeed: 0, suspension: wheels.map(()=>({position:0,velocity:0})), wheelBase: wheels.map(w=>w?.position.y??0), imported: false}
 }
 
 /**
@@ -73,6 +74,14 @@ export function createCarVisual(mesh) {
 export function updateCarVisual(v, car, dt) {
   if (dt <= 0) return
 
+  if(v.mesh.userData.importedVehicle && !v.imported){v.wheelBase=v.wheels.map(w=>w?.position.y??0);v.imported=true;}
+  const supports=wheelSupports(car);
+  for(let i=0;i<v.wheels.length;i++){
+    const wheel=v.wheels[i];if(!wheel)continue;
+    const target=car.airborne?-.12:Math.max(-.12,Math.min(.12,supports[i]-(car.elevation??supports[i])));
+    v.suspension[i]=settleSpring(v.suspension[i].position,v.suspension[i].velocity,target,dt);
+    wheel.position.y=v.wheelBase[i]+v.suspension[i].position;
+  }
   // Wheel spin follows ground speed, not engine speed: on a handbrake slide the car is travelling
   // sideways and the wheels should not be racing.
   v.spin -= (car.speed / WHEEL_RADIUS) * dt

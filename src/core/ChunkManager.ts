@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { createVegetation } from "../render/Vegetation";
 import { mapBuildingUV } from "../render/BuildingUV.js";
 import { createFacadeMaterial } from "../render/FacadeMaterials";
 import { waterMaterial } from "../render/WaterSurface";
@@ -156,12 +157,6 @@ function classifyBuilding(feature: Feature): BuildingEra {
 }
 const parkMaterial = new THREE.MeshStandardMaterial({ color: 0x547b55, roughness: 1 });
 const sandMaterial = new THREE.MeshStandardMaterial({ color: 0xcbb88d, roughness: 1, side: THREE.DoubleSide });
-const treeMaterials = [
-  new THREE.MeshStandardMaterial({ color: 0x315e3d, roughness: 1 }),
-  new THREE.MeshStandardMaterial({ color: 0x426b43, roughness: 1 }),
-  new THREE.MeshStandardMaterial({ color: 0x54794b, roughness: 1 })
-];
-const trunkMaterial = new THREE.MeshStandardMaterial({ color: 0x70533b, roughness: 1 });
 const lampMaterial = new THREE.MeshStandardMaterial({ color: 0x394244, metalness: 0.55, roughness: 0.5 });
 const poiMaterial = new THREE.MeshStandardMaterial({ color: 0xe4bd67, emissive: 0x332008 });
 
@@ -490,7 +485,7 @@ export class ChunkManager {
               try {
                 const object = this.buildFeature(feature);
                 if (object) {
-                  this.collectGeometry(object, batches);
+                  this.collectFeatureGeometry(object, batches, group);
                   count++;
                 }
               } catch (error) {
@@ -548,7 +543,21 @@ export class ChunkManager {
       throw error;
     }
   }
-  private collectGeometry(object: THREE.Object3D, batches: Map<string, GeometryBatch>) {
+  private vegetationBatches = new WeakMap<THREE.Group, Map<string, GeometryBatch>[]>();
+  private collectFeatureGeometry(object:THREE.Object3D,batches:Map<string,GeometryBatch>,group:THREE.Group){
+    if(!object.userData.sharedVegetation){this.collectGeometry(object,batches);return;}
+    let levels=this.vegetationBatches.get(group);
+    if(!levels){levels=[new Map(),new Map()];this.vegetationBatches.set(group,levels);}
+    object.updateMatrixWorld(true);
+    const lod=object.children.find(o=>o instanceof THREE.LOD) as THREE.LOD;
+    for(let i=0;i<2;i++){
+      const proxy=new THREE.Group();
+      for(const child of object.children){if(child===lod)continue;const copy=child.clone();copy.applyMatrix4(object.matrix);proxy.add(copy);}
+      const foliage=lod.levels[i].object.clone();foliage.applyMatrix4(object.matrix);proxy.add(foliage);
+      this.collectGeometry(proxy,levels[i],true);
+    }
+  }
+  private collectGeometry(object: THREE.Object3D, batches: Map<string, GeometryBatch>, shared = false) {
     object.updateMatrixWorld(true);
     object.traverse(child => {
       if (!(child instanceof THREE.Mesh)) return;
@@ -567,7 +576,7 @@ export class ChunkManager {
       batch.geometries.push(geometry);
       batch.castShadow ||= child.castShadow;
       batch.receiveShadow ||= child.receiveShadow;
-      child.geometry.dispose();
+      if(!shared) child.geometry.dispose();
     });
   }
 
@@ -590,6 +599,21 @@ export class ChunkManager {
   }
 
   private async flushBatchesAsync(group: THREE.Group, batches: Map<string, GeometryBatch>) {
+    const vegetation=this.vegetationBatches.get(group);
+    if(vegetation){
+      this.vegetationBatches.delete(group);
+      const lod=new THREE.LOD();
+      for(let i=0;i<2;i++){
+        const level=new THREE.Group();
+        await this.flushBatchesAsync(level,vegetation[i]);
+        lod.addLevel(level,i===0?0:100);
+      }
+      // Geometry is chunk-batched; use chunk centre, not world origin, for distance LOD.
+      const bounds=new THREE.Box3().setFromObject(lod),center=bounds.getCenter(new THREE.Vector3());
+      lod.position.copy(center);
+      for(const level of lod.levels)level.object.position.sub(center);
+      group.add(lod);
+    }
     // Keep individual merge operations bounded to prevent multi-second mobile main-thread stalls.
     const mergeBatchSize = 128;
     for (const batch of batches.values()) {
@@ -623,7 +647,7 @@ export class ChunkManager {
       if (!this.isDetailFeature(feature) || this.skipMappedFeature(feature)) continue;
       const object = this.buildFeature(feature);
       if (!object) continue;
-      this.collectGeometry(object, batches);
+      this.collectFeatureGeometry(object, batches, entry.group);
       added++;
     }
     await this.flushBatchesAsync(entry.group, batches);
@@ -701,76 +725,10 @@ export class ChunkManager {
   }
 
   private buildTree(feature: Feature, point: Point, ground: number) {
-    const tree = new THREE.Group();
     const seed = Math.abs(Number(feature.id) || 1);
-    const height = THREE.MathUtils.clamp(feature.height ?? (5.5 + (seed % 7) * 0.65), 3.5, 16);
-    const broadleaf = feature.tags?.leaf_type === "broadleaved" || seed % 3 !== 0;
-    const trunkHeight = height * (broadleaf ? 0.42 : 0.34);
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.22, trunkHeight, 7), trunkMaterial);
-    trunk.position.set(point.x, ground + trunkHeight / 2, point.z);
-    tree.add(trunk);
-
-    if (broadleaf) {
-      // Rounded, overlapping leaf masses give broadleaf species an organic canopy silhouette.
-      const clusters = [
-        [0, 0.34, 0, 0.24, 0.25, 0.23],
-        [-0.19, 0.2, 0.08, 0.18, 0.19, 0.18],
-        [0.2, 0.19, -0.07, 0.2, 0.2, 0.19],
-        [-0.08, 0.13, -0.2, 0.18, 0.18, 0.18],
-        [0.09, 0.13, 0.2, 0.19, 0.18, 0.19],
-        [0, 0.02, 0.02, 0.2, 0.17, 0.2]
-      ];
-      clusters.forEach(([ox, oy, oz, sx, sy, sz], index) => {
-        const foliage = treeMaterials[(seed + index) % treeMaterials.length];
-        const crown = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), foliage);
-        crown.position.set(
-          point.x + ox * height,
-          ground + trunkHeight + oy * height,
-          point.z + oz * height
-        );
-        crown.scale.set(sx * height * 1.9, sy * height * 1.9, sz * height * 1.9);
-        crown.castShadow = true;
-        crown.receiveShadow = true;
-        tree.add(crown);
-      });
-      // Branches break the old single-cylinder silhouette without changing the map anchor.
-      for (let branch = 0; branch < 4; branch++) {
-        const angle = branch * Math.PI * 0.5 + (seed % 19) * 0.07;
-        const start = new THREE.Vector3(point.x, ground + trunkHeight * 0.58, point.z);
-        const end = new THREE.Vector3(
-          point.x + Math.cos(angle) * height * 0.23,
-          ground + trunkHeight + height * 0.17,
-          point.z + Math.sin(angle) * height * 0.23
-        );
-        const direction = end.clone().sub(start);
-        const branchMesh = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.035, 0.085, direction.length(), 7),
-          trunkMaterial
-        );
-        branchMesh.position.copy(start).add(end).multiplyScalar(0.5);
-        branchMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
-        tree.add(branchMesh);
-      }
-    } else {
-      // More articulated evergreen tiers with a higher segment count and irregular offsets.
-      const tiers = 4;
-      for (let layer = 0; layer < tiers; layer++) {
-        const t = layer / tiers;
-        const radius = height * (0.265 - t * 0.052);
-        const tierHeight = height * (0.38 + (seed % 5) * 0.008);
-        const cone = new THREE.Mesh(new THREE.ConeGeometry(radius, tierHeight, 16, 2), treeMaterials[(seed + layer) % treeMaterials.length]);
-        cone.position.set(
-          point.x + Math.sin(seed * 0.13 + layer) * height * 0.012,
-          ground + trunkHeight + height * (0.12 + layer * 0.19),
-          point.z + Math.cos(seed * 0.17 + layer) * height * 0.012
-        );
-        cone.rotation.y = seed * 0.11 + layer * 0.23;
-        cone.castShadow = true;
-        cone.receiveShadow = true;
-        tree.add(cone);
-      }
-    }
-    return tree;
+    const height = THREE.MathUtils.clamp(feature.height ?? (5.5 + (seed % 7) * .65), 3.5, 16);
+    const conifer = feature.tags?.leaf_type === "needleleaved" || (feature.tags?.leaf_type !== "broadleaved" && seed % 3 === 0);
+    return createVegetation(point.x, point.z, ground, height, conifer, seed * .13);
   }
 
   private buildRoad(a: Point, b: Point, width: number, tags?: Record<string, string>) {
@@ -861,6 +819,7 @@ export class ChunkManager {
       { x: b.x, y: 0.28, z: b.z }, { x: seaB.x, y: 0.28, z: seaB.z }
     ];
     const water = this.quad(points, waterMaterial);
+    water.geometry.setAttribute("shoreDistance", new THREE.Float32BufferAttribute([0, width, 0, width], 1));
     water.receiveShadow = false;
     water.renderOrder = 2;
     return water;
@@ -947,6 +906,7 @@ export class ChunkManager {
     const isWater = feature.type === "water";
     const isBeach = feature.type === "beach";
     if (!isWater) drapeSurface(geometry, isBeach ? 0.035 : 0.11);
+    if(isWater) geometry.setAttribute("shoreDistance",new THREE.Float32BufferAttribute(new Float32Array(geometry.attributes.position.count).fill(80),1));
     const mesh = new THREE.Mesh(geometry, isWater ? waterMaterial : isBeach ? sandMaterial : parkMaterial);
     mesh.position.y = isWater ? TerrainBuilder.heightAt(centerX, centerZ) + 0.25 : 0;
     mesh.receiveShadow = !isWater;

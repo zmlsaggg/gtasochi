@@ -1,0 +1,57 @@
+{
+  "author": "Quaternius",
+  "license": "CC0-1.0",
+  "mirror": "https://github.com/TM-fez/postapoc3-play",
+  "originals": [
+    "https://quaternius.itch.io/universal-base-characters",
+    "https://quaternius.itch.io/universal-animation-library"
+  ],
+  "changes": "Local texture URIs; constant hair material; unused missing normal maps removed; only rotation tracks for idle/walk/sprint retained and binary repacked.",
+  "files": [
+    {
+      "file": "Superhero_Male_FullBody.gltf",
+      "sha256": "17a9a9edb0c25ea859a40533d829978119a12959d4bf463b6e8ea4fb111204ae",
+      "bytes": 22026
+    },
+    {
+      "file": "Superhero_Male_FullBody.bin",
+      "sha256": "459003f9745853ae562a85506a2b94dd56515c1f37728f9fa3d2ce1a3e4cd92f",
+      "bytes": 720076
+    },
+    {
+      "file": "QUATERNIUS_REPO_LICENSE.txt",
+      "sha256": "c22d40244fb5eb874158bcf16cfb19197b10ce853831a594306807bb8caf54fd",
+      "bytes": 411
+    },
+    {
+      "file": "LICENSES.txt",
+      "sha256": "e65926df627e520ca27dc027963a79ea4a276f5b1a60eb86afd80203b03a5608",
+      "bytes": 2033
+    },
+    {
+      "file": "T_Eye_Brown.png",
+      "sha256": "31e18cfa97dd0f9fd9df335f3e400bdf436877aff50f7add7f077debfe84822a",
+      "bytes": 36087
+    },
+    {
+      "file": "T_Superhero_Male_Normal.jpg",
+      "sha256": "263342cbe16cb1d16ca89e141b088745ca0f242672cb95f6172a44c6d883721f",
+      "bytes": 132061
+    },
+    {
+      "file": "T_Superhero_Male_Dark.jpg",
+      "sha256": "64f65956f3f0b754763614dd19458097c4e90cf6c23ca4e51b6bb131ce7535cf",
+      "bytes": 59051
+    },
+    {
+      "file": "T_Superhero_Male_Roughness.jpg",
+      "sha256": "93bd6e0191575958ce24b1ea5d389dae4a3706c8f6120c3bc1ba8694e2f81657",
+      "bytes": 137613
+    },
+    {
+      "file": "locomotion.glb",
+      "sha256": "5ada94e17c00710a66e0393c8431980dfad9dbec7e06de5f73127f112b1f0726",
+      "bytes": 202116
+    }
+  ]
+}
