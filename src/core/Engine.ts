@@ -3,6 +3,7 @@ import { boundedPixelRatio, RenderBudget } from "../render/RenderBudget.js";
 import { createCoastalEnvironment } from "../render/Environment";
 import { WaterScenePass } from "../render/WaterScenePass";
 import { NearActors } from "../render/NearActors";
+import { isConstrainedDevice } from "../render/device-profile.js";
 import { updateWater } from "../render/WaterSurface";
 import { setFacadeLighting } from "../render/FacadeMaterials";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
@@ -103,6 +104,7 @@ export class Engine {
   private atmosphere: Atmosphere;
   private skidMarks: SkidMarks;
   private quality: "low" | "medium" | "high" = "high";
+  private constrainedDevice = false;
   private rayTracing = false;
   private player: Player;
   private chunks: ChunkManager;
@@ -130,8 +132,8 @@ export class Engine {
   constructor(canvas: HTMLCanvasElement) {
     this.scene.background = new THREE.Color(0x9bbbc1);
     this.scene.fog = new THREE.Fog(0x9bbbc1, 1000, 4200);
-    const mobileRenderer = matchMedia("(max-width: 760px), (pointer: coarse)").matches ||
-      (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4);
+    const mobileRenderer = isConstrainedDevice();
+    this.constrainedDevice = mobileRenderer;
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: !mobileRenderer,
@@ -274,8 +276,8 @@ export class Engine {
 
     // Give mobile browsers a smaller active population. The full city remains available;
     // only nearby ambient agents are capped to fit mobile CPU/GPU and memory budgets.
-    const mobile = matchMedia("(max-width: 760px), (pointer: coarse)").matches ||
-      (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4);
+    const mobile = isConstrainedDevice();
+    this.constrainedDevice = mobile;
     const population = mobile
       ? { pedestrians: 90, traffic: 36, police: 8 }
       : { pedestrians: 260, traffic: 100, police: 24 };
@@ -297,7 +299,8 @@ export class Engine {
     await new Promise<void>(resolve => setTimeout(resolve, 0));
     this.traffic = createTraffic(this.world, this.scene, this.signals, { count: population.traffic });
 
-    this.nearActors=new NearActors(matchMedia('(pointer: coarse)').matches);
+    this.player.setMovingVehicleGroups([() => this.traffic?.cars ?? [], () => this.police?.cops ?? []]);
+    this.nearActors=new NearActors(mobile);
     this.scene.add(this.nearActors.root);void this.nearActors.load();
     this.vehicleBodies = createVehicleBodies(this.player.state, this.traffic, this.police);
     this.services = createServices(this.world, this.scene, makeCar);
@@ -315,8 +318,8 @@ export class Engine {
     this.quality = quality;
     this.rayTracing = rayTracing;
     this.atmosphere.setQuality(quality);
-    const mobile = matchMedia("(max-width: 760px), (pointer: coarse)").matches ||
-      (navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4);
+    const mobile = isConstrainedDevice();
+    this.constrainedDevice = mobile;
     const budgetedRatio = boundedPixelRatio(innerWidth, innerHeight, devicePixelRatio, quality, this.renderBudget.scale);
     this.renderer.setPixelRatio(mobile ? Math.min(1, budgetedRatio) : budgetedRatio);
     this.renderer.shadowMap.enabled = !mobile && (quality !== "low" || rayTracing);
@@ -442,6 +445,7 @@ export class Engine {
 
     this.police.resolveContacts(car, this.traffic);
     this.traffic.collideWith(car);
+    this.player.resolveMovingVehicleContacts();
     bodies = this.vehicleBodies.update(true);
     this.crowd.resolveContacts(bodies);
 
@@ -486,7 +490,7 @@ export class Engine {
       this.quality !== "low" && !this.player.isOnFoot && this.player.isDrifting && this.player.speedKmh > 18 && !car.inWater && !car.airborne);
     this.scene.environmentIntensity = THREE.MathUtils.lerp(.16, .82, 1 - nightFactor(this.gameHours));
     updateWater(this.clockSeconds);
-    this.waterPass.capture(this.renderer,this.scene,this.camera,this.quality!=="low"&&this.renderBudget.scale>=.75&&!matchMedia("(pointer: coarse)").matches);
+    this.waterPass.capture(this.renderer,this.scene,this.camera,this.quality!=="low"&&this.renderBudget.scale>=.75&&!this.constrainedDevice);
     if (this.composer) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
   };

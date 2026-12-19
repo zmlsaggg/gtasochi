@@ -26,6 +26,17 @@ window.runSmoke=async()=>{
   const model=kit.create(points,14,0,{},i);if(!model)throw new Error('Authored model not selected');placements.push(model.name);chunks.collectFeatureGeometry(model,batches,chunk);
  }
  await chunks.flushBatchesAsync(chunk,batches);scene.add(chunk);
+ // A second fixture checks that authored buildings in distant parts of one streamed chunk
+ // are split into independent spatial LOD cells rather than sharing a chunk-centred switch.
+ const architectureProbeChunk=new THREE.Group(),architectureProbeBatches=new Map();
+ for(const x of [0,240]){
+  const points=[[-9,-6],[9,-6],[9,6],[-9,6]].map(([a,b])=>({x:x+a,z:b}));
+  const model=kit.create(points,14,0,{},x);if(!model)throw new Error('Architecture LOD probe model missing');
+  chunks.collectFeatureGeometry(model,architectureProbeBatches,architectureProbeChunk);
+ }
+ await chunks.flushBatchesAsync(architectureProbeChunk,architectureProbeBatches);
+ const architectureCells=architectureProbeChunk.children.filter(o=>o.isLOD);
+ if(architectureCells.length!==2)throw new Error(`Architecture should use two independent spatial LOD cells, got ${architectureCells.length}`);
  const camera=new THREE.PerspectiveCamera(48,1280/800,.15,500);camera.position.set(50,35,-50);camera.lookAt(0,8,9);
  renderer.render(scene,camera);
  const nearTriangles=renderer.info.render.triangles,nearCalls=renderer.info.render.calls;
@@ -121,6 +132,6 @@ window.runSmoke=async()=>{
  // Restore the architectural view for the saved screenshot.
  camera.position.set(50,35,-50);camera.lookAt(0,8,9);renderer.render(scene,camera);
  window.smokeRenderer=renderer;
- return {placements:placements.length,nearTriangles,farTriangles,nearCalls,traffic:traffic.cars.length,pedestrians:crowd.peds.length,approachDistances:7,waterProgramsLinked:true,treeCells:treeCells.length,treeLodLevels:3,weaponModes:shots.length,nearVehicleOverrides:near.vehicles.size,nearCrowdOverrides:near.people.size,vehicleBudget:bounded.vehicles.size,depthWater:true,programs:renderer.info.programs.length};
+ return {placements:placements.length,nearTriangles,farTriangles,nearCalls,architectureCells:architectureCells.length,traffic:traffic.cars.length,pedestrians:crowd.peds.length,approachDistances:7,waterProgramsLinked:true,treeCells:treeCells.length,treeLodLevels:3,weaponModes:shots.length,nearVehicleOverrides:near.vehicles.size,nearCrowdOverrides:near.people.size,vehicleBudget:bounded.vehicles.size,depthWater:true,programs:renderer.info.programs.length};
 };
 </script></body></html>

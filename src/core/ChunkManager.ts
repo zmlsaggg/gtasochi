@@ -13,6 +13,7 @@ import type { WorldPosition } from "../types";
 import { TerrainBuilder } from "../world/TerrainBuilder";
 import { drapeGeometry } from "../lux/render/terrain-mesh.js";
 import { sanitizePolygonRing } from "../world/polygon-safety.js";
+import { ARCHITECTURE_LOD_CELL_SIZE, architectureLodCellKey, architectureLodSwitchDistance } from "../render/architecture-lod.js";
 
 type Point = { x: number; z: number };
 type Feature = {
@@ -548,7 +549,7 @@ export class ChunkManager {
       throw error;
     }
   }
-  private distanceBatches = new WeakMap<THREE.Group, Map<string, GeometryBatch>[]>();
+  private architectureBatches = new WeakMap<THREE.Group, Map<string, Map<string, GeometryBatch>[]>>();
   private treeBatches = new WeakMap<THREE.Group, Map<string, Map<string, GeometryBatch>[]>>();
   private collectFeatureGeometry(object:THREE.Object3D,batches:Map<string,GeometryBatch>,group:THREE.Group){
     if(!object.userData.sharedVegetation && !object.userData.lodArchitecture){this.collectGeometry(object,batches);return;}
@@ -562,8 +563,13 @@ export class ChunkManager {
       levels=cells.get(key);
       if(!levels){levels=[new Map(),new Map(),new Map()];cells.set(key,levels);}
     }else{
-      levels=this.distanceBatches.get(group);
-      if(!levels){levels=[new Map(),new Map()];this.distanceBatches.set(group,levels);}
+      // Keep authored buildings local to 192m cells; a whole 500m chunk must not
+      // switch every facade together when its aggregate centre crosses the LOD threshold.
+      let cells=this.architectureBatches.get(group);
+      if(!cells){cells=new Map();this.architectureBatches.set(group,cells);}
+      const key=architectureLodCellKey(object.position.x,object.position.z);
+      levels=cells.get(key);
+      if(!levels){levels=[new Map(),new Map()];cells.set(key,levels);}
     }
     object.updateMatrixWorld(true);
     const lod=object.children.find(o=>o instanceof THREE.LOD) as THREE.LOD;
@@ -619,10 +625,14 @@ export class ChunkManager {
   }
 
   private async flushBatchesAsync(group: THREE.Group, batches: Map<string, GeometryBatch>) {
-    const distanceLevels=this.distanceBatches.get(group);
-    if(distanceLevels){
-      this.distanceBatches.delete(group);
-      await this.flushDistanceLevels(group,distanceLevels,[0,100],'Architecture LOD');
+    const architecture=this.architectureBatches.get(group);
+    if(architecture){
+      this.architectureBatches.delete(group);
+      for(const [cell,levels] of architecture){
+        const [cellX,cellZ]=cell.split(":").map(Number);
+        const anchor={x:(cellX+0.5)*ARCHITECTURE_LOD_CELL_SIZE,z:(cellZ+0.5)*ARCHITECTURE_LOD_CELL_SIZE};
+        await this.flushDistanceLevels(group,levels,[0,architectureLodSwitchDistance()],`Architecture cell ${cell}`,anchor);
+      }
     }
     const trees=this.treeBatches.get(group);
     if(trees){
@@ -638,13 +648,14 @@ export class ChunkManager {
       }
     }
   }
-  private async flushDistanceLevels(group:THREE.Group,levels:Map<string,GeometryBatch>[],distances:number[],name:string){
+  private async flushDistanceLevels(group:THREE.Group,levels:Map<string,GeometryBatch>[],distances:number[],name:string,anchor?:{x:number;z:number}){
     const lod=new THREE.LOD();lod.name=name;
     for(let i=0;i<levels.length;i++){
       const level=new THREE.Group();await this.flushBatchesAsync(level,levels[i]);
       lod.addLevel(level,distances[i],.1);
     }
-    const bounds=new THREE.Box3().setFromObject(lod),center=bounds.getCenter(new THREE.Vector3());
+    const bounds=new THREE.Box3().setFromObject(lod),boundsCenter=bounds.getCenter(new THREE.Vector3());
+    const center=anchor?new THREE.Vector3(anchor.x,boundsCenter.y,anchor.z):boundsCenter;
     lod.position.copy(center);for(const level of lod.levels)level.object.position.sub(center);
     group.add(lod);
   }

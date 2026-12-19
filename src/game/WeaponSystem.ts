@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { touchInput } from "../input/TouchControls";
+import { consumeTouchWeaponInput } from "../input/touch-weapon-input.js";
 
 type WeaponDef={name:string;kind:"melee"|"firearm";rate:number;range:number;url?:string;damage:number};
 const WEAPONS:WeaponDef[]=[
@@ -186,8 +188,12 @@ export class WeaponSystem {
   }
 
   update(dt:number){
-    this.syncPose();
+    const pose=this.syncPose();
     this.cooldown=Math.max(0,this.cooldown-dt);this.flash.intensity=Math.max(0,this.flash.intensity-dt*30);
+    const touch=consumeTouchWeaponInput(touchInput,pose.onFoot);
+    const blocked=!!document.querySelector(".gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open");
+    if(touch.selectDelta&&!blocked)this.select(this.selected+touch.selectDelta);
+    if(touch.fire&&!blocked)this.fire();
     for(let i=this.tracers.length-1;i>=0;i--){const item=this.tracers[i];item.life-=dt;if(item.life<=0){this.scene.remove(item.line);item.line.geometry.dispose();(item.line.material as THREE.Material).dispose();this.tracers.splice(i,1);}}
   }
 

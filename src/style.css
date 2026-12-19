@@ -598,3 +598,15 @@
 body:has(.gts-touch:not(.hidden)) .gts-minimap{bottom:195px;width:112px;height:112px;left:24px}
 body:has(.gts-touch:not(.hidden)) .help{display:none}
 @media(max-height:480px){.touch-stick{width:116px;height:116px}.touch-actions{gap:6px}.touch-actions button{min-height:38px}body:has(.gts-touch:not(.hidden)) .gts-minimap{bottom:156px;width:90px;height:90px}}
+
+
+/* Mobile combat actions exist only on foot; driving keeps the compact throttle/brake set. */
+.touch-actions [data-hold="fire"],
+.touch-actions [data-weapon]{display:none}
+.gts-touch.mode-foot .touch-actions [data-hold="throttle"],
+.gts-touch.mode-foot .touch-actions [data-hold="brake"]{display:none}
+.gts-touch.mode-foot .touch-actions [data-hold="fire"],
+.gts-touch.mode-foot .touch-actions [data-weapon]{display:block}
+.gts-touch.mode-foot .touch-actions{grid-template-columns:repeat(2,minmax(76px,112px));}
+.touch-actions [data-hold="fire"]{border-color:#e8c66e;background:#805b277d;color:#fff0c8}
+.touch-actions [data-weapon]{background:#263d498c}
