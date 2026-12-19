@@ -1,3 +1,6 @@
+import {ServiceVehicles} from "../render/ServiceVehicles";
+import {LocalGroundDetails} from "../render/LocalGroundDetails";
+import {SkyAircraft} from "../render/SkyAircraft";
 import * as THREE from "three";
 import {Weather} from "./Weather";
 import {setRoadWetness} from "./ChunkManager";
@@ -123,6 +126,9 @@ export class Engine {
   private weapons: WeaponSystem;
   private nearActors:NearActors|null=null;
   private weather:Weather;
+  private serviceVehicles=new ServiceVehicles();
+  private groundDetails=new LocalGroundDetails();
+  private aircraft=new SkyAircraft();
   private distantCrowd=new DistantCrowd();
   private waterPass=new WaterScenePass();
   private collisionDebug:CollisionDebug;
@@ -157,6 +163,7 @@ export class Engine {
     this.environmentTarget = createCoastalEnvironment(this.renderer);
     this.scene.environment = this.environmentTarget.texture;
     this.scene.environmentIntensity = .65;
+    this.scene.add(this.groundDetails.root,this.aircraft.root);
     this.weather=new Weather(this.scene);
     this.collisionDebug=new CollisionDebug(this.scene);
     this.player = new Player(this.camera, canvas);
@@ -285,11 +292,14 @@ export class Engine {
     void this.distantCrowd.load().catch(error=>console.warn("Batched crowd unavailable",error));
     this.vehicleBodies = createVehicleBodies(this.player.state, this.traffic, this.police);
     this.services = createServices(this.world, this.scene, makeCar);
+    void this.serviceVehicles.load().catch(error=>console.warn("Local service models unavailable",error));
     await new Promise<void>(resolve => setTimeout(resolve, 0));
 
     progress(`Стартовый район открыт · ${count.toLocaleString("ru-RU")} объектов · соседние кварталы подгружаются в фоне`);
     progress("WASD — ехать · Space — ручник · C — камера сверху · колесо — зум");
   }
+
+  getMapFeatures(){return this.chunks.getMapFeatures();}
 
   getMapEdges() { return this.world?.edges ?? []; }
 
@@ -323,7 +333,7 @@ export class Engine {
       this.police.call(this.player.state);
       return { ok:true, message:"Полиция приняла вызов и начала преследование" };
     }
-    return this.services.call(type, this.player.state);
+    return this.services.call(type, {...this.player.state,x:this.player.position.x,y:-this.player.position.z});
   }
 
   setUpdateCallback(fn: (position: GameHudState) => void) {
@@ -360,6 +370,7 @@ export class Engine {
     this.collisionDebug.dispose();
     this.waterPass.dispose();
     this.nearActors?.dispose();this.distantCrowd.dispose();
+    this.services?.dispose();this.serviceVehicles.dispose();this.groundDetails.dispose();this.aircraft.dispose();this.atmosphere.dispose();
     this.weather.dispose();
     this.weapons.destroy();
     this.player.destroy();
@@ -370,7 +381,7 @@ export class Engine {
     const rawDelta = this.clock.getDelta();
     const dt = Math.min(rawDelta, 0.05);
     if (this.renderBudget.record(rawDelta)) this.setGraphicsQuality(this.quality);
-    this.gameHours = (this.gameHours + dt / 60) % 24;
+    this.gameHours = (this.gameHours + dt / 30) % 24;
     setFacadeLighting(this.gameHours);
     setBuildingDetailLighting(this.gameHours);
     this.clockSeconds += dt;
@@ -426,7 +437,8 @@ export class Engine {
     // 4. Police pursues and charges the player for collisions/red lights/speeding. Contacts are
     //    resolved before rendering so the car and NPCs never visually lag one physics step behind.
     this.police.update(dt, car, this.crowd, this.clockSeconds, this.traffic, nightFactor(this.gameHours));
-    this.services.update(dt, car, this.clockSeconds);
+    for(const unit of this.services.active)if(unit.status!=="finished")this.serviceVehicles.apply(unit.mesh,unit.type);
+    this.services.update(dt, {...car,x:this.player.position.x,y:-this.player.position.z}, this.clockSeconds);
 
     this.police.resolveContacts(car, this.traffic);
     this.traffic.collideWith(car);
@@ -447,8 +459,11 @@ export class Engine {
     this.weapons.update(dt);
     const playerPosition = this.player.position;
     TerrainBuilder.update(playerPosition.x, playerPosition.z);
+    this.groundDetails.update(playerPosition.x,playerPosition.z,this.world,this.constrainedDevice||this.quality==="low");
+    this.aircraft.update(dt,this.player.isOnFoot?this.player.pedestrian.position:this.player.object.position);
     void this.chunks.update(playerPosition).catch(error => console.warn("Chunk streaming update failed", error));
     const actorCars=[...this.traffic.cars,...this.police.cops.map((cop:any)=>({...cop.car,ox:0,oy:0,face:cop.car.heading,spin:0,police:true}))];
+    this.crowd.refreshElevations?.();
     const near=this.nearActors?.update(playerPosition,actorCars,this.crowd.peds,dt,this.quality);
     this.traffic.render(near?.vehicles);
     this.crowd.render(this.distantCrowd.update(playerPosition,this.crowd.peds,near?.people,dt,this.constrainedDevice));

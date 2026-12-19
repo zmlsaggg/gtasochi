@@ -9,12 +9,14 @@ export class Atmosphere {
   private nightAmbient = new THREE.Color(0x75849b);
   private fog = new THREE.Fog(0xb9b9b1, 700, 3500);
   private uniforms = {
+    photo:{value:new THREE.Texture()},photoReady:{value:0},photoLight:{value:1},
     zenith: { value: new THREE.Color() },
     horizon: { value: new THREE.Color() },
     sunDirection: { value: new THREE.Vector3() },
     sunTint: { value: new THREE.Color() }
   };
   private sky: THREE.Mesh;
+  private disposed=false;
   private cloud=0;
   setCloud(value:number){this.cloud=THREE.MathUtils.clamp(value,0,1);}
   private direction = new THREE.Vector3();
@@ -31,9 +33,14 @@ export class Atmosphere {
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(4800, 24, 12), new THREE.ShaderMaterial({
       uniforms: this.uniforms, side: THREE.BackSide, depthWrite: false,
       vertexShader: `varying vec3 ray; void main(){ray=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-      fragmentShader: `varying vec3 ray; uniform vec3 zenith,horizon,sunDirection,sunTint;
+      fragmentShader: `varying vec3 ray; uniform vec3 zenith,horizon,sunDirection,sunTint;uniform sampler2D photo;uniform float photoReady,photoLight;
         void main(){ vec3 d=normalize(ray); float h=max(d.y,0.);
           vec3 color=mix(horizon,zenith,pow(h,.48));
+          vec2 uv=vec2(atan(d.z,d.x)/6.2831853+.5,asin(clamp(d.y,-1.,1.))/3.14159265+.5);
+          vec3 skyPhoto=texture2D(photo,uv).rgb;
+          color=mix(color,skyPhoto*photoLight,photoReady*smoothstep(.06,.3,d.y)*.7*photoLight);
+          float star=step(.9994,fract(sin(dot(floor(uv*vec2(2400.,1200.)),vec2(12.9898,78.233)))*43758.5453));
+          color+=vec3(star*.5)*(1.-photoLight)*smoothstep(.05,.3,d.y);
           float s=max(dot(d,sunDirection),0.);
           float above=smoothstep(-.04,.04,sunDirection.y);
           color+=sunTint*(pow(s,3200.)*2.2+pow(s,24.)*.16)*above;
@@ -42,6 +49,8 @@ export class Atmosphere {
           #include <colorspace_fragment>
         }`
     }));
+    const placeholder=this.uniforms.photo.value;
+    new THREE.TextureLoader().load(`${import.meta.env.BASE_URL}textures/sky/royal-esplanade.jpg`,texture=>{if(this.disposed){texture.dispose();return;}texture.colorSpace=THREE.SRGBColorSpace;texture.wrapS=THREE.RepeatWrapping;this.uniforms.photo.value=texture;this.uniforms.photoReady.value=1;placeholder.dispose();},undefined,()=>{});
     this.sky.frustumCulled = false;
     this.sky.renderOrder = -100;
     this.sun.castShadow = true;
@@ -71,6 +80,7 @@ export class Atmosphere {
     const elevation = Math.sin(angle);
     const daylight = THREE.MathUtils.smoothstep(elevation, -0.22, 0.35);
     const twilight = (1 - THREE.MathUtils.smoothstep(Math.abs(elevation), 0.04, 0.45)) * daylight;
+    this.uniforms.photoLight.value=daylight;
     this.direction.set(Math.cos(angle), elevation, -0.45).normalize();
     this.uniforms.zenith.value.copy(this.nightTop).lerp(this.dayTop, daylight);
     this.uniforms.horizon.value.copy(this.nightHorizon).lerp(this.dayHorizon, daylight).lerp(this.duskHorizon, twilight * 0.8);
@@ -99,4 +109,6 @@ export class Atmosphere {
     this.fog.color.copy(this.uniforms.horizon.value);this.fog.far*=1-this.cloud*.45;
     this.sun.intensity*=1-this.cloud*.8;this.ambient.intensity*=1-this.cloud*.2;
   }
+  dispose(){this.disposed=true;this.uniforms.photo.value.dispose();this.sky.geometry.dispose();(this.sky.material as THREE.Material).dispose();for(const object of [this.sky,this.sun,this.sun.target,this.moon,this.moon.target,this.ambient])object.removeFromParent();this.sun.shadow.map?.dispose();}
+
 }

@@ -1,3 +1,4 @@
+import {POI_STYLES} from "../world/map-poi.js";
 import type { GameHudState } from "../core/Engine";
 import { getActionKeyLabel } from "./KeyboardBindings";
 
@@ -12,7 +13,7 @@ export class GtaHud {
   private speed: HTMLElement;
   private wanted: HTMLElement;
   private wantedMessage: HTMLElement;
-  private population: HTMLElement;
+  private clock=document.createElement("div");
   private street: HTMLElement;
   private money: HTMLElement;
   private walletHint: HTMLElement;
@@ -27,6 +28,11 @@ export class GtaHud {
   private lastServiceStatus = "";
   private tutorial: HTMLElement;
   private edges: MapEdge[] = [];
+  private mapProvider:()=>{pois:any[];buildings:any[]}=()=>({pois:[],buildings:[]});
+  private localCells=new Map<string,Set<MapEdge>>();
+  private lastMini=0;
+  setMapProvider(provider:()=>{pois:any[];buildings:any[]}){this.mapProvider=provider;}
+
   private miniBase = document.createElement("canvas");
   private fullBase = document.createElement("canvas");
   private bounds = { minX:0, minY:0, maxX:1, maxY:1 };
@@ -41,7 +47,7 @@ export class GtaHud {
     this.speed = root.querySelector("#speed")!;
     this.wanted = root.querySelector("#wanted")!;
     this.wantedMessage = root.querySelector("#wanted-message")!;
-    this.population = root.querySelector("#population")!;
+    this.clock.className="gts-game-clock";root.append(this.clock);
     this.street = root.querySelector("#street-name")!;
     this.money = document.createElement("div"); this.money.className = "gts-money"; this.money.textContent = "$250"; root.append(this.money);
     this.walletHint = document.createElement("div"); this.walletHint.className = "gts-wallet-hint"; this.walletHint.textContent = "F · ПОДОБРАТЬ КОШЕЛЁК"; root.append(this.walletHint);
@@ -66,7 +72,7 @@ export class GtaHud {
 
     this.mapPanel = document.createElement("section");
     this.mapPanel.className = "gts-map-panel";
-    this.mapPanel.innerHTML = '<header>СОЧИ <span>КАРТА ГОРОДА · M — ЗАКРЫТЬ</span></header><canvas class="gts-full-map" width="1200" height="900"></canvas>';
+    this.mapPanel.innerHTML = '<header>СОЧИ <span>КАРТА ГОРОДА · M — ЗАКРЫТЬ</span></header><canvas class="gts-full-map" width="1200" height="900"></canvas><p class="gts-map-legend">♫ Клуб · ♧ Одежда · S Продукты · M ТЦ · A Автосалон · ● Кафе<br>Показаны реальные объекты загруженных кварталов</p>';
     root.append(this.mapPanel);
     this.full = this.mapPanel.querySelector("canvas")!;
 
@@ -129,6 +135,11 @@ export class GtaHud {
 
   setWorld(edges: MapEdge[]) {
     this.edges = edges;
+    this.localCells.clear();
+    for(const edge of edges)for(let i=1;i<edge.pts.length;i++){
+      const a=edge.pts[i-1],b=edge.pts[i],steps=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/128));
+      for(let j=0;j<=steps;j++){const key=`${Math.floor((a[0]+(b[0]-a[0])*j/steps)/256)}:${Math.floor((a[1]+(b[1]-a[1])*j/steps)/256)}`;if(!this.localCells.has(key))this.localCells.set(key,new Set());this.localCells.get(key)!.add(edge);}
+    }
     let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
     for(const edge of edges) for(const [x,y] of edge.pts) {
       minX=Math.min(minX,x); minY=Math.min(minY,y); maxX=Math.max(maxX,x); maxY=Math.max(maxY,y);
@@ -211,8 +222,23 @@ export class GtaHud {
     const scale=Math.min((w-pad*2)/bw,(h-pad*2)/bh);
     const ox=(w-bw*scale)/2-this.bounds.minX*scale,oy=(h-bh*scale)/2+this.bounds.maxY*scale;
     const x=ox+position.x*scale,y=oy+position.z*scale;
+    if(full)for(const poi of this.mapProvider().pois){const style=POI_STYLES[poi.kind as keyof typeof POI_STYLES];if(!style)continue;ctx.fillStyle=style.color;ctx.beginPath();ctx.arc(ox+poi.x*scale,oy-poi.y*scale,5,0,Math.PI*2);ctx.fill();}
     ctx.fillStyle="#f5d16e";ctx.beginPath();ctx.arc(x,y,full?8:5,0,Math.PI*2);ctx.fill();
     ctx.strokeStyle="#fff";ctx.lineWidth=full?3:2;ctx.stroke();
+  }
+
+  private drawLocal(position:GameHudState){
+    const ctx=this.mini.getContext('2d');if(!ctx)return;
+    const w=this.mini.width,h=this.mini.height,radius=210,scale=w/(radius*2),x=position.x,y=-position.z;
+    const px=(a:number)=>w/2+(a-x)*scale,py=(b:number)=>h/2-(b-y)*scale;
+    ctx.fillStyle='#182324';ctx.fillRect(0,0,w,h);
+    const features=this.mapProvider(),colors:Record<string,string>={nightclub:'#675080',clothes:'#80586b',supermarket:'#426d4c',mall:'#7b6945',cars:'#3d667c'};
+    for(const building of features.buildings){const p=building.pts;if(!p.length||Math.abs(p[0].x-x)>radius+100||Math.abs(-p[0].z-y)>radius+100)continue;ctx.beginPath();p.forEach((a:any,i:number)=>i?ctx.lineTo(px(a.x),py(-a.z)):ctx.moveTo(px(a.x),py(-a.z)));ctx.closePath();ctx.fillStyle=colors[building.kind]??'#3d4646';ctx.fill();}
+    const nearby=new Set<MapEdge>();for(let cx=Math.floor((x-radius)/256);cx<=Math.floor((x+radius)/256);cx++)for(let cy=Math.floor((y-radius)/256);cy<=Math.floor((y+radius)/256);cy++)for(const edge of this.localCells.get(`${cx}:${cy}`)??[])nearby.add(edge);
+    ctx.lineWidth=2;ctx.strokeStyle='#a0aba5';for(const edge of nearby){ctx.beginPath();edge.pts.forEach(([a,b],i)=>i?ctx.lineTo(px(a),py(b)):ctx.moveTo(px(a),py(b)));ctx.stroke();}
+    const occupied=new Set<string>();
+    for(const poi of features.pois){if(Math.abs(poi.x-x)>radius-15||Math.abs(poi.y-y)>radius-15)continue;const cell=`${Math.floor(px(poi.x)/17)}:${Math.floor(py(poi.y)/17)}`;if(occupied.has(cell))continue;occupied.add(cell);const style=POI_STYLES[poi.kind as keyof typeof POI_STYLES];if(!style)continue;ctx.fillStyle=style.color;ctx.beginPath();ctx.arc(px(poi.x),py(poi.y),7,0,Math.PI*2);ctx.fill();ctx.fillStyle='#142027';ctx.font='bold 10px sans-serif';ctx.textAlign='center';ctx.fillText(style.symbol,px(poi.x),py(poi.y)+3);}
+    ctx.fillStyle='#f5d16e';ctx.beginPath();ctx.moveTo(w/2,h/2-6);ctx.lineTo(w/2-4,h/2+5);ctx.lineTo(w/2+4,h/2+5);ctx.closePath();ctx.fill();
   }
 
   update(position: GameHudState) {
@@ -233,14 +259,14 @@ export class GtaHud {
     this.walletHint.classList.toggle("visible", !!position.nearbyWallet || !!position.isOnFoot);
     this.wanted.textContent = "★".repeat(position.stars) + "☆".repeat(5 - position.stars);
     this.wantedMessage.textContent = position.message;
-    this.population.textContent = `${position.cars} CARS · ${position.peds} PEOPLE`;
+    const minutes=Math.floor(position.gameHours*60);this.clock.textContent=`${String(Math.floor(minutes/60)%24).padStart(2,"0")}:${String(minutes%60).padStart(2,"0")}`;
     this.street.textContent = position.roadName || (position.drifting ? "DRIFTING" : "СОЧИ");
     if (position.serviceStatus && position.serviceStatus !== this.lastServiceStatus) {
       this.lastServiceStatus = position.serviceStatus;
       this.setPhoneMessage(position.serviceStatus);
     }
     if (position.drifting && position.roadName) this.street.textContent += " · DRIFT";
-    this.drawPlayer(this.mini,this.miniBase,position,false);
+    if(performance.now()-this.lastMini>150){this.drawLocal(position);this.lastMini=performance.now();}
     if(this.mapPanel.classList.contains("open"))this.drawPlayer(this.full,this.fullBase,position,true);
   }
 

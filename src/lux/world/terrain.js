@@ -183,3 +183,15 @@ export function surfaceNormal(x, z, reference, step = 1.5) {
   }
   return groundNormal(x, z, step);
 }
+
+/** Support of this actor's actual edge, never the highest unrelated crossing bridge. */
+export function edgeSupportHeight(edge,x,mapY){
+ if(!edge?.bridge||!edge.deckHeights)return groundHeight(x,-mapY);
+ let best=null;
+ for(let i=1;i<edge.pts.length;i++){
+  const a=edge.pts[i-1],b=edge.pts[i],dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((x-a[0])*dx+(mapY-a[1])*dy)/(dx*dx+dy*dy||1)));
+  const distance=Math.hypot(x-a[0]-dx*t,mapY-a[1]-dy*t);
+  if(!best||distance<best.distance)best={distance,height:edge.deckHeights[i-1]+(edge.deckHeights[i]-edge.deckHeights[i-1])*t};
+ }
+ return best&&best.distance<(edge.width??5)/2+2.5?best.height:groundHeight(x,-mapY);
+}

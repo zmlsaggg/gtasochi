@@ -1,3 +1,4 @@
+import {knockPedestrian} from './pedestrian-impact.js'
 import {groundHeight, surfaceHeight} from '../world/terrain.js'
 // The wanted system and the cars that enforce it.
 //
@@ -276,14 +277,7 @@ export function createPolice(world, scene, makeCar, signals, options = {}) {
 
     /** Called when the player's car is close enough to a pedestrian to have hit them. */
     knock(ped, player) {
-      ped.down = DOWN_TIME
-      // Send them tumbling away from the impact rather than straight down — a flip, not a collapse.
-      const away = Math.atan2(ped.y - player.y, ped.x - player.x)
-      ped.flipX = Math.cos(away) * 3.2
-      ped.flipY = Math.sin(away) * 3.2
-      // Who hit them, so the crowd grades the tumble by THIS vehicle rather than by whatever is
-      // passed in as `car` when it steps. It matters now that buses can knock people over too.
-      ped.hitBy = {vx: player.vx, vy: player.vy, speed: player.speed}
+      if(!knockPedestrian(ped,player))return
       state.knocked++
       state.heat += 34 / CRIME
       say('You knocked someone over!')
@@ -337,7 +331,7 @@ export function createPolice(world, scene, makeCar, signals, options = {}) {
         const dx = ped.x - player.x, dy = ped.y - player.y
         if (dx * dx + dy * dy > HIT_RADIUS * HIT_RADIUS) continue
         if (!moving) continue
-        const height = ped.edge.bridge ? surfaceHeight(ped.x, -ped.y) : groundHeight(ped.x, -ped.y)
+        const height = ped.elevation ?? groundAt(ped.x,ped.y)
         if (Math.abs(height - (player.elevation ?? groundAt(player.x, player.y))) > 2.5) continue
         if (inBox(ped.x, ped.y, player.x, player.y, fx, fy, HERO_BOX, SHOULDER)) {
           this.knock(ped, player)
