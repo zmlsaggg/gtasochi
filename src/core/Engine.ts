@@ -154,13 +154,13 @@ export class Engine {
     this.scene.environmentIntensity = .65;
     this.collisionDebug=new CollisionDebug(this.scene);
     this.player = new Player(this.camera, canvas);
-    this.weapons = new WeaponSystem(this.scene, () => this.player.getWeaponPose(), (origin, direction, range, kind) => {
+    this.weapons = new WeaponSystem(this.scene, () => this.player.getWeaponPose(), (origin, direction, range, kind, damage) => {
       // Only firearm use escalates wanted level; fists, knuckles and the bat remain melee.
       if (kind === "firearm") {
         this.police?.call(this.player.state);
         this.crowd?.panicAt?.(origin.x, -origin.z, 42);
       }
-      return this.crowd?.shoot ? this.crowd.shoot(origin.x, -origin.z, Math.atan2(-direction.z, direction.x), range) : 0;
+      return this.crowd?.shootRay ? this.crowd.shootRay(origin, direction, range, damage) : 0;
     });
     this.chunks = new ChunkManager(this.scene);
     this.scene.add(this.player.object);

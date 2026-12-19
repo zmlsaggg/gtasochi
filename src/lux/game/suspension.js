@@ -41,7 +41,9 @@ export function stepSuspension(car,dt,sample){
  car.verticalVelocity=velocity+(force/p.mass-9.81)*t
  car.elevation+=car.verticalVelocity*t
  // Bump stops prevent numerical penetration; there is no attraction to an overhead deck.
- const floor=Math.min(...heights)
+ // Enforce every wheel bump stop in chassis space. The lowest wheel alone
+ // allowed the uphill axle to remain buried, unloaded, and unable to drive away.
+ const floor=Math.max(...heights.map((height,i)=>height-state.pitch*WHEEL_POINTS[i][0]-state.roll*WHEEL_POINTS[i][1]))
  if(car.elevation<floor-.12){car.elevation=floor-.12;car.verticalVelocity=Math.max(0,car.verticalVelocity)}
  car.wheelLoads=loads;car.wheelOffsets=offsets;car.airborne=loads.every(load=>load<1)
  return loads

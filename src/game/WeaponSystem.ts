@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { makeWeaponModel } from "../render/WeaponModels";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { touchInput } from "../input/TouchControls";
 import { consumeTouchWeaponInput } from "../input/touch-weapon-input.js";
@@ -8,14 +9,17 @@ const WEAPONS:WeaponDef[]=[
   {name:"Кулаки",kind:"melee",rate:.42,range:2.6,damage:12},
   {name:"Кастет",kind:"melee",rate:.34,range:2.8,damage:18},
   {name:"Бита",kind:"melee",rate:.72,range:3.8,damage:28},
-  {name:"Пистолет",kind:"firearm",rate:.28,range:95,damage:24,url:"https://models.vinish.dev/weapons/pistol.glb"},
-  {name:"ПП",kind:"firearm",rate:.095,range:110,damage:14,url:"https://models.vinish.dev/weapons/submachine-gun.glb"},
-  {name:"Автомат",kind:"firearm",rate:.11,range:145,damage:19,url:"https://models.vinish.dev/weapons/assault-rifle.glb"},
+  {name:"Пистолет",kind:"firearm",rate:.28,range:95,damage:24,},
+  {name:"ПП",kind:"firearm",rate:.095,range:110,damage:14,},
+  {name:"Автомат",kind:"firearm",rate:.11,range:145,damage:19,url:`${import.meta.env.BASE_URL}models/weapons/ak47.glb`},
   {name:"Миниган",kind:"firearm",rate:.055,range:130,damage:11},
-  {name:"Дробовик",kind:"firearm",rate:.68,range:48,damage:42,url:"https://models.vinish.dev/weapons/pump-shotgun.glb"}
+  {name:"Дробовик",kind:"firearm",rate:.68,range:48,damage:42,}
 ];
 
-export type WeaponPose={actor:THREE.Object3D;origin:THREE.Vector3;direction:THREE.Vector3;onFoot:boolean;hand?:THREE.Object3D};
+export type WeaponPose={actor:THREE.Object3D;origin:THREE.Vector3;direction:THREE.Vector3;onFoot:boolean;hand?:THREE.Object3D;aimOrigin?:THREE.Vector3;aimDirection?:THREE.Vector3};
+
+type ShotResult=number|{hits:number;distance:number};
+type ShotHandler=(origin:THREE.Vector3,direction:THREE.Vector3,range:number,kind:"melee"|"firearm",damage:number)=>ShotResult;
 
 export class WeaponSystem {
   private scene:THREE.Scene;
@@ -29,14 +33,20 @@ export class WeaponSystem {
   private models=new Map<number,THREE.Object3D>();
   private tracers:{line:THREE.Line;life:number}[]=[];
   private flash:THREE.PointLight;
-  private onShot:(origin:THREE.Vector3,direction:THREE.Vector3,range:number,kind:"melee"|"firearm")=>number;
+  private onShot:ShotHandler;
+  private held=false;
+  private recoil=0;
+  private hitTime=0;
+  private reticle=document.createElement("div");
+  private loading=new Set<number>();
+  private loadPromises=new Map<number,Promise<void>>();
   private raycaster=new THREE.Raycaster();
   private loader=new GLTFLoader();
   private audio:AudioContext|null=null;
   private disposed=false;
   private soundPlayers=new Map<number,HTMLAudioElement>();
 
-  constructor(scene:THREE.Scene,getPose:()=>WeaponPose,onShot:(origin:THREE.Vector3,direction:THREE.Vector3,range:number,kind:"melee"|"firearm")=>number){
+  constructor(scene:THREE.Scene,getPose:()=>WeaponPose,onShot:ShotHandler){
     this.scene=scene;this.getPose=getPose;this.onShot=onShot;
     this.mount=new THREE.Group();scene.add(this.mount);
     this.flash=new THREE.PointLight(0xffc46a,0,8,2);this.flash.position.set(0,.1,1.1);this.mount.add(this.flash);
@@ -44,11 +54,17 @@ export class WeaponSystem {
     this.wheel.innerHTML='<div class="gts-weapon-title">ВЫБОР ОРУЖИЯ</div><div class="gts-weapon-slots"></div><div class="gts-weapon-hint">1–8 · КОЛЁСИКО · ЛКМ — ИСПОЛЬЗОВАТЬ</div>';
     document.querySelector("#hud")?.append(this.wheel);
     this.slot=this.wheel.querySelector(".gts-weapon-slots")!;
+    this.reticle.textContent='+';
+    this.reticle.style.cssText='position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:none;color:white;text-shadow:0 1px 3px black;font:22px monospace;z-index:30;display:none';
+    document.querySelector('#hud')?.append(this.reticle);
     this.renderWheel();
     this.buildMelee();
+    for(const i of [3,4,5,7])this.models.set(i,makeWeaponModel(i));
+    this.showSelected();
     this.syncPose();
     addEventListener("keydown",this.onKey);
     addEventListener("mousedown",this.onMouse);
+    addEventListener("mouseup",this.releaseFire);addEventListener("blur",this.releaseFire);
     addEventListener("wheel",this.onWheel,{passive:false});
   }
 
@@ -73,32 +89,37 @@ export class WeaponSystem {
     this.showSelected();
   }
 
-  private async loadModel(index:number){
-    const def=WEAPONS[index];if(!def.url||this.models.has(index))return;
+  private loadModel(index:number){
+    if(!this.loadPromises.has(index))this.loadPromises.set(index,this.loadImportedModel(index));
+    return this.loadPromises.get(index)!;
+  }
+
+  private async loadImportedModel(index:number){
+    const def=WEAPONS[index];if(!def.url||this.loading.has(index))return;
+    this.loading.add(index);
     try{
       const gltf=await this.loader.loadAsync(def.url);
       if(this.disposed){this.disposeModel(gltf.scene);return;}
-      const model=gltf.scene;model.scale.setScalar(index===3?2.7:index===4?2.4:index===5?2.2:2.15);
-      model.rotation.set(0,0,0);model.position.set(0,-.08,.12);
-      model.traverse(o=>{if(o instanceof THREE.Mesh){o.castShadow=false;o.receiveShadow=false;}});
+      const model=gltf.scene;
+      model.updateMatrixWorld(true);
+      const bounds=new THREE.Box3().setFromObject(model),size=bounds.getSize(new THREE.Vector3());
+      const scale=.88/Math.max(size.x,size.y,size.z);
+      model.scale.multiplyScalar(scale);
+      model.updateMatrixWorld(true);
+      const fit=new THREE.Box3().setFromObject(model),center=fit.getCenter(new THREE.Vector3());
+      model.position.sub(center);model.position.z+=.16;
+      model.traverse(o=>{if(o instanceof THREE.Mesh){o.castShadow=true;o.receiveShadow=true;}});
+      const old=this.models.get(index);if(old){old.removeFromParent();this.disposeModel(old);}
       this.models.set(index,model);
       if(this.selected===index)this.showSelected();
-    }catch(error){if(this.disposed)return;console.warn("Weapon model could not be loaded; using lightweight fallback",error);this.models.set(index,this.makeFallback(index));if(this.selected===index)this.showSelected();}
-  }
-
-  private makeFallback(index:number){
-    const group=new THREE.Group();const dark=new THREE.MeshStandardMaterial({color:0x242a2d,metalness:.65,roughness:.35});
-    const wood=new THREE.MeshStandardMaterial({color:0x79502d,roughness:.7});
-    const body=new THREE.Mesh(new THREE.BoxGeometry(index===6?.16:.13,.13,index===6?.78:.48),dark);body.position.z=.12;group.add(body);
-    const grip=new THREE.Mesh(new THREE.BoxGeometry(.1,.22,.13),wood);grip.position.set(0,-.15,-.03);group.add(grip);
-    return group;
+    }catch(error){if(!this.disposed)console.warn("Local weapon asset unavailable; immediate mesh retained",error);}
   }
 
   private showSelected(){
     for(const child of [...this.mount.children])if(child!==this.flash)this.mount.remove(child);
     const model=this.models.get(this.selected);
     if(model)this.mount.add(model);
-    else void this.loadModel(this.selected);
+    if(WEAPONS[this.selected].url)void this.loadModel(this.selected);
     this.renderWheel();
   }
 
@@ -114,7 +135,7 @@ export class WeaponSystem {
   }
 
   private onKey=(event:KeyboardEvent)=>{
-    if(event.repeat||document.querySelector(".gts-menu.open")||event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement||event.target instanceof HTMLSelectElement)return;
+    if(event.repeat||document.querySelector(".gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open")||event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement||event.target instanceof HTMLSelectElement)return;
     const match=/^Digit([1-8])$/.exec(event.code);
     if(match)this.select(Number(match[1])-1);
   };
@@ -126,15 +147,12 @@ export class WeaponSystem {
 
   private onMouse=(event:MouseEvent)=>{
     if(event.button!==0||!this.getPose().onFoot||document.querySelector(".gts-menu.open")||document.querySelector(".gts-phone.open")||document.querySelector(".gts-map-panel.open")||document.querySelector(".gts-radio.open"))return;
-    this.fire();
+    this.held=true;this.fire();
   };
+  private releaseFire=()=>{this.held=false;};
 
-  private sound(index:number){
-    const url=index===7?"https://sfxmint.com/dl/shotgun-01.mp3":index>=4?"https://sfxmint.com/dl/automatic-gunfire-01.mp3":"https://sfxmint.com/dl/impact-gunshot-08.mp3";
-    let player=this.soundPlayers.get(index);
-    if(!player){player=new Audio(url);player.preload="auto";player.volume=.58;this.soundPlayers.set(index,player);}
-    player.currentTime=0;
-    void player.play().catch(()=>this.synthSound());
+  private sound(_index:number){
+    this.synthSound();
   }
 
   private synthSound(){
@@ -156,24 +174,36 @@ export class WeaponSystem {
     const pose=this.syncPose();
     if(!pose.onFoot)return;
     const weapon=WEAPONS[this.selected];this.cooldown=weapon.rate;
-    if(weapon.kind==="firearm"){this.sound(this.selected);this.flash.intensity=3.5;}
-    const origin=this.mount.localToWorld(new THREE.Vector3(0,0,weapon.kind==="firearm"?.65:.15));
-    const direction=pose.direction.clone().normalize();
-    this.raycaster.set(origin,direction);
-    this.raycaster.far=weapon.range;
-    const targets:THREE.Object3D[]=[];
+    if(weapon.kind==="firearm"){this.sound(this.selected);this.flash.intensity=3.5;this.recoil=Math.min(.16,this.recoil+.045); }
+    // Aim from the camera, resolve from the hand: a visible target around a wall is not a clear muzzle.
+    const origin=pose.origin.clone();
+    const targets:THREE.Object3D[]=[],blockers:THREE.Object3D[]=[];
     this.scene.updateMatrixWorld(true);
     this.scene.traverseVisible(object=>{
       if(!(object instanceof THREE.Mesh))return;
-      for(let parent:THREE.Object3D|null=object;parent;parent=parent.parent)if(parent===pose.actor||parent===this.mount)return;
-      targets.push(object);
+      let actor=false;
+      for(let parent:THREE.Object3D|null=object;parent;parent=parent.parent){
+        if(parent===pose.actor||parent===this.mount)return;
+        if(parent.userData.shotActor)actor=true;
+      }
+      targets.push(object);if(!actor)blockers.push(object);
     });
-    const intersections=this.raycaster.intersectObjects(targets,false);
-    const firstHit=intersections.find(hit=>hit.distance>.03);
-    const effectiveRange=firstHit?.distance??weapon.range;
-    const hits=this.onShot(origin,direction,effectiveRange,weapon.kind);
-    if(hits>0){const hitSound=new Audio("https://sfxmint.com/dl/hitmarker-01.mp3");hitSound.volume=.45;void hitSound.play().catch(()=>{});}
-    const end=origin.clone().addScaledVector(direction,effectiveRange);
+    let direction=pose.direction.clone().normalize();
+    if(weapon.kind==='firearm'&&pose.aimOrigin&&pose.aimDirection){
+      this.raycaster.set(pose.aimOrigin,pose.aimDirection);this.raycaster.far=weapon.range;
+      const hit=this.raycaster.intersectObjects(targets,false)[0];
+      const aim=hit?.point??pose.aimOrigin.clone().addScaledVector(pose.aimDirection,weapon.range);
+      direction=aim.clone().sub(origin).normalize();
+    }
+    this.raycaster.set(origin,direction);this.raycaster.far=weapon.range;
+    const wall=this.raycaster.intersectObjects(blockers,false)[0];
+    const effectiveRange=Math.min(weapon.range,wall?.distance??weapon.range);
+    const result=this.onShot(origin,direction,effectiveRange,weapon.kind,weapon.damage);
+    const hits=typeof result==='number'?result:result.hits;
+    if(hits>0)this.hitTime=.13;
+    const distance=typeof result==='number'?effectiveRange:Math.min(effectiveRange,result.distance);
+    const end=origin.clone().addScaledVector(direction,distance);
+    this.mount.userData.lastShot={origin:origin.clone(),direction:direction.clone(),distance,hits};
     const geometry=new THREE.BufferGeometry().setFromPoints([origin,end]);
     const material=new THREE.LineBasicMaterial({color:weapon.kind==="melee"?0xe8c66e:0xffdca1,transparent:true,opacity:.85});
     const line=new THREE.Line(geometry,material);this.scene.add(line);this.tracers.push({line,life:.075});
@@ -192,8 +222,9 @@ export class WeaponSystem {
       if(this.mount.parent!==this.scene)this.scene.add(this.mount);
       this.mount.position.copy(pose.origin);
       this.mount.quaternion.copy(facing);
-      this.mount.visible=false;
+      this.mount.visible=pose.onFoot;
     }
+    this.mount.rotateX(-this.recoil);
     this.mount.updateMatrixWorld(true);
     this.mount.userData.mode=pose.onFoot?'foot':'vehicle';
     return pose;
@@ -205,7 +236,11 @@ export class WeaponSystem {
     const touch=consumeTouchWeaponInput(touchInput,pose.onFoot);
     const blocked=!!document.querySelector(".gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open");
     if(touch.selectDelta&&!blocked)this.select(this.selected+touch.selectDelta);
-    if(touch.fire&&!blocked)this.fire();
+    this.recoil*=Math.exp(-Math.max(0,dt)*18);this.hitTime=Math.max(0,this.hitTime-dt);
+    this.reticle.style.display=pose.onFoot&&!blocked?"block":"none";this.reticle.style.color=this.hitTime>0?"#ffab78":"white";
+    this.mount.visible=pose.onFoot&&!blocked;
+    if(blocked||!pose.onFoot)this.held=false;
+    if((touch.fire||this.held)&&!blocked)this.fire();
     for(let i=this.tracers.length-1;i>=0;i--){const item=this.tracers[i];item.life-=dt;if(item.life<=0){this.scene.remove(item.line);item.line.geometry.dispose();(item.line.material as THREE.Material).dispose();this.tracers.splice(i,1);}}
   }
 
@@ -223,8 +258,8 @@ export class WeaponSystem {
     for(const player of this.soundPlayers.values())player.pause();
     this.soundPlayers.clear();void this.audio?.close().catch(()=>{});
     const resources=new THREE.Group();for(const model of this.models.values())resources.add(model);this.disposeModel(resources);this.models.clear();
-    removeEventListener("keydown",this.onKey);removeEventListener("mousedown",this.onMouse);removeEventListener("wheel",this.onWheel);
-    this.mount.removeFromParent();this.wheel.remove();
+    removeEventListener("keydown",this.onKey);removeEventListener("mousedown",this.onMouse);removeEventListener("mouseup",this.releaseFire);removeEventListener("blur",this.releaseFire);removeEventListener("wheel",this.onWheel);
+    this.mount.removeFromParent();this.wheel.remove();this.reticle.remove();
     for(const item of this.tracers){this.scene.remove(item.line);item.line.geometry.dispose();(item.line.material as THREE.Material).dispose();}
     this.tracers=[];
   }

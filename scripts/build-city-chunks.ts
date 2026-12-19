@@ -188,7 +188,7 @@ for (const element of raw.elements) {
       Number.isFinite(explicitWidth) ? explicitWidth : 0,
       lanes > 0 ? lanes * 3.1 : 0
     );
-    if (drivable.has(tags.highway)) {
+    if (drivable.has(tags.highway) || ["footway","path","steps","cycleway"].includes(tags.highway)) {
       const onewayTag = tags.oneway ?? "";
       const oneway = onewayTag === "yes" || onewayTag === "1" || onewayTag === "true" || onewayTag === "-1";
       const pts = simplifyRoadPoints(element.nodes ?? [], points);

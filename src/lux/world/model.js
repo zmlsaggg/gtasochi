@@ -25,6 +25,10 @@ export const ROAD_KINDS = {
   track: {width: 3.5, drivable: true, pedestrianZone: false},
   // Drivable on purpose: the game should let you do this and then care that you did.
   pedestrian: {width: 4.0, drivable: true, pedestrianZone: true},
+  footway:{width:2,drivable:false,walkable:true,pedestrianZone:true},
+  path:{width:2,drivable:false,walkable:true,pedestrianZone:true},
+  steps:{width:2,drivable:false,walkable:true,pedestrianZone:true},
+  cycleway:{width:2,drivable:false,walkable:true,pedestrianZone:true},
   // The Pfaffenthal lift arrives in the OSM highway list. It is not a road.
   elevator: {width: 0, drivable: false, pedestrianZone: false},
 }
@@ -385,7 +389,7 @@ function buildForest(bounds) {
 const weldKey = (x, y) => `${Math.round(x / WELD)}:${Math.round(y / WELD)}`
 
 function* buildWorldSteps(city, findel = null) {
-  const drivable = city.roads.filter(r => ROAD_KINDS[r.kind]?.drivable && r.pts.length >= 2)
+  const drivable = city.roads.filter(r => (ROAD_KINDS[r.kind]?.drivable || ROAD_KINDS[r.kind]?.walkable) && r.pts.length >= 2)
 
   // Junctions are NOT just polyline ends. In OSM a side road habitually meets a main road at a
   // vertex in the MIDDLE of the main road's geometry, so welding endpoints alone leaves every

@@ -2,7 +2,17 @@
 
 ## Verified repository state / do not overwrite other work
 
-This session is on `arena/2009d66d-gtasochi`, originally based on merged PR #43. It was updated to `origin/main` commit `618a2e4` before editing. PR #47 (`fix/sochi-npc-weapon-phone-polish`) was **OPEN**, not merged, when checked. Its reported outfit/handheld-phone/weapon work must be reviewed separately; do not assume it is deployed, copy its claims into documentation, or overwrite its changes without reviewing its diff. This pass does not merge PR #47 or claim its fixes.
+This session is on `arena/2009d66d-gtasochi`. Static-collision work was checkpointed at `cdb0001`. On follow-up, PR #47 had been merged into main (`57a3d0a`), and main was merged into this branch without conflicts. Its outfit/handheld phone/weapon mounting changes are now present; their authored animation/visual limitations remain.
+
+## Follow-up gameplay pass (user's three new reports)
+
+- Suspension bump stops now constrain every wheel in chassis/pitch/roll space, rather than only the lowest wheel. This fixes demonstrated slope penetration/unloaded wheels; the original phone-specific deployed incident still needs map-coordinate reproduction. Phone/map/radio UI consumes gameplay input, clears held keys on phone transitions, and applies a parking brake **while suspension keeps running**. Closing the phone restores fresh driving input.
+- Traffic lane and junction curves are constrained to the rendered road union, with width-limited corner trim. Routine pedestrian avoidance is bounded to sidewalks/path width; water avoidance never intentionally chooses the road centre. Walkers exclude motorways/trunks at spawn **and** node transitions. Footway/path/steps/cycleway graph records are preserved by the bake; motor traffic excludes pedestrian-zone edges. **Existing baked data must be regenerated** (`world:chunks`, from existing OSM source) to gain dedicated walkway edges that old snapshots omitted. No full-city dataset rebuild was performed here.
+- Weapon slots have immediate local meshes, including recognizable original fallback pistol/SMG/shotgun geometry. The automatic rifle asynchronously replaces its fallback with a ~1.18 MB textured CC BY 4.0 AK-47 from an open browser shooter (see weapon NOTICE / root THIRD_PARTY_NOTICES). Other slots do **not** yet have equivalent authored realistic models.
+- Firearm aim uses the camera's central sight line, then resolves a 3D hand-to-aim ray against walls. Capsule entry tests identify the nearest NPC independent of near/procedural LOD and respect vertical aim/bridge height. Hit range uses the capsule surface, not a second centre-only query. Damage now uses the slot's damage value. Held mouse fires at slot cooldown, resets on blur/UI; local recoil/reticle/hit feedback and offline synthesized SFX are present. Background music is untouched. This is a **hitscan** implementation, not bullet-drop/projectile ballistics or authored reload/IK animations.
+- Near crowd pools now match the pedestrian's gender and derive clothing colors from pedestrian ID rather than free pool slot. Scarce compatible slots retain the existing fallback; no unlimited skinned-NPC count was added. Primitive mid/far substitution remains a known unmet visual requirement.
+- Updated tests: 92 Node regressions passed; actual Chromium fixtures cover phone opening/closing on an elevated slope, renewed propulsion, footway/motorway routing over 1000 steps, all immediate weapon slots, close-wall/self-hit exclusion, local AK decode/shader link and prior collision cleanup. Screenshots/report remain ignored in `.cache/visual`. These do not establish deployed-city/physical-phone acceptance.
+
 
 ## Actually implemented here
 
@@ -15,7 +25,7 @@ This session is on `arena/2009d66d-gtasochi`, originally based on merged PR #43.
 
 ## Evidence / limits
 
-- `npm test`: 86 passing checks after this pass (including 6 new static-contact regressions).
+- Static-collision checkpoint: 86 tests; follow-up adds gameplay regressions (see above).
 - `npm run build`: passes, existing large engine bundle warning remains.
 - `node scripts/check-graphics.mjs`: actual Chromium/WebGL architecture/water/actor/weapon fixtures plus the new streaming collision fixture. The collision fixture uses the real ChunkManager build/registration path, intentionally fails one building, verifies it has no collider, drives past it, checks a visible tree remains solid/identified, checks authored wall bounds differ correctly from the old OSM envelope and checks unload removes contacts. Screenshot/report: ignored `.cache/visual/`.
 - No complete baked Sochi dataset is present locally. These are reproducible synthetic checks, **not confirmation of all streets in the deployed city or physical-phone acceptance**. Need a reported failing location/save plus F8/Shift+F8 output for any remaining invisible-wall incident.
@@ -35,7 +45,7 @@ Acceptance: visible roads remain clear; mapped walls/trunks/rails remain solid; 
 
 ### B. Crowd appearance and stable visual identity
 
-Review PR #47 first. Reuse its verified wardrobe changes where correct. Do **not** simply remove every procedural instance and clone a heavy skinned GLB for every pedestrian.
+PR #47 is integrated. Extend its wardrobe changes and the persistent pool identity fix above. Do **not** simply remove every procedural instance and clone a heavy skinned GLB for every pedestrian.
 
 - Author at least several clothing/hair/headwear/bag variants on the existing male/female rigs, with actual readable albedo/material values in daytime/nighttime. Avoid multiplying an already dark texture by another dark tint.
 - Assign persistent appearance by pedestrian ID, not by whichever pooled skeleton was available that frame. Keep skin/clothing/headwear consistent across LOD/pool reassignment.
@@ -46,7 +56,7 @@ Acceptance: no black ninja placeholders, no outfit/gender popping at pool change
 
 ### C. Weapons (functional correctness before visual polish)
 
-Review PR #47's hand attachment and disabled in-car fire. Preserve intended mode policy explicitly.
+PR #47's hand attachment and disabled in-car fire are integrated. Preserve intended mode policy explicitly.
 
 - Make all eight slots usable without external model/SFX hosts: select a lightweight local fallback immediately, then asynchronously replace it; bundle only assets with verified licenses.
 - Separate camera aim ray from muzzle ray. Aim the reticle at the closest valid surface, then cast from the hand/muzzle to that point. Reject firing through a close wall even when the camera can see around it.
@@ -58,7 +68,7 @@ Acceptance: nearest visible target is hit, intervening walls block, no self-hit,
 
 ### D. Phone UI and animated interaction
 
-Review PR #47 separately before another phone implementation. Test overflow at 360/390/768 px and landscape with real long app text, keyboard and safe areas.
+PR #47's phone prop/UI work is integrated; it is not an authored raise/hold/lower animation. Test overflow at 360/390/768 px and landscape with real long app text, keyboard and safe areas.
 
 - Keep one phone state/app model and render it into both HTML interaction and a bounded canvas/texture display (not two independently invented screens).
 - Author phone raise/hold/lower clips or an upper-body animation layer with a correct grip, including left/right hand choice and weapon exclusivity. Maintain locomotion without detaching the phone.

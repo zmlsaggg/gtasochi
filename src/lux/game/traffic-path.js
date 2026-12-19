@@ -25,7 +25,29 @@ export function samplePath(path, distance) {
     heading: a.heading + wrap(b.heading - a.heading) * t}
 }
 
+/** Keep curve samples within the rendered carriageway, not the outside of a mountain bend. */
+export function constrainToRoad(points,corridors){
+ const result=points.map(point=>{
+  let best=null;
+  for(const {pts,width} of corridors)for(let i=1;i<pts.length;i++){
+   const a=pts[i-1],b=pts[i],dx=b[0]-a[0],dy=b[1]-a[1],length2=dx*dx+dy*dy;
+   const t=Math.max(0,Math.min(1,((point.x-a[0])*dx+(point.y-a[1])*dy)/(length2||1)));
+   const x=a[0]+dx*t,y=a[1]+dy*t,d=Math.hypot(point.x-x,point.y-y),limit=Math.max(0,width/2-1.05);
+   const correction=Math.max(0,d-limit);
+   if(!best||correction<best.correction)best={x,y,d,limit,correction};
+  }
+  if(!best||!best.correction)return {...point};
+  return {...point,x:best.x+(point.x-best.x)*best.limit/best.d,y:best.y+(point.y-best.y)*best.limit/best.d};
+ });
+ for(let i=0;i<result.length;i++){
+  const a=result[Math.max(0,i-1)],b=result[Math.min(result.length-1,i+1)];
+  if(Math.hypot(b.x-a.x,b.y-a.y)>.001)result[i].heading=Math.atan2(b.y-a.y,b.x-a.x);
+ }
+ return result;
+}
+
 export function createLanePath(edge, dir, lane, radius = 7) {
+  radius=Math.min(radius,edge.width*.2);
   const raw = dir > 0 ? edge.pts : [...edge.pts].reverse()
   const centres = raw.filter((p, i) => !i || Math.hypot(p[0] - raw[i - 1][0], p[1] - raw[i - 1][1]) > 0.001)
   const offset = edge.oneway && edge.width < 6 ? 0 : edge.width * 0.25 * (edge.oneway ? lane : 1)
@@ -71,7 +93,8 @@ export function createLanePath(edge, dir, lane, radius = 7) {
   }
   const last = unit(lanePoints.at(-2), lanePoints.at(-1))
   add(...lanePoints.at(-1), Math.atan2(last[1], last[0]))
-  return pathFrom(points)
+  const corridors=[{pts:edge.pts,width:edge.width}];
+  return {...pathFrom(constrainToRoad(points,corridors)),corridors}
 }
 
 export function createJunctionPath(from, to, radius = 7) {
@@ -91,5 +114,6 @@ export function createJunctionPath(from, to, radius = 7) {
       y: u ** 3 * a.y + 3 * u * u * t * b.y + 3 * u * t * t * c.y + t ** 3 * d.y,
       heading: Math.atan2(dy, dx)})
   }
-  return {...pathFrom(points), start: from.length - trimA, end: trimB}
+  const corridors=[...(from.corridors??[]),...(to.corridors??[])];
+  return {...pathFrom(corridors.length?constrainToRoad(points,corridors):points),corridors, start: from.length - trimA, end: trimB}
 }

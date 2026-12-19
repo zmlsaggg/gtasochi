@@ -1,0 +1,59 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Phone / weapon regressions</title></head><body><div id="hud"></div><script type="module">
+import * as THREE from 'three';
+import {Player} from '../../src/entities/Player.ts';
+import {GtaHud} from '../../src/ui/GtaHud.ts';
+import {createPedestrians} from '../../src/lux/game/pedestrians.js';
+import {createTraffic} from '../../src/lux/game/traffic.js';
+import {WeaponSystem} from '../../src/game/WeaponSystem.ts';
+import {buildWorld} from '../../src/lux/world/model.js';
+import {setHeightfield,groundHeight} from '../../src/lux/world/terrain.js';
+import {setGroundSampler} from '../../src/lux/world/ground.js';
+window.runGameplaySmoke=async()=>{
+ const canvas=document.createElement('canvas');document.body.append(canvas);
+ const camera=new THREE.PerspectiveCamera(55,1,.1,1000),player=new Player(camera,canvas);
+ setHeightfield({nx:2,ny:2,minX:-100,maxX:100,minY:-100,maxY:100,heights:[-25,15,-5,35]});
+ setGroundSampler((x,y)=>groundHeight(x,-y));
+ const world=buildWorld({roads:[{kind:'residential',width:10,pts:[[-90,0],[90,0]]}],buildings:[],trees:[],lamps:[],water:[],green:[]});
+ player.world=world;player.setSpawn(0,0,Math.PI/2);
+ const hud=new GtaHud(document.querySelector('#hud'),()=>({ok:true,message:'Fixture'}),open=>player.setPhoneVisible(open));
+ for(let i=0;i<300;i++)player.updateSimulation(1/60);
+ const before=player.state.elevation;
+ window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyW'}));
+ hud.togglePhone(true);
+ for(let i=0;i<300;i++){player.updateSimulation(1/60);if(!Number.isFinite(player.state.elevation)||player.state.elevation<groundHeight(player.state.x,-player.state.y)-.15)throw new Error('Phone chassis sank on slope');}
+ if(player.keys.size)throw new Error('Phone retained driving keys');
+ hud.togglePhone(false);
+ window.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyW'}));
+ const start=player.state.x;
+ for(let i=0;i<90;i++)player.updateSimulation(1/60);
+ window.dispatchEvent(new KeyboardEvent('keyup',{code:'KeyW'}));
+ if(player.state.x<=start+.5)throw new Error('Closing phone did not restore propulsion');
+ // Fire the real weapon system at a nearby wall. Pose does not contain a camera so the aim is deterministic.
+ const scene=new THREE.Scene(),actor=new THREE.Group();scene.add(actor);
+ let lastRange=0;
+ const weapons=new WeaponSystem(scene,()=>({actor,onFoot:true,origin:new THREE.Vector3(0,1.2,0),direction:new THREE.Vector3(0,0,1)}),(o,d,range)=>{lastRange=range;return {hits:0,distance:range};});
+ for(let i=0;i<8;i++){weapons.select(i);if(!weapons.models.get(i)||!weapons.mount.children.some(o=>o!==weapons.flash))throw new Error('Invisible weapon slot '+i);}
+ const wall=new THREE.Mesh(new THREE.BoxGeometry(3,3,.1),new THREE.MeshStandardMaterial());wall.position.set(0,1,.35);scene.add(wall);
+ weapons.select(3);weapons.cooldown=0;weapons.fire();
+ if(lastRange>.31)throw new Error('Shot passed close wall near hand/muzzle');
+ const held=new THREE.Mesh(new THREE.BoxGeometry(.1,.1,.1),new THREE.MeshStandardMaterial());actor.add(held);
+ scene.remove(wall);weapons.cooldown=0;weapons.fire();if(lastRange<90)throw new Error('Own actor blocked shot');
+ weapons.select(5);await weapons.loadModel(5);
+ const imported=weapons.models.get(5);if(!imported||imported.name==='Assault rifle')throw new Error('Local AK model did not load');
+ const aiWorld=buildWorld({roads:[{kind:'motorway',width:16,pts:[[0,0],[100,0]]},{kind:'footway',width:2,pts:[[0,0],[0,100]]}],buildings:[],trees:[],lamps:[],water:[],green:[]});
+ const aiScene=new THREE.Scene();
+ const crowd=await createPedestrians(aiWorld,aiScene,null,{count:12,centerX:0,centerY:30});
+ const traffic=createTraffic(aiWorld,aiScene,null,{count:2,centerX:40,centerY:0});
+ for(let i=0;i<1000;i++){
+  crowd.update(1/30,{x:10,y:30,heading:0,vx:0,vy:0,speed:0},i/30,null,[]);
+  if(crowd.peds.some(p=>p.edge.kind!=='footway'||Math.abs(p.x)>1))throw new Error('Pedestrian left walkway or entered motorway '+JSON.stringify(crowd.peds.map(p=>({x:p.x,y:p.y,kind:p.edge.kind,fox:p.fox,foy:p.foy,flee:p.flee}))));
+ }
+ if(traffic.cars.some(c=>c.edge.pedestrianZone))throw new Error('Traffic spawned on footway');
+ const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});renderer.setSize(1000,600);document.querySelector('#hud').style.display='none';canvas.style.display='none';document.body.style.margin='0';document.body.append(renderer.domElement);
+ const gallery=new THREE.Scene();gallery.background=new THREE.Color('#a6bac7');gallery.add(new THREE.HemisphereLight(0xffffff,0x444444,3));const light=new THREE.DirectionalLight(0xffffff,3);light.position.set(0,5,3);gallery.add(light);
+ for(let i=3;i<8;i++){const root=weapons.models.get(i);root.removeFromParent();root.position.set((i-5)*1.1,0,0);gallery.add(root);}
+ const view=new THREE.PerspectiveCamera(45,1000/600,.01,100);view.position.set(2,2.5,3.5);view.lookAt(0,0,.1);renderer.render(gallery,view);
+ const gl=renderer.getContext();for(const p of renderer.info.programs)if(!gl.getProgramParameter(p.program,gl.LINK_STATUS))throw new Error('Weapon shader failed');
+ return {pedestrianWalkways:true,trafficExcludesFootways:true,phoneSlopeStable:true,phoneBefore:before,phoneAfter:player.state.elevation,drivesAfterClose:player.state.x>start+.5,allSlotsHaveImmediateModels:true,closeWallBlocks:true,selfExcluded:true,localAKLoaded:true,importedSize:new THREE.Box3().setFromObject(imported).getSize(new THREE.Vector3()).toArray()};
+};
+</script></body></html>

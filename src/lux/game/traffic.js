@@ -59,7 +59,7 @@ export function createTraffic(world, scene, signals, options = {}) {
   // Only roads wide enough to have two directions; a car crawling down a 4m service alley reads
   // as a mistake rather than as traffic.
   const usable = world.edges.filter(e => (e.width >= 6 || e.bridge && e.oneway && e.width >= 3.2) && e.length > 20 && !e.pedestrianZone)
-  if (!usable.length) return {cars: [], update() {}}
+  if (!usable.length) return {cars: [],lastImpacts:0,hornLevel:0,update(){},render(){},setVisible(){},yieldToSiren(){},collideWith(){return 0}}
 
   const CELL = 64
   const byCell = new Map()
