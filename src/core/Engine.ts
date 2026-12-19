@@ -163,7 +163,10 @@ export class Engine {
     this.weapons = new WeaponSystem(this.scene, () => this.player.getWeaponPose(), (origin, direction, range, _kind, damage) => {
       return this.crowd?.shootRay ? this.crowd.shootRay(origin, direction, range, damage) : 0;
     });
-    this.weapons.onDischarge=()=>{this.police?.call(this.player.state);this.crowd?.panicAt?.(this.player.state.x,this.player.state.y,42);};
+    this.weapons.onDischarge=()=>{
+      const position=this.player.position,shooter={...this.player.state,x:position.x,y:-position.z,elevation:position.y};
+      this.police?.call(shooter);this.crowd?.panicAt?.(shooter.x,shooter.y,42);
+    };
     this.chunks = new ChunkManager(this.scene);
     this.scene.add(this.player.object);
     this.scene.add(this.player.pedestrian);
