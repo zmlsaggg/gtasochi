@@ -1,9 +1,10 @@
+import {detectAutoQuality} from "../render/graphics-presets.js";
 import type { AudioLevels } from "../game/AudioDirector";
 import { renderKeyBindings } from "./KeyboardBindings";
 
 export type SaveState = { version: 1; savedAt: number; state: unknown };
 const KEY = "gts-save-slot-";
-type Quality = "low" | "medium" | "high";
+type Quality = import("./GameMenu").GraphicsQuality;
 
 export class PauseMenu {
   private root: HTMLElement;
@@ -13,7 +14,7 @@ export class PauseMenu {
   private onSave: (slot: number) => unknown;
   private onLoad: (state: unknown) => void;
   private onAudio: (levels: AudioLevels) => void;
-  private onGraphics: (quality: Quality, rayTracing: boolean) => void;
+  private onGraphics: (quality: Quality, rayTracing: boolean,automatic?:boolean) => void;
   private quality: Quality;
 
   constructor(options: {
@@ -23,8 +24,9 @@ export class PauseMenu {
     onSave: (slot: number) => unknown;
     onLoad: (state: unknown) => void;
     onAudio: (levels: AudioLevels) => void;
-    onGraphics: (quality: Quality, rayTracing: boolean) => void;
+    onGraphics: (quality: Quality, rayTracing: boolean,automatic?:boolean) => void;
     audio: AudioLevels;
+    autoQuality?:()=>Quality;
     quality: Quality;
     rayTracing: boolean;
   }) {
@@ -53,17 +55,15 @@ export class PauseMenu {
           <label class="gts-pause-setting"><span>МУЗЫКА</span><input data-music type="range" min="0" max="1" step=".01"></label>
           <label class="gts-pause-setting"><span>ЗВУКИ</span><input data-sfx type="range" min="0" max="1" step=".01"></label>
           <div class="gts-pause-setting gts-pause-quality"><span>ГРАФИКА</span><div class="gts-segmented" data-quality>
-            <button type="button" data-quality-option="low">НИЗКО</button>
+            <button type="button" data-quality-option="minimum">МИНИМАЛЬНАЯ</button><button type="button" data-quality-option="low">НИЗКО</button>
             <button type="button" data-quality-option="medium">СРЕДНЕ</button>
-            <button type="button" data-quality-option="high">ВЫСОКО</button>
+            <button type="button" data-quality-option="high">ВЫСОКО</button><button type="button" data-quality-option="maximum">МАКСИМАЛЬНАЯ</button><button type="button" data-auto-quality>АВТО</button>
           </div></div>
-          <label class="gts-setting-toggle"><span>ЭКСПЕРИМЕНТАЛЬНЫЕ ТЕНИ</span><input data-rays type="checkbox"><span class="gts-switch-track"></span></label>
-          <p>Аппаратная трассировка лучей не поддерживается WebGL; переключатель меняет режим теней.</p>
+          <label class="gts-setting-toggle"><span>ЭКРАННАЯ ТРАССИРОВКА · SSR</span><input data-rays type="checkbox"><span class="gts-switch-track"></span></label>
         </section>
         <section class="gts-pause-section">
           <h3>УПРАВЛЕНИЕ</h3>
           <div data-keybindings class="gts-keybindings"></div>
-          <p>Нажми на клавишу, затем введи новое назначение. ESC отменяет ввод.</p>
         </section>
         <section class="gts-saves">
           <h3>ЛОКАЛЬНЫЕ СОХРАНЕНИЯ</h3>
@@ -92,10 +92,16 @@ export class PauseMenu {
       button.classList.toggle("is-active", button.dataset.qualityOption === this.quality);
       button.addEventListener("click", () => {
         this.quality = button.dataset.qualityOption as Quality;
+        rays.checked=this.quality==="maximum";
         this.root.querySelectorAll("[data-quality-option]").forEach(option =>
           option.classList.toggle("is-active", (option as HTMLButtonElement).dataset.qualityOption === this.quality));
         this.onGraphics(this.quality, rays.checked);
       });
+    });
+    this.root.querySelector('[data-auto-quality]')!.addEventListener('click',()=>{
+      this.quality=options.autoQuality?.()??detectAutoQuality();rays.checked=false;
+      this.root.querySelectorAll<HTMLButtonElement>('[data-quality-option]').forEach(b=>b.classList.toggle('is-active',b.dataset.qualityOption===this.quality));
+      this.onGraphics(this.quality,false,true);
     });
     rays.addEventListener("change", () => this.onGraphics(this.quality, rays.checked));
     renderKeyBindings(this.root.querySelector<HTMLElement>("[data-keybindings]")!);

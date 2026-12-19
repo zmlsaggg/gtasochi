@@ -18,6 +18,8 @@ export class Atmosphere {
   private sky: THREE.Mesh;
   private disposed=false;
   private cloud=0;
+  private viewDistance=6000;
+  setViewDistance(distance:number){this.viewDistance=distance;}
   setCloud(value:number){this.cloud=THREE.MathUtils.clamp(value,0,1);}
   private direction = new THREE.Vector3();
   private quality: "low" | "medium" | "high" = "high";
@@ -32,7 +34,7 @@ export class Atmosphere {
   constructor(scene: THREE.Scene) {
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(4800, 24, 12), new THREE.ShaderMaterial({
       uniforms: this.uniforms, side: THREE.BackSide, depthWrite: false,
-      vertexShader: `varying vec3 ray; void main(){ray=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      vertexShader: `varying vec3 ray; void main(){ray=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position.z=gl_Position.w*.99999;}`,
       fragmentShader: `varying vec3 ray; uniform vec3 zenith,horizon,sunDirection,sunTint;uniform sampler2D photo;uniform float photoReady,photoLight;
         void main(){ vec3 d=normalize(ray); float h=max(d.y,0.);
           vec3 color=mix(horizon,zenith,pow(h,.48));
@@ -107,6 +109,7 @@ export class Atmosphere {
     this.uniforms.zenith.value.lerp(new THREE.Color(0x77838c),this.cloud*.7);
     this.uniforms.horizon.value.lerp(new THREE.Color(0x909da6),this.cloud*.65);
     this.fog.color.copy(this.uniforms.horizon.value);this.fog.far*=1-this.cloud*.45;
+    this.fog.far=Math.min(this.fog.far,this.viewDistance*.95);this.fog.near=Math.min(this.fog.near,this.fog.far*.45);
     this.sun.intensity*=1-this.cloud*.8;this.ambient.intensity*=1-this.cloud*.2;
   }
   dispose(){this.disposed=true;this.uniforms.photo.value.dispose();this.sky.geometry.dispose();(this.sky.material as THREE.Material).dispose();for(const object of [this.sky,this.sun,this.sun.target,this.moon,this.moon.target,this.ambient])object.removeFromParent();this.sun.shadow.map?.dispose();}

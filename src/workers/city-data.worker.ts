@@ -23,7 +23,7 @@ workerScope.onmessage=async(event)=>{
     if(received-lastReport>=256*1024){
      const loaded=(received/1024/1024).toFixed(2);
      const size=total?"/ "+(total/1024/1024).toFixed(2)+" MB":" MB";
-     workerScope.postMessage({type:"progress",message:"Скачиваем архив города · "+loaded+size});
+     workerScope.postMessage({type:"progress",fraction:total>0?Math.min(.85,received/total*.85):undefined,message:"Скачиваем архив города · "+loaded+size});
      lastReport=received;
     }
    }
@@ -41,10 +41,10 @@ workerScope.onmessage=async(event)=>{
   source+=decoder.decode();
   await countTask;
 
-  workerScope.postMessage({type:"progress",message:"Архив распакован · "+(received/1048576).toFixed(2)+" MB передано · разбираем данные…"});
+  workerScope.postMessage({type:"progress",fraction:.9,message:"Архив распакован · "+(received/1048576).toFixed(2)+" MB передано · разбираем данные…"});
   const city=JSON.parse(source) as CityData;
   if(!Array.isArray(city.roads)||!Array.isArray(city.buildings)||!Array.isArray(city.water)||!Array.isArray(city.coastline))throw new Error("City physics snapshot has an invalid schema");
-  workerScope.postMessage({type:"progress",message:"Карта готова · "+city.roads.length.toLocaleString("ru-RU")+" дорог · "+city.buildings.length.toLocaleString("ru-RU")+" зданий"});
+  workerScope.postMessage({type:"progress",fraction:1,message:"Карта готова · "+city.roads.length.toLocaleString("ru-RU")+" дорог · "+city.buildings.length.toLocaleString("ru-RU")+" зданий"});
   workerScope.postMessage({ok:true,city});
  }catch(error){
   workerScope.postMessage({ok:false,error:error instanceof Error?error.message:String(error)});

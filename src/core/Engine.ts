@@ -1,3 +1,7 @@
+import {PRESETS,chooseAutoQuality} from "../render/graphics-presets.js";
+import type {GraphicsQuality} from "../ui/GameMenu";
+import {ScreenSpaceRays} from "../render/ScreenSpaceRays";
+import {TextureQuality} from "../render/TextureQuality";
 import {ServiceVehicles} from "../render/ServiceVehicles";
 import {LocalGroundDetails} from "../render/LocalGroundDetails";
 import {SkyAircraft} from "../render/SkyAircraft";
@@ -112,6 +116,9 @@ export class Engine {
   private quality: "low" | "medium" | "high" = "high";
   private constrainedDevice = false;
   private rayTracing = false;
+  private preset:GraphicsQuality="medium";
+  private screenRays=new ScreenSpaceRays();
+  private textureQuality=new TextureQuality();
   private player: Player;
   private chunks: ChunkManager;
   private callback?: (position: GameHudState) => void;
@@ -186,6 +193,7 @@ export class Engine {
       this.composer = new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
       this.bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), .24, .42, .84);
+      this.composer.addPass(this.screenRays);
       this.composer.addPass(this.bloomPass);
       this.composer.addPass(new OutputPass());
     }
@@ -213,22 +221,22 @@ export class Engine {
     if (walletPickupInput(event,!!document.querySelector(".gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open"))) this.walletPickupRequested = true;
   };
 
-  async loadWorld(progress: (message: string) => void) {
+  async loadWorld(progress: (message: string,percent?:number) => void) {
     const base = import.meta.env.BASE_URL;
-    progress("Загружаем единый рельеф и физическую поверхность…");
+    progress("Загружаем единый рельеф и физическую поверхность…",5);
     this.scene.add(await TerrainBuilder.create());
 
-    progress("Строим дорожный граф Большого Сочи…");
+    progress("Строим дорожный граф Большого Сочи…",15);
     progress("Получаем карту Сочи: дороги, кварталы и здания…");
     progress("Получаем снимок города в фоновом потоке…");
     const city = await new Promise<CityData>((resolve,reject)=>{
       const worker=new Worker(new URL("../workers/city-data.worker.ts",import.meta.url),{type:"module"});
       const timeout=window.setTimeout(()=>{worker.terminate();reject(new Error("Загрузка карты превысила 120 секунд. Проверьте соединение и попробуйте ещё раз."));},120000);
-      worker.onmessage=(event:MessageEvent<{type?:"progress";message?:string;ok?:boolean;city?:CityData;error?:string}>)=>{
+      worker.onmessage=(event:MessageEvent<{type?:"progress";message?:string;fraction?:number;ok?:boolean;city?:CityData;error?:string}>)=>{
         const data=event.data;
         // Progress messages are not terminal: keep the Worker alive until it returns the parsed city.
         if(data?.type==="progress"){
-          if(data.message)progress(data.message);
+          if(data.message)progress(data.message,data.fraction===undefined?undefined:15+30*data.fraction);
           return;
         }
         clearTimeout(timeout);
@@ -239,9 +247,9 @@ export class Engine {
       worker.onerror=event=>{clearTimeout(timeout);worker.terminate();reject(new Error("Фоновый обработчик карты завершился с ошибкой: "+event.message));};
       worker.postMessage({url:`${base}data/city.json.gz`});
     });
-    progress("Архив карты загружен. Собираем дорожный граф…");
+    progress("Архив карты загружен. Собираем дорожный граф…",45);
     this.world = await buildWorldAsync({...city,buildings:[]}, null, message => progress(message));
-    progress("Настраиваем высоты дорог, мостов и рельефа…");
+    progress("Настраиваем высоты дорог, мостов и рельефа…",60);
     configureTerrain(this.world);
 
     // Every moving system and the ground renderer share the same ground/bridge height and normal.
@@ -253,36 +261,36 @@ export class Engine {
     this.player.setWorld(this.world);
     this.chunks.setCollisionWorld(this.world);
 
-    progress("Подбираем точку старта на реальной дороге…");
+    progress("Подбираем точку старта на реальной дороге…",65);
     const spawn = findSpawn(this.world);
     if (!spawn) throw new Error("No drivable OSM road was found near the Sochi spawn point.");
     this.spawn = spawn;
     this.player.setSpawn(spawn.x, -spawn.y, spawn.heading);
-    progress("Прокладываем ближайшие улицы и собираем видимые здания…");
-    const count = await this.chunks.loadAround(this.player.position, message => progress(message));
+    progress("Прокладываем ближайшие улицы и собираем видимые здания…",68);
+    const count = await this.chunks.loadAround(this.player.position, (message,fraction) => progress(message,fraction===undefined?undefined:68+13*fraction));
 
     // Give mobile browsers a smaller active population. The full city remains available;
     // only nearby ambient agents are capped to fit mobile CPU/GPU and memory budgets.
     const mobile = isConstrainedDevice();
     this.constrainedDevice = mobile;
-    const population = mobile
+    const population = this.preset==="minimum" ? {pedestrians:36,traffic:18,police:4} : (mobile||this.preset==="low")
       ? { pedestrians: 90, traffic: 36, police: 8 }
       : { pedestrians: 260, traffic: 100, police: 24 };
 
-    progress("Синхронизируем светофоры и перекрёстки…");
+    progress("Синхронизируем светофоры и перекрёстки…",82);
     await new Promise<void>(resolve => setTimeout(resolve, 0));
     this.signals = await createSignalsAsync(this.world, progress);
     (this.world as any).signalState = this.signals;
 
-    progress(`Создаём пешеходов · ${population.pedestrians} активных…`);
+    progress(`Создаём пешеходов · ${population.pedestrians} активных…`,86);
     await new Promise<void>(resolve => setTimeout(resolve, 0));
     this.crowd = await createPedestrians(this.world, this.scene, this.signals, { count: population.pedestrians, centerX: this.player.position.x, centerY: -this.player.position.z, onProgress: progress });
 
-    progress(`Расставляем городскую полицию · ${population.police} экипажей…`);
+    progress(`Расставляем городскую полицию · ${population.police} экипажей…`,91);
     await new Promise<void>(resolve => setTimeout(resolve, 0));
     this.police = createPolice(this.world, this.scene, makeCar, this.signals, { standingCount: population.police });
 
-    progress(`Заполняем улицы трафиком · ${population.traffic} машин…`);
+    progress(`Заполняем улицы трафиком · ${population.traffic} машин…`,94);
     await new Promise<void>(resolve => setTimeout(resolve, 0));
     this.traffic = createTraffic(this.world, this.scene, this.signals, { count: population.traffic });
 
@@ -296,7 +304,7 @@ export class Engine {
     await new Promise<void>(resolve => setTimeout(resolve, 0));
 
     progress(`Стартовый район открыт · ${count.toLocaleString("ru-RU")} объектов · соседние кварталы подгружаются в фоне`);
-    progress("WASD — ехать · Space — ручник · C — камера сверху · колесо — зум");
+    progress("WASD — ехать · Space — ручник · C — камера сверху · колесо — зум",98);
   }
 
   getMapFeatures(){return this.chunks.getMapFeatures();}
@@ -307,15 +315,33 @@ export class Engine {
 
   setPhoneVisible(visible: boolean) { this.player.setPhoneVisible(visible); }
 
-  setGraphicsQuality(quality: "low" | "medium" | "high", rayTracing = this.rayTracing) {
+  recommendGraphicsQuality():GraphicsQuality {
+    const gl=this.renderer.getContext(),extension=gl.getExtension('WEBGL_debug_renderer_info');
+    const gpu=extension?String(gl.getParameter(extension.UNMASKED_RENDERER_WEBGL)):'';
+    const mobile=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/i.test(navigator.userAgent));
+    return chooseAutoQuality({mobile,memory:(navigator as Navigator&{deviceMemory?:number}).deviceMemory??0,cores:navigator.hardwareConcurrency??0,gpu});
+  }
+
+  setGraphicsQuality(preset: GraphicsQuality, rayTracing = this.rayTracing) {
+    this.preset=preset;
+    const profile=PRESETS[preset],quality=profile.base as "low"|"medium"|"high";
     this.quality = quality;
     this.rayTracing = rayTracing;
+    if(rayTracing&&!this.composer){
+      this.composer=new EffectComposer(this.renderer);this.composer.addPass(new RenderPass(this.scene,this.camera));this.composer.addPass(this.screenRays);this.composer.addPass(new OutputPass());
+    }
+    this.screenRays.enabled=rayTracing&&!!this.composer&&this.renderBudget.scale>=.65;
+    this.screenRays.uniforms.steps.value=preset==="maximum"?20:10;
+    this.screenRays.uniforms.strength.value=preset==="maximum"?.3:.12;
     this.atmosphere.setQuality(quality);
     const mobile = isConstrainedDevice();
     this.constrainedDevice = mobile;
     const budgetedRatio = boundedPixelRatio(innerWidth, innerHeight, devicePixelRatio, quality, this.renderBudget.scale);
-    this.renderer.setPixelRatio(mobile ? Math.min(1, budgetedRatio) : budgetedRatio);
-    this.renderer.shadowMap.enabled = !mobile && (quality !== "low" || rayTracing);
+    this.renderer.setPixelRatio((mobile ? Math.min(1, budgetedRatio) : budgetedRatio)*profile.resolution);
+    this.atmosphere.setViewDistance(profile.distance);
+    this.camera.far=profile.distance;this.camera.updateProjectionMatrix();
+    this.groundDetails.root.visible=profile.details;
+    this.renderer.shadowMap.enabled = !mobile && profile.shadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.shadowMap.autoUpdate = true;
     if (this.composer) {
@@ -323,6 +349,7 @@ export class Engine {
       this.composer.setSize(innerWidth, innerHeight);
     }
     if (this.bloomPass) {
+      this.bloomPass.enabled=quality!=="low";
       this.bloomPass.strength = mobile ? 0 : quality === "high" ? .24 : quality === "medium" ? .14 : .06;
     }
   }
@@ -370,6 +397,7 @@ export class Engine {
     this.collisionDebug.dispose();
     this.waterPass.dispose();
     this.nearActors?.dispose();this.distantCrowd.dispose();
+    this.screenRays.dispose();
     this.services?.dispose();this.serviceVehicles.dispose();this.groundDetails.dispose();this.aircraft.dispose();this.atmosphere.dispose();
     this.weather.dispose();
     this.weapons.destroy();
@@ -380,7 +408,7 @@ export class Engine {
   private frame = () => {
     const rawDelta = this.clock.getDelta();
     const dt = Math.min(rawDelta, 0.05);
-    if (this.renderBudget.record(rawDelta)) this.setGraphicsQuality(this.quality);
+    if (this.renderBudget.record(rawDelta)) this.setGraphicsQuality(this.preset);
     this.gameHours = (this.gameHours + dt / 30) % 24;
     setFacadeLighting(this.gameHours);
     setBuildingDetailLighting(this.gameHours);
@@ -459,7 +487,8 @@ export class Engine {
     this.weapons.update(dt);
     const playerPosition = this.player.position;
     TerrainBuilder.update(playerPosition.x, playerPosition.z);
-    this.groundDetails.update(playerPosition.x,playerPosition.z,this.world,this.constrainedDevice||this.quality==="low");
+    if(PRESETS[this.preset].details)this.groundDetails.update(playerPosition.x,playerPosition.z,this.world,this.constrainedDevice||this.quality==="low");
+    this.textureQuality.update(this.scene,PRESETS[this.preset].texture,this.clockSeconds);
     this.aircraft.update(dt,this.player.isOnFoot?this.player.pedestrian.position:this.player.object.position);
     void this.chunks.update(playerPosition).catch(error => console.warn("Chunk streaming update failed", error));
     const actorCars=[...this.traffic.cars,...this.police.cops.map((cop:any)=>({...cop.car,ox:0,oy:0,face:cop.car.heading,spin:0,police:true}))];
@@ -495,7 +524,8 @@ export class Engine {
     this.collisionDebug.update(car,dt);
     updateWater(this.clockSeconds);
     this.waterPass.capture(this.renderer,this.scene,this.camera,this.quality!=="low"&&this.renderBudget.scale>=.75&&!this.constrainedDevice);
-    if (this.composer) this.composer.render();
+    this.screenRays.capture(this.renderer,this.scene,this.camera);
+    if (this.composer&&(this.quality!=="low"||this.screenRays.enabled)) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
   };
 
@@ -503,6 +533,6 @@ export class Engine {
     this.camera.aspect = innerWidth / innerHeight;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(innerWidth, innerHeight);
-    this.setGraphicsQuality(this.quality);
+    this.setGraphicsQuality(this.preset);
   };
 }

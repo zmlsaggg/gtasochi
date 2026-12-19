@@ -617,3 +617,15 @@ body:has(.gts-touch:not(.hidden)) .help{display:none}
 .gts-game-clock{position:fixed;left:26px;top:22px;color:#fff;font:16px monospace;text-shadow:0 2px 4px #000;pointer-events:none}
 
 .gts-map-legend{position:absolute;left:20px;bottom:8px;color:#e2e9e4;font:12px/1.5 sans-serif;pointer-events:none;background:#142125dc;padding:8px}
+
+/* Determinate boot progress and a cool, restrained title shimmer. */
+.loading-content{top:auto;bottom:clamp(64px,10vh,110px);transform:translateX(-50%)}
+.loading-meter{width:min(450px,82vw);margin-top:24px}
+#loading-percent{display:block;font:600 15px 'Roboto Mono',monospace;color:#c8f9ff;font-variant-numeric:tabular-nums}
+#loading-screen .loading-track{width:100%;height:6px;margin:10px auto 14px;border-radius:8px;overflow:hidden}
+#loading-screen .loading-track span{animation:none;transform:none;background:linear-gradient(90deg,#27c5e2,#9a88ff);box-shadow:0 0 14px #48ddff;transition:width .25s ease}
+.gts-menu-main h1 em,#loading-screen .loading-title em{color:#73e3ff;background:linear-gradient(110deg,#55dfff 15%,#bcc2ff 38%,#fff 50%,#9b8dff 62%,#55dfff 85%);background-size:240% 100%;background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;text-shadow:none;animation:sochi-shimmer 7s linear infinite}
+@keyframes sochi-shimmer{to{background-position:240% 0}}
+.gts-segmented{flex-wrap:wrap;gap:5px}
+@media(prefers-reduced-motion:reduce){.gts-menu-main h1 em,#loading-screen .loading-title em{animation:none}#loading-screen .loading-track span{transition:none}}
+@media(max-height:480px){.loading-content{bottom:42px}#loading-screen .loading-title{font-size:32px}.loading-meter{margin-top:10px}}
