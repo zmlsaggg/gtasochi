@@ -56,7 +56,8 @@ const buildingDetailMaterials = {
   frame: new THREE.MeshStandardMaterial({ color: 0xb7b8b2, roughness: 0.78, side: THREE.DoubleSide }),
   balcony: new THREE.MeshStandardMaterial({ color: 0x9a9b91, roughness: 0.92, side: THREE.DoubleSide }),
   rail: new THREE.MeshStandardMaterial({ color: 0x303a3d, metalness: 0.62, roughness: 0.43, side: THREE.DoubleSide }),
-  roof: new THREE.MeshStandardMaterial({ color: 0x565e5e, metalness: 0.34, roughness: 0.68, side: THREE.DoubleSide })
+  roof: new THREE.MeshStandardMaterial({ color: 0x565e5e, metalness: 0.34, roughness: 0.68, side: THREE.DoubleSide }),
+  panel: new THREE.MeshStandardMaterial({ color: 0x777d78, roughness: 0.96, side: THREE.DoubleSide })
 };
 
 export function setBuildingDetailLighting(hours: number) {
