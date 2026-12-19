@@ -61,6 +61,8 @@ export class Player {
   private sensitivity = 1;
   private disposed = false;
   private vehicleAssetStarted = false;
+  private phoneVisible = false;
+  private phoneProp = new THREE.Group();
 
   constructor(camera: THREE.PerspectiveCamera, canvas: HTMLCanvasElement) {
     this.camera = camera;
@@ -69,6 +71,7 @@ export class Player {
     this.visual = createCarVisual(this.object);
     this.buildPedestrian();
     this.characterVisual = new CharacterVisual(this.pedestrian);
+    this.buildPhoneProp();
     this.chase = createChaseCamera();
     this.bird = createBirdCamera();
 
@@ -182,6 +185,7 @@ export class Player {
         const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.068, 0.08, 10), jacketDark);
         cuff.position.y = -0.36;
         const hand = new THREE.Mesh(new THREE.SphereGeometry(0.064, 10, 8), skin);
+        if (side > 0) hand.name = "hand_r";
         hand.position.y = -0.435;
         pivot.add(sleeve, cuff, hand);
       } else {
@@ -215,6 +219,73 @@ export class Player {
       rightPupil, brow, rightBrow, nose, mouthLine, leftArm, rightArm, leftLeg, rightLeg
     );
     this.pedestrian.visible = false;
+  }
+
+  private buildPhoneProp() {
+    this.phoneProp.name = "GTS held smartphone";
+    const frame = new THREE.Mesh(
+      new THREE.BoxGeometry(0.083, 0.166, 0.012),
+      new THREE.MeshStandardMaterial({ color: 0x171d24, metalness: 0.72, roughness: 0.24 })
+    );
+    this.phoneProp.add(frame);
+
+    const screenCanvas = document.createElement("canvas");
+    screenCanvas.width = 256; screenCanvas.height = 512;
+    const ctx = screenCanvas.getContext("2d");
+    if (ctx) {
+      const sky = ctx.createLinearGradient(0, 0, 256, 512);
+      sky.addColorStop(0, "#7ca6b7"); sky.addColorStop(0.5, "#294d64"); sky.addColorStop(1, "#101e31");
+      ctx.fillStyle = sky; ctx.fillRect(0, 0, 256, 512);
+      ctx.fillStyle = "rgba(255,255,255,.92)"; ctx.textAlign = "center";
+      ctx.font = "600 62px Arial"; ctx.fillText("09:41", 128, 155);
+      ctx.font = "600 20px Arial"; ctx.fillText("СОЧИ", 128, 194);
+      ctx.fillStyle = "rgba(255,255,255,.25)";
+      for (let i = 0; i < 4; i++) {
+        ctx.beginPath(); ctx.roundRect(24 + i * 58, 400, 44, 44, 12); ctx.fill();
+      }
+    }
+    const texture = new THREE.CanvasTexture(screenCanvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const screen = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.074, 0.151),
+      new THREE.MeshBasicMaterial({ map: texture, toneMapped: false })
+    );
+    screen.position.z = 0.0065;
+    this.phoneProp.add(screen);
+    const speaker = new THREE.Mesh(
+      new THREE.BoxGeometry(0.018, 0.0016, 0.0008),
+      new THREE.MeshStandardMaterial({ color: 0x64717b, metalness: 0.5, roughness: 0.4 })
+    );
+    speaker.position.set(0, 0.073, 0.0067);
+    this.phoneProp.add(speaker);
+    this.phoneProp.visible = false;
+  }
+
+  setPhoneVisible(visible: boolean) {
+    this.phoneVisible = visible;
+    this.syncPhoneProp();
+  }
+
+  private syncPhoneProp() {
+    if (!this.phoneVisible || !this.onFoot || !this.pedestrian.visible) {
+      this.phoneProp.visible = false;
+      this.phoneProp.removeFromParent();
+      return;
+    }
+    const hand = this.pedestrian.getObjectByName("hand_r");
+    if (!hand) return;
+    if (this.phoneProp.parent !== hand) hand.add(this.phoneProp);
+
+    const handWorld = new THREE.Quaternion();
+    const actorWorld = new THREE.Quaternion();
+    hand.getWorldQuaternion(handWorld);
+    this.pedestrian.getWorldQuaternion(actorWorld);
+    const screenFacing = actorWorld.clone().multiply(
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.18, 0, 0))
+    );
+    this.phoneProp.position.set(0, 0.025, 0.035);
+    this.phoneProp.quaternion.copy(handWorld.invert().multiply(screenFacing));
+    this.phoneProp.visible = true;
   }
 
   private toggleVehicle() {
@@ -481,15 +552,16 @@ export class Player {
     const actor=this.onFoot?this.pedestrian:this.object;
     actor.updateWorldMatrix(true,true);
     const origin=new THREE.Vector3();
+    let hand:THREE.Object3D|undefined;
     if(this.onFoot){
-      const hand=this.pedestrian.getObjectByName('hand_r');
+      hand=this.pedestrian.getObjectByName('hand_r')??undefined;
       if(hand)hand.getWorldPosition(origin);
       else origin.set(.25,1.15,.35).applyMatrix4(actor.matrixWorld);
     }else origin.set(0,1.32,1.42).applyMatrix4(actor.matrixWorld);
     const direction=this.onFoot
       ? new THREE.Vector3(Math.cos(this.footHeading),0,-Math.sin(this.footHeading))
       : new THREE.Vector3(0,0,1).applyQuaternion(this.object.quaternion).normalize();
-    return {actor,origin,direction,onFoot:this.onFoot};
+    return {actor,origin,direction,onFoot:this.onFoot,hand};
   }
 
   get cameraEye() {
@@ -542,6 +614,8 @@ export class Player {
         if (part.name === "leftLeg" || part.name === "rightArm") part.rotation.x = swing;
         if (part.name === "rightLeg" || part.name === "leftArm") part.rotation.x = -swing;
       }
+      this.pedestrian.updateWorldMatrix(true, true);
+      this.syncPhoneProp();
       this.position.x = this.footX; this.position.y = h; this.position.z = -this.footY;
       this.updateFootCamera(dt);
       return;
@@ -586,6 +660,15 @@ export class Player {
     this.disposed = true;
     this.object.userData.disposeImportedVehicle?.();
     this.characterVisual.dispose();
+    this.phoneProp.removeFromParent();
+    this.phoneProp.traverse(object => {
+      if (!(object instanceof THREE.Mesh)) return;
+      object.geometry.dispose();
+      for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+        for (const value of Object.values(material)) if (value instanceof THREE.Texture) value.dispose();
+        material.dispose();
+      }
+    });
     this.canvas.removeEventListener("pointerdown", this.onFootPointerDown);
     this.canvas.removeEventListener("pointermove", this.onFootPointerMove);
     this.canvas.removeEventListener("pointerup", this.onFootPointerUp);
