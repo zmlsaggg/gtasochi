@@ -30,8 +30,8 @@ test('building footprints block both their interior and the wall-edge shoulder r
 test('oriented vehicle collision uses measured sedan and bus hulls and ignores different decks',()=>{
  const sedan={x:0,y:0,heading:0,box:VEHICLE_BOX.car,elevation:0}
  assert.ok(footVehicleContact(0,0,0,sedan))
- assert.ok(footVehicleContact(0,2.1,0,sedan))
- assert.equal(footVehicleContact(0,2.5,0,sedan),null)
+ assert.ok(footVehicleContact(2.35,0,0,sedan))
+ assert.equal(footVehicleContact(2.6,0,0,sedan),null)
  const bus={x:0,y:0,heading:0,box:VEHICLE_BOX.bus,elevation:0}
  assert.ok(footVehicleContact(4.9,0,0,bus))
  assert.equal(footVehicleContact(5.5,0,0,bus),null)
