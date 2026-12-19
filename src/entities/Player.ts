@@ -248,7 +248,7 @@ export class Player {
 
   get isOnFoot() { return this.onFoot; }
 
-  private canWalk(x: number, y: number) {
+  private canWalkStatic(x: number, y: number) {
     if (!this.world) return false;
     const w = this.world as any;
     if (w.isWater?.(x, y)) return false;
@@ -262,6 +262,12 @@ export class Player {
     for (const building of near) {
       if (blocksFootWithBuilding(x, y, building.pts, FOOT_RADIUS)) return false;
     }
+    return true;
+  }
+
+  private canWalk(x: number, y: number) {
+    if (!this.canWalkStatic(x, y)) return false;
+    const elevation = groundAt(x, y);
     for (const group of this.movingVehicleGroups) {
       for (const vehicle of group()) {
         if (footVehicleContact(x, y, elevation, vehicle, groundAt)) return false;
@@ -281,8 +287,15 @@ export class Player {
           const contact = footVehicleContact(this.footX, this.footY, elevation, vehicle, groundAt);
           if (!contact) continue;
           const correction = contact.depth + 0.025;
-          this.footX += contact.nx * correction;
-          this.footY += contact.ny * correction;
+          const nextX = this.footX + contact.nx * correction;
+          const nextY = this.footY + contact.ny * correction;
+          // A moving car must not shove the player through a wall, tree or the shoreline.
+          if (!this.canWalkStatic(nextX, nextY)) {
+            this.footVX = this.footVY = 0;
+            continue;
+          }
+          this.footX = nextX;
+          this.footY = nextY;
           const into = this.footVX * contact.nx + this.footVY * contact.ny;
           if (into < 0) {
             this.footVX -= contact.nx * into;
