@@ -1,5 +1,13 @@
 # Grand Theft Sochi: handoff after static-collision repair
 
+## Latest combat/environment follow-up (supersedes historical limits below)
+
+Implemented finite-speed, gravity-affected bullets with swept segment collision, finite ammo/reserve/reload, shotgun spread/pellets, RMB aim and T reload (plus touch buttons). Procedural two-bone arm IK and weapon tilt layer over locomotion. Not mocap or detachable-magazine/reload clips; ricochets/material penetration remain absent. All firearm slots now have local authored assets; additional models are CC0 low-poly Quaternius/Kenney, not photorealistic art. See weapon provenance.
+
+Added `DistantCrowd`: authored male/female geometry, 12-frame interpolated GPU vertex animation, bounded instancing, 160m desktop / 95m constrained cull. Normal live mid/far primitive bodies are hidden once this is ready; ragdolls and initial/error fallback remain. Clothing classification now decodes quantized source coordinates before applying garment masks. Browser fixture includes a 260-actor synthetic batch test, not a real-city frame-rate claim.
+
+Weather now connects cloud/fog/light/rain/wetness, with live snapshot timeout and offline cycle; terrain gets soil blending and altitude/temperature snow mask. No grass-clump upgrade, snow particles or simulated puddles was performed. Physical-device profiling, deployed-map acceptance and authored animation art remain important next steps.
+
 ## Verified repository state / do not overwrite other work
 
 This session is on `arena/2009d66d-gtasochi`. Static-collision work was checkpointed at `cdb0001`. On follow-up, PR #47 had been merged into main (`57a3d0a`), and main was merged into this branch without conflicts. Its outfit/handheld phone/weapon mounting changes are now present; their authored animation/visual limitations remain.

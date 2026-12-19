@@ -611,3 +611,5 @@ body:has(.gts-touch:not(.hidden)) .help{display:none}
 .gts-touch.mode-foot .touch-actions{grid-template-columns:repeat(2,minmax(76px,112px));}
 .touch-actions [data-hold="fire"]{border-color:#e8c66e;background:#805b277d;color:#fff0c8}
 .touch-actions [data-weapon]{background:#263d498c}
+
+@media(any-pointer:coarse){.gts-ammo{bottom:260px!important;right:12px!important;font-size:12px!important;max-width:240px}}

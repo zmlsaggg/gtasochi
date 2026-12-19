@@ -42,6 +42,7 @@ export type RoadSpawn = { x: number; z: number; yaw: number; distance: number };
 
 const drapeSurface = drapeGeometry as unknown as (geometry: THREE.BufferGeometry, offset?: number | null) => void;
 const roadMaterial = new THREE.MeshStandardMaterial({ map: AssetFactory.asphalt(), roughness: 0.98 });
+export function setRoadWetness(value:number){roadMaterial.roughness=THREE.MathUtils.lerp(.98,.32,value);roadMaterial.color.setScalar(1-value*.28);}
 const dirtRoadMaterial = new THREE.MeshStandardMaterial({ color: 0x81735d, roughness: 1 });
 const roadMarking = new THREE.MeshBasicMaterial({ color: 0xe6dfc9, side: THREE.DoubleSide });
 const curbMaterial = new THREE.MeshStandardMaterial({ color: 0x777b76, roughness: 0.95 });

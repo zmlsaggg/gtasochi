@@ -1,5 +1,5 @@
-export const touchInput = { x: 0, y: 0, throttle: 0, brake: 0, handbrake: false, fire: false, weaponDelta: 0 };
-export function resetTouchInput() { Object.assign(touchInput,{x:0,y:0,throttle:0,brake:0,handbrake:false,fire:false,weaponDelta:0}); }
+export const touchInput = { x: 0, y: 0, throttle: 0, brake: 0, handbrake: false, fire: false, aim:false, weaponDelta: 0 };
+export function resetTouchInput() { Object.assign(touchInput,{x:0,y:0,throttle:0,brake:0,handbrake:false,fire:false,aim:false,weaponDelta:0}); }
 
 export class TouchControls {
   private root = document.createElement('div');
@@ -13,7 +13,7 @@ export class TouchControls {
   };
   constructor() {
     this.root.className='gts-touch hidden';
-    this.root.innerHTML='<div class="touch-stick" aria-label="Джойстик движения"><span></span></div><div class="touch-actions"><button data-key="KeyE">Войти / выйти</button><button data-key="KeyF">Подобрать</button><button data-key="KeyC">Камера</button><button data-key="Escape">Пауза</button><button data-hold="handbrake">Ручник / бег</button><button data-hold="brake">Тормоз / назад</button><button data-hold="throttle">Газ</button><button data-hold="fire">Огонь</button><button data-weapon="-1">Оружие −</button><button data-weapon="1">Оружие +</button></div>';
+    this.root.innerHTML='<div class="touch-stick" aria-label="Джойстик движения"><span></span></div><div class="touch-actions"><button data-key="KeyE">Войти / выйти</button><button data-key="KeyF">Подобрать</button><button data-key="KeyC">Камера</button><button data-key="Escape">Пауза</button><button data-hold="handbrake">Ручник / бег</button><button data-hold="brake">Тормоз / назад</button><button data-hold="throttle">Газ</button><button data-hold="fire">Огонь</button><button data-hold="aim">Прицел</button><button data-key="KeyT">Перезарядить</button><button data-weapon="-1">Оружие −</button><button data-weapon="1">Оружие +</button></div>';
     document.body.append(this.root);
     this.query.addEventListener('change',this.refresh);
     window.addEventListener("gts-player-mode",this.onPlayerMode);
@@ -33,11 +33,12 @@ export class TouchControls {
     const release=(event:PointerEvent)=>{if(event.pointerId!==pointer)return;pointer=null;touchInput.x=touchInput.y=0;knob.style.transform='';};
     stick.onpointerup=release;stick.onpointercancel=release;stick.onlostpointercapture=release;
     this.root.querySelectorAll<HTMLButtonElement>('[data-hold]').forEach(button=>{
-      const key=button.dataset.hold as 'throttle'|'brake'|'handbrake'|'fire';
+      const key=button.dataset.hold as 'throttle'|'brake'|'handbrake'|'fire'|'aim';
       let id:number|null=null;
       const set=(down:boolean)=>{
         if(key==='handbrake')touchInput.handbrake=down;
         else if(key==='fire')touchInput.fire=down;
+        else if(key==='aim')touchInput.aim=down;
         else touchInput[key]=down?1:0;
         button.classList.toggle('pressed',down);
       };
