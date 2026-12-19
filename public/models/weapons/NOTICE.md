@@ -13,3 +13,9 @@ Original GLB SHA256: `8919cbdfe80557d8a77623039afff14d20a016a3f289dfd4e9d542aa51
 Adapted GLB SHA256: `e345288b340a6147f3a1f996b2ac103a927161e7444e146f87bb11ffd323a90d`
 
 The other immediate weapon meshes in `src/render/WeaponModels.ts` are original runtime-built fallback art, not downloaded AAA models. No donor shooter code, music or sound recordings were copied. Weapon SFX use the existing local Web Audio synthesis path.
+
+## Additional local firearm meshes
+
+`pistol.glb`, `smg.glb`, `shotgun.glb`: Quaternius **50 Lowpoly Guns**, CC0 1.0. `machinegun.glb`: Kenney **Weapon Pack**, CC0 1.0. Authors: https://quaternius.com and https://kenney.nl . These are authored low-poly meshes, not photorealistic scans.
+
+Mirror pinned to https://github.com/Touhid-HZ/shooter-asset-library/tree/1009454e3be1490de7e25a14191a3f3248b06a6d ; licensing declaration in its LICENSE/ATTRIBUTION.md (local copy: LIBRARY-LICENSE.txt). Exact per-file source, size and SHA256: sources.json. GLBs are unmodified; runtime scale/grip fit and material adjustments are applied. Only model files were imported, not library code.

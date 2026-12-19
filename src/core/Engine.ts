@@ -1,8 +1,11 @@
 import * as THREE from "three";
+import {Weather} from "./Weather";
+import {setRoadWetness} from "./ChunkManager";
 import { CollisionDebug } from "../render/CollisionDebug";
 import { boundedPixelRatio, RenderBudget } from "../render/RenderBudget.js";
 import { createCoastalEnvironment } from "../render/Environment";
 import { WaterScenePass } from "../render/WaterScenePass";
+import {DistantCrowd} from "../render/DistantCrowd";
 import { NearActors } from "../render/NearActors";
 import { isConstrainedDevice } from "../render/device-profile.js";
 import { updateWater } from "../render/WaterSurface";
@@ -119,6 +122,8 @@ export class Engine {
   private services: any = null;
   private weapons: WeaponSystem;
   private nearActors:NearActors|null=null;
+  private weather:Weather;
+  private distantCrowd=new DistantCrowd();
   private waterPass=new WaterScenePass();
   private collisionDebug:CollisionDebug;
   private spawn: { x: number; y: number; heading: number } | null = null;
@@ -152,16 +157,16 @@ export class Engine {
     this.environmentTarget = createCoastalEnvironment(this.renderer);
     this.scene.environment = this.environmentTarget.texture;
     this.scene.environmentIntensity = .65;
+    this.weather=new Weather(this.scene);
     this.collisionDebug=new CollisionDebug(this.scene);
     this.player = new Player(this.camera, canvas);
-    this.weapons = new WeaponSystem(this.scene, () => this.player.getWeaponPose(), (origin, direction, range, kind, damage) => {
-      // Only firearm use escalates wanted level; fists, knuckles and the bat remain melee.
-      if (kind === "firearm") {
-        this.police?.call(this.player.state);
-        this.crowd?.panicAt?.(origin.x, -origin.z, 42);
-      }
+    this.weapons = new WeaponSystem(this.scene, () => this.player.getWeaponPose(), (origin, direction, range, _kind, damage) => {
       return this.crowd?.shootRay ? this.crowd.shootRay(origin, direction, range, damage) : 0;
     });
+    this.weapons.onDischarge=()=>{
+      const position=this.player.position,shooter={...this.player.state,x:position.x,y:-position.z,elevation:position.y};
+      this.police?.call(shooter);this.crowd?.panicAt?.(shooter.x,shooter.y,42);
+    };
     this.chunks = new ChunkManager(this.scene);
     this.scene.add(this.player.object);
     this.scene.add(this.player.pedestrian);
@@ -276,7 +281,8 @@ export class Engine {
 
     this.player.setMovingVehicleGroups([() => this.traffic?.cars ?? [], () => this.police?.cops ?? []]);
     this.nearActors=new NearActors(mobile);
-    this.scene.add(this.nearActors.root);void this.nearActors.load();
+    this.scene.add(this.nearActors.root,this.distantCrowd.root);void this.nearActors.load();
+    void this.distantCrowd.load().catch(error=>console.warn("Batched crowd unavailable",error));
     this.vehicleBodies = createVehicleBodies(this.player.state, this.traffic, this.police);
     this.services = createServices(this.world, this.scene, makeCar);
     await new Promise<void>(resolve => setTimeout(resolve, 0));
@@ -353,7 +359,8 @@ export class Engine {
     this.chunks.dispose();
     this.collisionDebug.dispose();
     this.waterPass.dispose();
-    this.nearActors?.dispose();
+    this.nearActors?.dispose();this.distantCrowd.dispose();
+    this.weather.dispose();
     this.weapons.destroy();
     this.player.destroy();
     this.renderer.dispose();
@@ -435,6 +442,7 @@ export class Engine {
     }
 
     // 5. Publish final transforms, then render the streamed city and instanced traffic/crowd.
+    this.player.setCombatState(this.weapons.combatState);
     this.player.updatePresentation(dt);
     this.weapons.update(dt);
     const playerPosition = this.player.position;
@@ -443,7 +451,7 @@ export class Engine {
     const actorCars=[...this.traffic.cars,...this.police.cops.map((cop:any)=>({...cop.car,ox:0,oy:0,face:cop.car.heading,spin:0,police:true}))];
     const near=this.nearActors?.update(playerPosition,actorCars,this.crowd.peds,dt,this.quality);
     this.traffic.render(near?.vehicles);
-    this.crowd.render(near?.people);
+    this.crowd.render(this.distantCrowd.update(playerPosition,this.crowd.peds,near?.people,dt,this.constrainedDevice));
     this.police.cops.forEach((cop:any,index:number)=>{cop.mesh.visible=!near?.vehicles.has(this.traffic.cars.length+index);});
     const latestService = [...this.services.active].reverse().find((service: any) => service.status !== "finished");
     this.callback?.({
@@ -463,6 +471,8 @@ export class Engine {
       isOnFoot: this.player.isOnFoot,
       nearVehicle: this.player.isOnFoot && Math.hypot(playerX - car.x, playerY - car.y) < 5.5
     });
+    const weather=this.weather.update(dt,this.player.object.position,this.constrainedDevice);
+    this.atmosphere.setCloud(weather.cloud);setRoadWetness(weather.wetness);TerrainBuilder.setWeather(weather.wetness,weather.temperature);
     this.atmosphere.update(this.gameHours, this.camera.position, this.player.isOnFoot ? this.player.pedestrian.position : this.player.object.position);
     this.skidMarks.update(car.x, car.y, car.heading, this.player.object.position.y,
       this.quality !== "low" && !this.player.isOnFoot && this.player.isDrifting && this.player.speedKmh > 18 && !car.inWater && !car.airborne);

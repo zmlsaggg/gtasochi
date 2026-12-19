@@ -32,6 +32,8 @@ try{
   await page.screenshot({path:'.cache/visual/architecture-smoke.png'});
   await page.evaluate(()=>window.showActors?.());
   await page.screenshot({path:'.cache/visual/p2-actors.png'});
+  await page.evaluate(()=>window.showDistant?.());
+  await page.screenshot({path:'.cache/visual/distant-crowd.png'});
   await page.evaluate(()=>window.showWater?.());
   await page.screenshot({path:'.cache/visual/p2-water.png'});
   if(errors.length)throw new Error(errors.join('\n'));

@@ -1,3 +1,4 @@
+import {applyCombatPose,type CombatPoseState} from "../render/CombatPose";
 import * as THREE from "three";
 import { CharacterVisual } from "./CharacterVisual";
 import { footVelocity, smoothAngle } from "./foot-motion.js";
@@ -61,11 +62,14 @@ export class Player {
   private sensitivity = 1;
   private disposed = false;
   private vehicleAssetStarted = false;
+  private combat:CombatPoseState={armed:false,aiming:false,reload:0,reloading:false};
+  private baseFov=60;
+  setCombatState(state:CombatPoseState){this.combat=state;}
   private phoneVisible = false;
   private phoneProp = new THREE.Group();
 
   constructor(camera: THREE.PerspectiveCamera, canvas: HTMLCanvasElement) {
-    this.camera = camera;
+    this.camera = camera;this.baseFov=camera.fov;
     this.canvas = canvas;
     this.object = makeCar(0xb72d25);
     this.visual = createCarVisual(this.object);
@@ -605,6 +609,8 @@ export class Player {
 
   updatePresentation(dt: number) {
     if (!this.world) return;
+    const fov=this.onFoot&&this.combat.aiming&&!this.phoneVisible?this.baseFov*.72:this.baseFov;
+    this.camera.fov=THREE.MathUtils.lerp(this.camera.fov,fov,1-Math.exp(-dt*12));this.camera.updateProjectionMatrix();
     if (this.onFoot) {
       this.object.visible = true; this.pedestrian.visible = true;
       updateCarVisual(this.visual, this.simulation, dt);
@@ -618,6 +624,7 @@ export class Player {
         if (part.name === "rightLeg" || part.name === "leftArm") part.rotation.x = -swing;
       }
       this.pedestrian.updateWorldMatrix(true, true);
+      if(!this.phoneVisible)applyCombatPose(this.pedestrian,this.combat);
       this.syncPhoneProp();
       this.position.x = this.footX; this.position.y = h; this.position.z = -this.footY;
       this.updateFootCamera(dt);

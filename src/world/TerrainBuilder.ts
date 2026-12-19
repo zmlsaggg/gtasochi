@@ -27,6 +27,8 @@ const RENDER_RADIUS = 2;
 const PRELOAD_RADIUS = 3;
 
 export class TerrainBuilder {
+  private static weather={wetness:{value:0},snowLine:{value:2500}};
+  static setWeather(wetness:number,temperature:number){this.weather.wetness.value=wetness;this.weather.snowLine.value=Math.max(600,temperature*150+600);}
   private static loaded = false;
   private static group: THREE.Group | null = null;
   private static material: THREE.Material | null = null;
@@ -379,6 +381,23 @@ export class TerrainBuilder {
       };
       material.customProgramCacheKey = () => "gts-terrain-slope-pbr-v1";
     }
+    const dirt=terrain.dirt?.color.clone();
+    if(dirt){dirt.wrapS=dirt.wrapT=THREE.RepeatWrapping;dirt.repeat.set(20,20);}
+    const original=material.onBeforeCompile;
+    material.onBeforeCompile=(shader,renderer)=>{
+      original.call(material,shader,renderer);
+      shader.uniforms.landWet=this.weather.wetness;shader.uniforms.landSnow=this.weather.snowLine;shader.uniforms.landDirt={value:dirt??map};
+      shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 landscapePosition,landscapeNormal;').replace('#include <begin_vertex>','#include <begin_vertex>\nlandscapePosition=(modelMatrix*vec4(position,1.)).xyz;landscapeNormal=normal;');
+      shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nuniform float landWet,landSnow;uniform sampler2D landDirt;varying vec3 landscapePosition,landscapeNormal;').replace('#include <map_fragment>',`#include <map_fragment>
+        float dirtMask=smoothstep(.1,.85,sin(landscapePosition.x*.017)*sin(landscapePosition.z*.023))*.35;
+        diffuseColor.rgb=mix(diffuseColor.rgb,texture2D(landDirt,vMapUv).rgb,dirtMask);
+        float snow=smoothstep(landSnow-100.,landSnow+100.,landscapePosition.y)*smoothstep(.6,.95,landscapeNormal.y);
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.84,.9,.94),snow);
+        diffuseColor.rgb*=1.-landWet*.22*(1.-snow);
+      `).replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,max(.38,roughnessFactor*.65),landWet);');
+    };
+    material.customProgramCacheKey=()=>"landscape-weather-v2";
+    material.userData.weatherDirt=dirt;material.addEventListener('dispose',()=>dirt?.dispose());
     return material;
   }
 }

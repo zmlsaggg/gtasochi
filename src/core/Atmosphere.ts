@@ -15,6 +15,8 @@ export class Atmosphere {
     sunTint: { value: new THREE.Color() }
   };
   private sky: THREE.Mesh;
+  private cloud=0;
+  setCloud(value:number){this.cloud=THREE.MathUtils.clamp(value,0,1);}
   private direction = new THREE.Vector3();
   private quality: "low" | "medium" | "high" = "high";
   private dayTop = new THREE.Color(0x599bd0);
@@ -92,5 +94,9 @@ export class Atmosphere {
     const texel = 220 / this.sun.shadow.mapSize.x;
     this.sun.target.position.set(Math.round(focus.x / texel) * texel, focus.y, Math.round(focus.z / texel) * texel);
     this.sun.position.copy(this.sun.target.position).addScaledVector(this.direction, 300);
+    this.uniforms.zenith.value.lerp(new THREE.Color(0x77838c),this.cloud*.7);
+    this.uniforms.horizon.value.lerp(new THREE.Color(0x909da6),this.cloud*.65);
+    this.fog.color.copy(this.uniforms.horizon.value);this.fog.far*=1-this.cloud*.45;
+    this.sun.intensity*=1-this.cloud*.8;this.ambient.intensity*=1-this.cloud*.2;
   }
 }

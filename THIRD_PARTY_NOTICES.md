@@ -133,3 +133,5 @@ Offline conversion helper: `scripts/optimize-near-actors.mjs` (optional glTF Tra
 ## Local weapon art
 
 `public/models/weapons/ak47.glb`: **Ak47**, **kursat_sokmen**, **CC BY 4.0**. Original https://skfb.ly/6UEL9 ; author https://sketchfab.com/kursat_sokmen ; license https://creativecommons.org/licenses/by/4.0/ . Mirrored from `mohsenheydari/three-fps` commit `625a18c2240687796a0440190cfe3dd7f3ce45a2`. Adapted by simplifying geometry, resizing textures to 512px, removing donor first-person arms/animations, pruning resources and adding runtime fit/hand mounting. Full provenance and SHA256 hashes: `public/models/weapons/NOTICE.md`. No endorsement is implied. No shooter code or music was imported. Other immediate fallback weapon meshes are original runtime-built geometry.
+
+Additional firearm meshes (pistol/SMG/shotgun) are Quaternius **50 Lowpoly Guns**, CC0 1.0; machine gun is Kenney **Weapon Pack**, CC0 1.0. Pinned mirror, license copy, hashes and runtime adjustments: `public/models/weapons/NOTICE.md`, `LIBRARY-LICENSE.txt` and `sources.json`. These are lightweight authored meshes, not photorealistic scans.

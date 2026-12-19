@@ -6,6 +6,7 @@ import {waterScreen} from '../../src/render/WaterSurface.ts';
 import {waterMaterial,updateWater} from '../../src/render/WaterSurface.ts';
 import {createVegetation} from '../../src/render/Vegetation.ts';
 import {Player} from '../../src/entities/Player.ts';
+import {DistantCrowd} from '../../src/render/DistantCrowd.ts';
 import {WeaponSystem} from '../../src/game/WeaponSystem.ts';
 import {ArchitectureKit} from '../../src/render/ArchitectureKit.ts';
 import {ChunkManager} from '../../src/core/ChunkManager.ts';
@@ -132,6 +133,18 @@ window.runSmoke=async()=>{
  // Restore the architectural view for the saved screenshot.
  camera.position.set(50,35,-50);camera.lookAt(0,8,9);renderer.render(scene,camera);
  window.smokeRenderer=renderer;
- return {placements:placements.length,nearTriangles,farTriangles,nearCalls,architectureCells:architectureCells.length,traffic:traffic.cars.length,pedestrians:crowd.peds.length,approachDistances:7,waterProgramsLinked:true,treeCells:treeCells.length,treeLodLevels:3,weaponModes:shots.length,nearVehicleOverrides:near.vehicles.size,nearCrowdOverrides:near.people.size,vehicleBudget:bounded.vehicles.size,depthWater:true,programs:renderer.info.programs.length};
+ const distant=new DistantCrowd();await distant.load();scene.add(distant.root);
+ const covered=distant.update({x:0,z:0},crowd.peds,new Set(),1/60);crowd.render(covered);
+ if(covered.size!==crowd.peds.length||!distant.root.children.some(m=>m.count>0))throw new Error('Authored distant crowd did not replace primitive instances');
+ renderer.render(scene,camera);
+ for(const program of renderer.info.programs)if(!gl.getProgramParameter(program.program,gl.LINK_STATUS))throw new Error('Distant crowd shader failed');
+ const benchPeds=Array.from({length:260},(_,i)=>({...crowd.peds[i%crowd.peds.length],x:(i%20-10)*2,y:Math.floor(i/20)*2,down:0,build:{scale:1,female:i%2===0}}));
+ distant.update({x:0,z:0},benchPeds,new Set(),1/60);
+ const distantCallsBefore=renderer.info.render.calls;renderer.render(scene,camera);
+ const denseMeshInstances=distant.root.children.reduce((n,m)=>n+m.count,0);
+ if(denseMeshInstances<260||distant.root.children.some(m=>m.count>320))throw new Error('Batched crowd population/cap failed');
+ distant.update({x:0,z:0},crowd.peds,new Set(),1/60);
+ window.showDistant=()=>{camera.position.set(12,9,18);camera.lookAt(0,1,0);renderer.render(scene,camera);};
+ return {denseMeshInstances,distantCallsBefore,distantCrowdInstances:distant.root.children.reduce((n,m)=>n+m.count,0),placements:placements.length,nearTriangles,farTriangles,nearCalls,architectureCells:architectureCells.length,traffic:traffic.cars.length,pedestrians:crowd.peds.length,approachDistances:7,waterProgramsLinked:true,treeCells:treeCells.length,treeLodLevels:3,weaponModes:shots.length,nearVehicleOverrides:near.vehicles.size,nearCrowdOverrides:near.people.size,vehicleBudget:bounded.vehicles.size,depthWater:true,programs:renderer.info.programs.length};
 };
 </script></body></html>

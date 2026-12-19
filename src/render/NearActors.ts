@@ -70,18 +70,25 @@ export class NearActors {
         this.resources.push(asset.scene);
         for(let variant=0;variant<(this.mobile?2:4);variant++){
           const root=clone(asset.scene) as THREE.Group;
+          root.updateMatrixWorld(true);
           root.traverse(o=>{
             if(!(o instanceof THREE.Mesh))return;
+            if(o instanceof THREE.SkinnedMesh&&!o.geometry.hasAttribute('garmentCoordinates')){
+              o.skeleton.update();const attribute=o.geometry.attributes.position,points=new Float32Array(attribute.count*3),v=new THREE.Vector3();
+              for(let i=0;i<attribute.count;i++){v.fromBufferAttribute(attribute,i);o.applyBoneTransform(i,v);v.applyMatrix4(o.matrixWorld);v.toArray(points,i*3);}
+              o.geometry.setAttribute('garmentCoordinates',new THREE.Float32BufferAttribute(points,3));
+            }
             o.frustumCulled=false;o.castShadow=!this.mobile;
             const materials=(Array.isArray(o.material)?o.material:[o.material]).map(source=>{
               const m=source.clone();
               if(m instanceof THREE.MeshStandardMaterial&&m.name.includes('Superhero')){
+                m.normalScale.set(.12,.12);m.roughnessMap=null;m.metalnessMap=null;m.roughness=.86;m.metalness=0;
                 const outfit=[{shirt:0x7394a6,pants:0x424a55},{shirt:0xa36c5b,pants:0x4a3e39},{shirt:0x71866a,pants:0x3d4941},{shirt:0xb39a6f,pants:0x55545a}][variant];
                 const shirtColor=new THREE.Color(outfit.shirt),pantsColor=new THREE.Color(outfit.pants);
                 m.userData.garmentColors={shirtColor,pantsColor};
                 m.onBeforeCompile=shader=>{
                   shader.uniforms.shirtColor={value:shirtColor};shader.uniforms.pantsColor={value:pantsColor};
-                  shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 garment;').replace('#include <begin_vertex>','#include <begin_vertex>\ngarment=position;');
+                  shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nattribute vec3 garmentCoordinates; varying vec3 garment;').replace('#include <begin_vertex>','#include <begin_vertex>\ngarment=garmentCoordinates;');
                   shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 garment; uniform vec3 shirtColor; uniform vec3 pantsColor;').replace('#include <map_fragment>',`#include <map_fragment>
                     float legs=(1.-smoothstep(.98,1.01,garment.y))*(1.-smoothstep(.64,.76,abs(garment.x)));
                     float shirt=smoothstep(.99,1.02,garment.y)*(1.-smoothstep(1.48,1.54,garment.y))*(1.-smoothstep(.64,.76,abs(garment.x)));
