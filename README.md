@@ -205,3 +205,23 @@ Removed the gameplay brand/population counters. The HUD clock displays a 12-minu
 The minimap draws streamed building categories and real OSM-tagged clubs, clothing shops, supermarkets, malls and car dealerships (plus food). Only currently loaded chunks are indexed; untagged/missing dataset POIs are not fabricated. Regenerate city data if it predates POI preservation.
 
 Validation: **100 Node tests**, production build, and Chromium graphics/gameplay/collision/city-life fixtures pass. New fixture checks local models/textures, queued taxi routing, impact ragdoll without sideways teleport, hidden-actor elevation refresh, day/night lighting, ground-instance budgets and aircraft visibility schedule. Synthetic taxi call was under 1 ms in one run, not a full-city benchmark. Screenshots reviewed locally. Complete Sochi data, deployed behavior and physical-phone FPS/VRAM have **not** been validated; the large-engine-bundle warning remains.
+
+### Five-level graphics and determinate loading
+
+The loading screen now shows a monotonic **0–100%** meter at lower centre, with cyan/violet SOCHI shimmer (reduced-motion respected). It measures **weighted completed startup stages**, archive byte progress when Content-Length is available, and processed starter-chunk objects—not a countdown or an elapsed-time animation. Unknown-length downloads and indivisible work can hold the percentage; 100% appears only after world/HUD setup succeeds. Failure keeps the current percentage and Retry. Optional/background model and neighbouring-chunk downloads are not part of this boot meter.
+
+Graphics presets in both main/pause settings:
+
+| Preset | Ordinary texture edge cap | Camera distance | Other budget |
+|---|---:|---:|---|
+| Minimum | 256 px | 650 m | reduced resolution, no ground scatter/shadows/bloom; smaller initial population |
+| Low | 512 px | 1,100 m | low resolution, no shadows/bloom; bounded ground detail |
+| Medium | 1,024 px | 2,200 m | same main rendering features as High, smaller texture/resolution budgets |
+| High | 2,048 px | 3,600 m | moderate bloom/shadow quality; optional light SSR |
+| Maximum | 4,096 px | 4,200 m | enables experimental SSR, 20 probes rather than 10 |
+
+SSR is off for default/Auto settings. Choosing Maximum turns it on; the separate **screen-space reflection tracing (SSR)** switch allows manual control. This is an original depth-buffer ray-march pass, **not hardware RT, path tracing, GI or BVH scene tracing**. It adds subtle reflections to upward-facing surfaces; it has no material-specific roughness buffer, cannot see off-screen/hidden geometry, and can show screen-edge/disocclusion artifacts. The extra depth prepass is capped at 480×270 / half resolution; the composite uses the current render resolution. Disabled SSR frees its depth target. Sustained frame-budget degradation can suspend it; no mobile FPS promise is made. Minimum/Low bypass bloom/composer work when SSR is off.
+
+Auto uses available RAM/CPU-thread hints and user-agent phone/tablet detection, with an optional GPU renderer hint **only after Start using the existing renderer**. No pre-start WebGL context/fingerprinting probe is created. Phones/tablets default to Low, never Minimum. Missing/hidden hints fall back conservatively; these are not actual RAM/VRAM measurements or CPU benchmarks. Manual settings persist; Auto can be selected again in either menu. Adaptive render resolution remains active. Original image textures are progressively resized for upload (two per 250 ms to avoid a canvas-upload burst); switching back restores their source images. Data/depth/compressed/cube textures, colour atlases and animated canvases are preserved, and download sizes do not change. Original decoded images remain in memory to permit reversal, so the cap reduces GPU texture cost, not all CPU/network memory.
+
+Validation for this pass: **102 Node tests**, production build and Chromium fixtures pass. The graphics-settings fixture checks all five presets/default SSR off/Maximum on, determinate error-safe progress and lower-centre layout, reversible texture resizing, SSR shader linking, visible pixel differences (1,647 pixels in its synthetic scene), and render-target release. Full-city/mobile performance and production deployment remain unverified.

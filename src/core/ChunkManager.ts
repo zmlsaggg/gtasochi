@@ -204,7 +204,7 @@ export class ChunkManager {
   private architecture=new ArchitectureKit();
   private architectureReady:Promise<void>|null=null;
   private collisionWorld: CollisionWorld | null = null;
-  private progressCallback: ((message: string) => void) | null = null;
+  private progressCallback: ((message: string,fraction?:number) => void) | null = null;
 
   constructor(private scene: THREE.Scene) {}
 
@@ -289,7 +289,7 @@ export class ChunkManager {
     return !!point && this.collisionWorld.onRoad(point.x, -point.z, feature.type === "tree" ? 0.1 : 0.05);
   }
 
-  async loadAround(position: WorldPosition, onProgress?: (message: string) => void) {
+  async loadAround(position: WorldPosition, onProgress?: (message: string,fraction?:number) => void) {
     if (this.disposed) throw new Error("Chunk manager has been disposed");
     this.progressCallback = onProgress ?? null;
     try {
@@ -484,7 +484,7 @@ export class ChunkManager {
         const features = data.features ?? [];
         const detailed = this.isVisible(id);
         const reportProgress = () => this.progressCallback?.(
-          `Строим квартал ${chunkKey} · ${processed.toLocaleString("ru-RU")}/${features.length.toLocaleString("ru-RU")} объектов…`
+          `Строим квартал ${chunkKey} · ${processed.toLocaleString("ru-RU")}/${features.length.toLocaleString("ru-RU")} объектов…`,processed/Math.max(1,features.length)
         );
         this.progressCallback?.(`Строим квартал ${chunkKey} · 0/${features.length.toLocaleString("ru-RU")} объектов…`);
 

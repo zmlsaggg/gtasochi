@@ -1,8 +1,10 @@
+import {detectAutoQuality,QUALITY_NAMES} from "../render/graphics-presets.js";
 import { renderKeyBindings } from "./KeyboardBindings";
 
-export type GraphicsQuality = "low" | "medium" | "high";
+export type GraphicsQuality = "minimum" | "low" | "medium" | "high" | "maximum";
 export type GameSettings = {
   quality: GraphicsQuality;
+  automatic?:boolean;
   sensitivity: number;
   musicVolume: number;
   sfxVolume: number;
@@ -15,6 +17,7 @@ export class GameMenu {
   private startButton: HTMLButtonElement;
   private settings: GameSettings;
   private selectedQuality: GraphicsQuality;
+  private automatic=false;
   private onStart: () => void;
   private onSettings: (settings: GameSettings) => void;
   private failed = false;
@@ -25,6 +28,7 @@ export class GameMenu {
     this.onSettings = onSettings;
     this.settings = this.readSettings();
     this.selectedQuality = this.settings.quality;
+    this.automatic=this.settings.automatic??false;
     this.root = document.createElement("section");
     this.root.className = "gts-menu open";
     this.root.innerHTML = `
@@ -55,9 +59,12 @@ export class GameMenu {
             <div class="gts-setting-row">
               <span>КАЧЕСТВО ГРАФИКИ</span>
               <div class="gts-segmented" data-quality>
+                <button type="button" data-quality-option="minimum">МИНИМАЛЬНАЯ</button>
                 <button type="button" data-quality-option="low">НИЗКОЕ</button>
                 <button type="button" data-quality-option="medium">СРЕДНЕЕ</button>
                 <button type="button" data-quality-option="high">ВЫСОКОЕ</button>
+                <button type="button" data-quality-option="maximum">МАКСИМАЛЬНАЯ</button>
+                <button type="button" data-auto-quality>АВТО</button>
               </div>
             </div>
             <label class="gts-setting-row gts-range-row">
@@ -73,17 +80,15 @@ export class GameMenu {
               <input data-sfx type="range" min="0" max="1" step=".01">
             </label>
             <label class="gts-setting-toggle">
-              <span>ЭКСПЕРИМЕНТАЛЬНЫЙ РЕЖИМ ТЕНЕЙ</span><input data-rays type="checkbox">
+              <span>ЭКРАННАЯ ТРАССИРОВКА ОТРАЖЕНИЙ · SSR</span><input data-rays type="checkbox">
               <span class="gts-switch-track"></span>
             </label>
-            <p class="gts-setting-note">Аппаратная трассировка лучей недоступна в WebGL. Переключатель включает экспериментальный высококачественный режим теней.</p>
             <button type="button" class="gts-secondary-button" data-fullscreen>ВО ВЕСЬ ЭКРАН</button>
             <small data-fullscreen-status></small>
           </section>
           <section class="gts-setting-section">
             <h3>УПРАВЛЕНИЕ</h3>
             <div data-keybindings class="gts-keybindings"></div>
-            <p class="gts-setting-note">Нажми на назначенную клавишу и введи новую. Если клавиша уже занята, назначения поменяются местами. ESC отменяет ввод.</p>
           </section>
         </div>
         <footer><button type="button" data-apply>СОХРАНИТЬ И ПРИМЕНИТЬ</button></footer>
@@ -121,6 +126,7 @@ export class GameMenu {
     music.value = String(this.settings.musicVolume);
     sfx.value = String(this.settings.sfxVolume);
     rays.checked = this.settings.rayTracing;
+    rays.addEventListener("change",()=>{this.automatic=false;});
     musicOut.value = Math.round(this.settings.musicVolume * 100) + "%";
     sfxOut.value = Math.round(this.settings.sfxVolume * 100) + "%";
     music.addEventListener("input", () => musicOut.value = Math.round(Number(music.value) * 100) + "%");
@@ -132,10 +138,16 @@ export class GameMenu {
     this.root.querySelectorAll<HTMLButtonElement>("[data-quality-option]").forEach(button => {
       button.classList.toggle("is-active", button.dataset.qualityOption === this.selectedQuality);
       button.addEventListener("click", () => {
+        this.automatic=false;
         this.selectedQuality = button.dataset.qualityOption as GraphicsQuality;
+        rays.checked=this.selectedQuality==="maximum";
         this.root.querySelectorAll("[data-quality-option]").forEach(option =>
           option.classList.toggle("is-active", (option as HTMLButtonElement).dataset.qualityOption === this.selectedQuality));
       });
+    });
+    this.root.querySelector('[data-auto-quality]')!.addEventListener('click',()=>{
+      this.automatic=true;this.selectedQuality=detectAutoQuality();rays.checked=false;
+      this.root.querySelectorAll<HTMLButtonElement>('[data-quality-option]').forEach(b=>b.classList.toggle('is-active',b.dataset.qualityOption===this.selectedQuality));
     });
     renderKeyBindings(this.root.querySelector<HTMLElement>("[data-keybindings]")!);
 
@@ -162,6 +174,7 @@ export class GameMenu {
     this.root.querySelector("[data-apply]")!.addEventListener("click", () => {
       this.settings = {
         quality: this.selectedQuality,
+        automatic:this.automatic,
         sensitivity: Number(sensitivity.value),
         musicVolume: Number(music.value),
         sfxVolume: Number(sfx.value),
@@ -178,14 +191,15 @@ export class GameMenu {
     try {
       const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
       return {
-        quality: ["low", "medium", "high"].includes(parsed.quality) ? parsed.quality : "high",
+        automatic:parsed.automatic===true||!QUALITY_NAMES.includes(parsed.quality),
+        quality: QUALITY_NAMES.includes(parsed.quality) ? parsed.quality : detectAutoQuality(),
         sensitivity: Number.isFinite(parsed.sensitivity) ? Math.min(2, Math.max(.5, parsed.sensitivity)) : 1,
         musicVolume: Number.isFinite(parsed.musicVolume) ? Math.max(0, Math.min(1, parsed.musicVolume)) : .55,
         sfxVolume: Number.isFinite(parsed.sfxVolume) ? Math.max(0, Math.min(1, parsed.sfxVolume)) : .8,
         rayTracing: parsed.rayTracing === true
       };
     } catch {
-      return { quality: "high", sensitivity: 1, musicVolume: .55, sfxVolume: .8, rayTracing: false };
+      return { automatic:true, quality: detectAutoQuality(), sensitivity: 1, musicVolume: .55, sfxVolume: .8, rayTracing: false };
     }
   }
 
@@ -223,7 +237,12 @@ export class GameMenu {
     }
   };
 
-  setLoading(message: string) {
+  private loadingPercent=0;
+  setLoading(message: string, percent?: number) {
+    if(percent!==undefined)this.loadingPercent=Math.max(this.loadingPercent,Math.min(100,Math.max(0,percent)));
+    const bar=document.querySelector<HTMLElement>("#loading-progress");
+    if(bar){bar.style.width=`${this.loadingPercent}%`;bar.parentElement?.setAttribute("aria-valuenow",String(Math.floor(this.loadingPercent)));}
+    const number=document.querySelector("#loading-percent");if(number)number.textContent=`${Math.floor(this.loadingPercent)}%`;
     this.loading = true;
     this.failed = false;
     this.startButton.disabled = true;

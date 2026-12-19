@@ -12,7 +12,7 @@
   <div id="game-root">
     <div id="loading-screen" class="hidden" role="status" aria-live="polite">
       <div class="loading-scene"></div>
-      <div class="loading-content"><div class="loading-title">GRAND THEFT <em>SOCHI</em></div><div class="loading-track"><span></span></div><div id="loading-status">Подготавливаем город…</div><button id="loading-retry" class="hidden">ПОВТОРИТЬ ЗАГРУЗКУ</button></div>
+      <div class="loading-content"><div class="loading-title">GRAND THEFT <em>SOCHI</em></div><div class="loading-meter"><output id="loading-percent">0%</output><div class="loading-track" role="progressbar" aria-label="Загрузка игры" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="loading-progress" style="width:0%"></span></div></div><div id="loading-status">Подготавливаем город…</div><button id="loading-retry" class="hidden">ПОВТОРИТЬ ЗАГРУЗКУ</button></div>
       <div class="loading-footer"><span>43°35′ N · 39°43′ E</span></div>
     </div>
     <canvas id="game-canvas"></canvas>
