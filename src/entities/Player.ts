@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { CharacterVisual } from "./CharacterVisual";
 import { footVelocity, smoothAngle } from "./foot-motion.js";
+import { FOOT_RADIUS, blocksFootWithObstacle, blocksFootWithBuilding, footVehicleContact } from "./foot-collision.js";
 import { touchInput, resetTouchInput } from "../input/TouchControls";
 import { makeCar } from "../lux/render/car.js";
 import { groundAt } from "../lux/world/ground.js";
@@ -28,6 +29,7 @@ export class Player {
   private camera: THREE.PerspectiveCamera;
   private simulation: any = createCar(0, 0, 0);
   private world: CollisionWorld | null = null;
+  private movingVehicleGroups: Array<() => readonly any[]> = [];
   private chase: any;
   private bird: any;
   private cameraMode: "chase" | "bird" = "chase";
@@ -219,7 +221,8 @@ export class Player {
     if (!this.onFoot) {
       const h = this.simulation.heading, c = Math.cos(h), sn = Math.sin(h), x = this.simulation.x, y = this.simulation.y;
       const exits = [[x - c * 1.4 - sn * 2.1, y - sn * 1.4 + c * 2.1], [x - c * 1.4 + sn * 2.1, y - sn * 1.4 - c * 2.1], [x - c * 3.4, y - sn * 3.4]];
-      const exit = exits.find(([px, py]) => this.canWalk(px, py)) ?? exits[2];
+      const exit = exits.find(([px, py]) => this.canWalk(px, py));
+      if (!exit) return;
       this.onFoot = true;
       this.footX = exit[0];
       this.footY = exit[1];
@@ -250,21 +253,46 @@ export class Player {
     const w = this.world as any;
     if (w.isWater?.(x, y)) return false;
     const elevation = groundAt(x, y);
-    const obstacles = w.obstacles?.near?.(x, y, 1.2, []) ?? [];
+    const obstacles = w.obstacles?.near?.(x, y, 1.8, []) ?? [];
     for (const obstacle of obstacles) {
-      if (obstacle.broken || !["bench", "bridge_rail"].includes(obstacle.kind)) continue;
       const base = obstacle.ref?.y ?? groundAt(obstacle.x, obstacle.y);
-      if (elevation + 1.7 < base || elevation > base + 1.1) continue;
-      if (Math.hypot(x-obstacle.x, y-obstacle.y) < .3 + obstacle.r) return false;
+      if (blocksFootWithObstacle(x, y, elevation, obstacle, base)) return false;
     }
-    const near = w.grid?.near?.(x, y, 0.8, scratch) ?? [];
-    for (const b of near) {
-      const pts = b.pts; if (!pts) continue;
-      let inside = false;
-      for (let i=0,j=pts.length-1;i<pts.length;j=i++) { const [xi,yi]=pts[i],[xj,yj]=pts[j]; if ((yi>y)!==(yj>y) && x < (xj-xi)*(y-yi)/(yj-yi+1e-12)+xi) inside=!inside; }
-      if (inside) return false;
+    const near = w.grid?.near?.(x, y, FOOT_RADIUS + 0.2, scratch) ?? [];
+    for (const building of near) {
+      if (blocksFootWithBuilding(x, y, building.pts, FOOT_RADIUS)) return false;
+    }
+    for (const group of this.movingVehicleGroups) {
+      for (const vehicle of group()) {
+        if (footVehicleContact(x, y, elevation, vehicle, groundAt)) return false;
+      }
     }
     return true;
+  }
+
+  /** Keep moving traffic and police hulls from passing through a stationary foot player. */
+  resolveMovingVehicleContacts() {
+    if (!this.onFoot || !this.world) return;
+    for (let pass = 0; pass < 2; pass++) {
+      let moved = false;
+      const elevation = groundAt(this.footX, this.footY);
+      for (const group of this.movingVehicleGroups) {
+        for (const vehicle of group()) {
+          const contact = footVehicleContact(this.footX, this.footY, elevation, vehicle, groundAt);
+          if (!contact) continue;
+          const correction = contact.depth + 0.025;
+          this.footX += contact.nx * correction;
+          this.footY += contact.ny * correction;
+          const into = this.footVX * contact.nx + this.footVY * contact.ny;
+          if (into < 0) {
+            this.footVX -= contact.nx * into;
+            this.footVY -= contact.ny * into;
+          }
+          moved = true;
+        }
+      }
+      if (!moved) break;
+    }
   }
 
   private loadCharacter() {
@@ -390,6 +418,10 @@ export class Player {
       this.vehicleAssetStarted=true;
       void import('../render/VehicleAsset').then(({installVehicleAsset})=>installVehicleAsset(this.object,()=>this.disposed)).catch(error=>console.warn('Detailed car unavailable; keeping procedural model',error));
     }
+  }
+
+  setMovingVehicleGroups(groups: Array<() => readonly any[]>) {
+    this.movingVehicleGroups = groups;
   }
 
   setSpawn(x: number, threeZ: number, threeYaw: number) {
