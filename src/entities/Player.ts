@@ -8,6 +8,7 @@ import { makeCar } from "../lux/render/car.js";
 import { groundAt } from "../lux/world/ground.js";
 import { createCar, stepCar } from "../lux/game/car.js";
 import { stepSuspension } from "../lux/game/suspension.js";
+import {surfaceHeight} from "../lux/world/terrain.js";
 import { stepVertical } from "../lux/game/vertical.js";
 import { createCarVisual, updateCarVisual } from "../lux/game/carvisual.js";
 import { createChaseCamera, updateChase, resetChase, createBirdCamera, updateBird, zoomBird, restoreUp } from "../lux/game/camera.js";
@@ -530,8 +531,8 @@ export class Player {
 
   saveState() {
     return this.onFoot
-      ? { mode: "foot", footX: this.footX, footY: this.footY, footHeading: this.footHeading, vehicle: { x: this.simulation.x, y: this.simulation.y, heading: this.simulation.heading, speed: this.simulation.speed } }
-      : { mode: "vehicle", vehicle: { x: this.simulation.x, y: this.simulation.y, heading: this.simulation.heading, speed: this.simulation.speed } };
+      ? { mode: "foot", footX: this.footX, footY: this.footY, footHeading: this.footHeading, vehicle: { x: this.simulation.x, y: this.simulation.y, heading: this.simulation.heading, speed: this.simulation.speed, elevation:this.simulation.elevation } }
+      : { mode: "vehicle", vehicle: { x: this.simulation.x, y: this.simulation.y, heading: this.simulation.heading, speed: this.simulation.speed, elevation:this.simulation.elevation } };
   }
 
   restoreSaveState(value: any) {
@@ -540,7 +541,10 @@ export class Player {
     delete this.simulation.suspensionState;delete this.simulation.wheelLoads;delete this.simulation.wheelOffsets;
     Object.assign(this.simulation, createCar(v.x,v.y,v.heading));
     if (Number.isFinite(v.speed)) this.simulation.speed=v.speed;
-    this.simulation.elevation=undefined; this.simulation.airborne=false; this.simulation.verticalVelocity=0;
+    // Save files do not store a live suspension. Re-seat before the FIRST frame,
+    // especially in foot mode where driving physics does not run at all.
+    this.simulation.elevation=surfaceHeight(v.x,-v.y,Number.isFinite(v.elevation)?v.elevation:undefined);
+    this.simulation.airborne=false; this.simulation.verticalVelocity=0;
     if (value.mode==="foot" && Number.isFinite(value.footX) && Number.isFinite(value.footY)) {
       this.onFoot=true; this.footX=value.footX; this.footY=value.footY; this.footHeading=Number.isFinite(value.footHeading)?value.footHeading:v.heading; this.footCameraOrbitOffset=this.footCameraYaw=this.footHeading;this.footVX=this.footVY=0;this.loadCharacter(); this.footCameraReady=false;
     } else { this.onFoot=false; }
@@ -582,7 +586,12 @@ export class Player {
     if (!this.world) return;
     const blocked=!!document.querySelector(".gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open");
     if(blocked)this.clearInput();
-    if (this.onFoot) { this.updateOnFoot(dt); return; }
+    if (this.onFoot) {
+      // The parked car still has weight: exiting on a kerb must not freeze a bad support pose.
+      this.simulation.speed=0;this.simulation.vx=0;this.simulation.vy=0;this.simulation.longitudinalAcceleration=0;this.simulation.yawRate=0;
+      stepSuspension(this.simulation,Math.min(dt,1/60));
+      this.updateOnFoot(dt);return;
+    }
 
     const throttle =
       touchInput.throttle - touchInput.brake + Number(this.keys.has("KeyW") || this.keys.has("ArrowUp")) -
@@ -613,6 +622,7 @@ export class Player {
     this.camera.fov=THREE.MathUtils.lerp(this.camera.fov,fov,1-Math.exp(-dt*12));this.camera.updateProjectionMatrix();
     if (this.onFoot) {
       this.object.visible = true; this.pedestrian.visible = true;
+      this.syncPosition();
       updateCarVisual(this.visual, this.simulation, dt);
       const h = groundAt(this.footX, this.footY);
       this.pedestrian.position.set(this.footX, h, -this.footY);

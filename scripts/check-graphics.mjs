@@ -59,7 +59,12 @@ try{
   const graphicsSettings=await page.evaluate(()=>window.runGraphicsSettings());
   await page.screenshot({path:'.cache/visual/graphics-settings.png'});
   if(errors.length)throw new Error(errors.join('\n'));
-  const report={graphicsSettings,cityLife,gameplay,collision,scope:'Synthetic geometry/render/visibility regression, not full-city FPS',menuHeavyRequests:premature.length,...result,errors};
+  await page.goto(base+'/tests/browser/street-grounding-smoke.html');
+  await page.waitForFunction(()=>typeof window.runStreetGrounding==='function');
+  const streetGrounding=await page.evaluate(()=>window.runStreetGrounding());
+  await page.screenshot({path:'.cache/visual/street-grounding.png'});
+  if(errors.length)throw new Error(errors.join('\n'));
+  const report={streetGrounding,graphicsSettings,cityLife,gameplay,collision,scope:'Synthetic geometry/render/visibility regression, not full-city FPS',menuHeavyRequests:premature.length,...result,errors};
   await fs.writeFile('.cache/visual/architecture-smoke.json',JSON.stringify(report,null,2)+'\n');
   console.log(JSON.stringify(report,null,2));
 }catch(error){

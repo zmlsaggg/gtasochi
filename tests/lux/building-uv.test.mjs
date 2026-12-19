@@ -11,3 +11,8 @@ test('wall UV height tracks elevation, while Extrude slot 1 selects walls',()=>{
  }
  assert.ok(Array.from(uv.array).every(Number.isFinite));g.dispose();
 });
+test('diagonal facade UVs retain metres along the actual wall tangent',()=>{
+ const angle=Math.PI/4,c=Math.cos(angle),s=Math.sin(angle);
+ const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute([0,0,0,10*c,0,10*s,0,3,0],3));g.setAttribute('normal',new THREE.Float32BufferAttribute([-s,0,c,-s,0,c,-s,0,c],3));g.setAttribute('uv',new THREE.Float32BufferAttribute(new Float32Array(6),2));mapBuildingUV(g);
+ assert.ok(Math.abs(g.attributes.uv.getX(1)-g.attributes.uv.getX(0)-10)<1e-5);g.dispose();
+});

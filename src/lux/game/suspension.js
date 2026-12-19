@@ -1,7 +1,7 @@
 import {surfaceHeight} from '../world/terrain.js'
 export const WHEEL_POINTS=[[1.3,.78],[1.3,-.78],[-1.3,.78],[-1.3,-.78]]
 export function wheelSupports(car,sample=(x,y,h)=>surfaceHeight(x,-y,h,h+.35)) {
- const c=Math.cos(car.heading),s=Math.sin(car.heading),h=car.elevation??0
+ const c=Math.cos(car.heading),s=Math.sin(car.heading),h=car.elevation??surfaceHeight(car.x,-car.y)
  return WHEEL_POINTS.map(([forward,side])=>sample(car.x+c*forward-s*side,car.y+s*forward+c*side,h))
 }
 export function wheelSupportHeight(car,sample) {

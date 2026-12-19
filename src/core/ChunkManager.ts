@@ -1,3 +1,5 @@
+import {getStradaSurfaceTiles} from "../render/StradaSurfaceTiles";
+import {enhanceStreetMaterial} from "../render/StreetMaterials";
 import {featurePOI} from "../world/map-poi.js";
 import * as THREE from "three";
 import { benchColliders,railColliders } from "../world/map-style.js";
@@ -44,6 +46,7 @@ export type RoadSpawn = { x: number; z: number; yaw: number; distance: number };
 const drapeSurface = drapeGeometry as unknown as (geometry: THREE.BufferGeometry, offset?: number | null) => void;
 const roadMaterial = new THREE.MeshStandardMaterial({ map: AssetFactory.asphalt(), roughness: 0.98 });
 export function setRoadWetness(value:number){roadMaterial.roughness=THREE.MathUtils.lerp(.98,.32,value);roadMaterial.color.setScalar(1-value*.28);}
+enhanceStreetMaterial(roadMaterial);
 const dirtRoadMaterial = new THREE.MeshStandardMaterial({ color: 0x81735d, roughness: 1 });
 const roadMarking = new THREE.MeshBasicMaterial({ color: 0xe6dfc9, side: THREE.DoubleSide });
 const curbMaterial = new THREE.MeshStandardMaterial({ color: 0x777b76, roughness: 0.95 });
@@ -113,7 +116,7 @@ function bindSurface(material: THREE.MeshStandardMaterial, surface: PBRTexturePa
   material.needsUpdate = true;
 }
 
-function createBuildingStyles(library: PBRTextureLibrary | null): BuildingStyles {
+function createBuildingStyles(library: PBRTextureLibrary | null,windows?:CanvasImageSource[],roofs?:THREE.Texture[]): BuildingStyles {
   const surfaceByEra: Record<BuildingEra, ("brick" | "stucco" | "concrete" | "siding")[]> = {
     soviet: ["concrete", "concrete", "stucco", "concrete"],
     modern: ["concrete", "stucco", "siding", "concrete"],
@@ -125,18 +128,20 @@ function createBuildingStyles(library: PBRTextureLibrary | null): BuildingStyles
       const seed = 71 + index * 37 + (era === "modern" ? 500 : era === "historic" ? 900 : 0);
       const surface = library?.facades[surfaceByEra[era][index % surfaceByEra[era].length]];
       const image = surface?.color.image as CanvasImageSource | undefined;
-      const baseMap = AssetFactory.facade(seed, wall, era, image);
+      const baseMap = AssetFactory.facade(seed, wall, era, image,windows?.[index%windows.length]);
       const facade = createFacadeMaterial(
         baseMap, seed, era, era === "modern" ? 0.62 : 0.9,
         era === "modern" ? 0.12 : 0, surface?.normal
       );
-      return [facade, new THREE.MeshStandardMaterial({ color: roof, roughness: 0.96 })];
+      facade.userData.authoredWindows=!!windows?.length;
+      return [facade, new THREE.MeshStandardMaterial({ map:roofs?.[era==="historic"?0:1],color:roofs?0xffffff:roof, roughness: 0.96 })];
     })
   ])) as unknown as BuildingStyles;
 }
 
-const buildingStylesReady = getPBRTextureLibrary().then(library => {
-  buildingStyles = createBuildingStyles(library);
+const buildingStylesReady = Promise.all([getPBRTextureLibrary(),getStradaSurfaceTiles().catch(()=>null)]).then(([library,tiles]) => {
+  buildingStyles = createBuildingStyles(library,tiles?.windows,tiles?.roofs);
+  if(tiles){curbMaterial.map=tiles.paving;curbMaterial.color.setHex(0xa1a49e);curbMaterial.needsUpdate=true;}
   bindSurface(roadMaterial, library.asphalt, 2.8);
   bindSurface(dirtRoadMaterial, library.terrain.dirt, 2.8);
   bindSurface(parkMaterial, library.terrain.grass, 0.4);
@@ -820,7 +825,7 @@ export class ChunkManager {
         const innerA = at(0, side * 0.96, 0.05), innerB = at(length, side * 0.96, 0.05);
         const outerA = at(0, side * (half + 0.72) / half, 0.02);
         const outerB = at(length, side * (half + 0.72) / half, 0.02);
-        const curb = this.quad(side === 1 ? [outerA, innerA, outerB, innerB] : [innerA, outerA, innerB, outerB], curbMaterial);
+        const curb = this.quad(side === 1 ? [outerA, innerA, outerB, innerB] : [innerA, outerA, innerB, outerB], curbMaterial,[0,0,0,.72,length,0,length,.72]);
         if (!isBridge) drapeSurface(curb.geometry, null);
         group.add(curb);
       }
@@ -955,6 +960,7 @@ export class ChunkManager {
         balconies: tags.balcony !== "no" && tags.balcony !== "false"
       });
       for (const [part, data] of Object.entries(detailData)) {
+        if(facade.userData.authoredWindows&&["glass","litGlass","frame"].includes(part))continue;
         const detailMesh = makeBuildingDetailMesh(
           data.positions,
           data.normals,
