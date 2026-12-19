@@ -96,3 +96,9 @@ Acceptance: weather affects surfaces, transitions are gradual, collisions remain
 ## Required completion report
 
 List commit/PR and exact tests. Run `npm test`, `npm run build`, `node scripts/check-graphics.mjs` and representative real-map desktop/mobile checks. Clearly distinguish unit tests, synthetic browser fixtures, deployed-city playtests and physical-device results. No task is “done” solely because TypeScript compiled.
+
+## City-life follow-up (2026-12-13)
+
+Implemented budgeted taxi/service routing, foot-location dispatch, local Kenney service meshes/atlas, edge-specific pedestrian support and render-independent elevation refresh, moving-impact injuries/death, HUD clock/counter removal, loaded-OSM POI categories, bounded soil/grass/stone detail, photo-based upper sky/stars and occasional procedural aircraft. See README city-life section for behavior and limits, and asset manifests/notices for pinned sources.
+
+Validation: 100 Node tests + build + Chromium runner (includes `city-life-smoke.html`). `.cache/visual/city-life.png` reviewed: all three service models are textured, minimap POIs/clock render. Fixture has no actual city streets/buildings; do not treat it as evidence of urban appearance/FPS in full Sochi. Full city bake is still absent. Next: real-city taxi spikes/routes on curves/bridges, NPC death/recovery and crossing levels, actual OSM POI completeness, mobile grass/urban-mask upload budget, high/low sky/aircraft visual review and disposal/memory soak. Service models remain stylized; distant/knocked-down visuals are not photorealistic. No background music edits.

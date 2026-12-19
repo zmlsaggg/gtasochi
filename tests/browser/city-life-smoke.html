@@ -1,0 +1,35 @@
+<!doctype html><html><head><meta charset="utf-8"><title>City life regression</title><style>body{margin:0;background:#162326}#hud{position:fixed;left:0;top:0;z-index:2;color:white;font:13px sans-serif}#hud>div:not(.gts-game-clock){display:none}.gts-minimap{position:fixed;left:15px;bottom:15px;width:220px;height:220px}.gts-phone,.gts-map-panel,.gts-tutorial{display:none}</style></head><body><div id="hud"><div id="district"></div><div id="coordinates"></div><div id="speed"></div><div id="wanted"></div><div id="wanted-message"></div><div id="street-name"></div></div><script type="module">
+import * as THREE from 'three';
+import {ServiceVehicles} from '../../src/render/ServiceVehicles.ts';
+import {LocalGroundDetails} from '../../src/render/LocalGroundDetails.ts';
+import {SkyAircraft} from '../../src/render/SkyAircraft.ts';
+import {Atmosphere} from '../../src/core/Atmosphere.ts';
+import {TerrainBuilder} from '../../src/world/TerrainBuilder.ts';
+import {GtaHud} from '../../src/ui/GtaHud.ts';
+import {createServices} from '../../src/lux/game/services.js';
+import {createPedestrians} from '../../src/lux/game/pedestrians.js';
+import {buildWorld} from '../../src/lux/world/model.js';
+import {setHeightfield,groundHeight} from '../../src/lux/world/terrain.js';
+import {VEHICLE_BOX} from '../../src/lux/game/vehicles.js';
+window.runCityLife=async()=>{
+ setHeightfield(null);
+ const world=buildWorld({roads:[{kind:'residential',pts:[[-400,0],[400,0]],width:8}],buildings:[{pts:[[12,12],[30,12],[30,25],[12,25]],h:8}],water:[],trees:[],lamps:[],green:[]});
+ const scene=new THREE.Scene(),renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});renderer.setSize(1100,700);document.body.append(renderer.domElement);renderer.toneMapping=THREE.ACESFilmicToneMapping;
+ const atmosphere=new Atmosphere(scene);await new THREE.TextureLoader().loadAsync('/textures/sky/royal-esplanade.jpg');
+ const camera=new THREE.PerspectiveCamera(55,1100/700,.1,6000);camera.position.set(17,15,23);camera.lookAt(0,1,0);
+ atmosphere.update(12,camera.position,new THREE.Vector3());const day=atmosphere.sun.intensity;atmosphere.update(0,camera.position,new THREE.Vector3());if(atmosphere.sun.intensity>=day||atmosphere.moon.intensity<.5)throw new Error('Day/night lighting failed');atmosphere.update(12,camera.position,new THREE.Vector3());
+ const fleet=new ServiceVehicles();await fleet.load();
+ for(const [i,type]of ['taxi','ambulance','fire'].entries()){const root=new THREE.Group();fleet.apply(root,type);root.position.x=(i-1)*7;scene.add(root);if(!root.userData.serviceImported)throw new Error('Missing service asset '+type);}
+ const services=createServices(world,scene,()=>new THREE.Group());const before=performance.now(),call=services.call('taxi',{x:70,y:0}),callMs=performance.now()-before;if(!call.ok||services.active[0].status!=='dispatching')throw new Error('Service route was not queued');for(let i=0;i<5;i++)services.update(1/60,{x:70,y:0});if(services.active[0].routeJob)throw new Error('Local service route not completed');
+ const crowd=await createPedestrians(world,scene,null,{count:4,centerX:0,centerY:0});
+ const body={x:0,y:0,heading:0,vx:8,vy:0,elevation:0,box:VEHICLE_BOX.car};const ped=crowd.peds[0];ped.x=ped.y=0;crowd.resolveContacts([body]);if(!ped.down||Math.hypot(ped.x,ped.y)>.01)throw new Error('Moving car displaced pedestrian as a wall');crowd.update(1/60,{...body,speed:8},0,null,[]);if(!ped.rag)throw new Error('Vehicle impact did not enter ragdoll');
+ ped.elevation=1000;crowd.refreshElevations();if(Math.abs(ped.elevation-groundHeight(ped.x,-ped.y))>.01)throw new Error('Hidden actor retained stale sky elevation');
+ for(const mesh of scene.children)if(mesh.userData.shotActor)mesh.visible=false;
+ const details=new LocalGroundDetails();scene.add(details.root);details.update(0,0,world,false);const blades=details.root.children[0].count,rocks=details.root.children[1].count;if(blades>1400||rocks>130)throw new Error('Ground detail budget exceeded');
+ const floor=new THREE.PlaneGeometry(150,150,10,10);floor.rotateX(-Math.PI/2);floor.setAttribute('terrainSlope',new THREE.Float32BufferAttribute(new Float32Array(floor.attributes.position.count),1));scene.add(new THREE.Mesh(floor,TerrainBuilder.createTerrainMaterial({})));
+ const plane=new SkyAircraft();scene.add(plane.root);plane.update(50,new THREE.Vector3());if(!plane.root.visible)throw new Error('Aircraft schedule failed');plane.update(100,new THREE.Vector3());if(plane.root.visible)throw new Error('Aircraft should be occasional');
+ const hud=new GtaHud(document.querySelector('#hud'),()=>({ok:true,message:''}));hud.setWorld(world.edges);hud.setMapProvider(()=>({buildings:[{pts:[{x:12,z:-12},{x:30,z:-12},{x:30,z:-25}],kind:'mall'}],pois:[{id:1,x:20,y:20,kind:'mall',name:'Mapped mall'},{id:2,x:70,y:20,kind:'clothes',name:'Mapped clothing'}]}));hud.update({x:0,y:0,z:0,speedKmh:0,stars:0,message:'',drifting:false,roadName:null,gameHours:12,serviceStatus:null,cash:250,cars:90,peds:40});if(document.querySelector('#population,.brand'))throw new Error('Debug counts/brand visible in gameplay');
+ renderer.render(scene,camera);const gl=renderer.getContext();for(const p of renderer.info.programs)if(!gl.getProgramParameter(p.program,gl.LINK_STATUS))throw new Error('City life shader failed');
+ return {taxiCallMs:callMs,queuedTaxiRoute:true,serviceModels:3,vehicleImpactRagdoll:true,noSidewaysTeleport:true,hiddenPedHeightRefreshed:true,dayNightLighting:true,skyPhoto:atmosphere.uniforms.photoReady.value===1,grassInstances:blades,rockInstances:rocks,localMapPOIs:true,aircraftSchedule:true,errors:[]};
+};
+</script></body></html>

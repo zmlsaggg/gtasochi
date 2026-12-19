@@ -1,6 +1,7 @@
+import {knockPedestrian} from './pedestrian-impact.js'
 import {closestShotTarget} from './shot-query.js'
-import {groundHeight, surfaceHeight} from '../world/terrain.js'
-const pedestrianHeight = ped => ped.edge.bridge ? surfaceHeight(ped.x, -ped.y) : groundHeight(ped.x, -ped.y)
+import {groundHeight, surfaceHeight,edgeSupportHeight} from '../world/terrain.js'
+const pedestrianHeight = ped => edgeSupportHeight(ped.edge,ped.x,ped.y)
 // The people.
 //
 // One InstancedMesh per BODY PART, each at full crowd count — sixteen draw calls for however many
@@ -1089,6 +1090,7 @@ export async function createPedestrians(world, scene, signals, options = {}) {
 
   function render(overrides=null) {
     for (let i = 0; i < peds.length; i++) {
+      peds[i].elevation=pedestrianHeight(peds[i])
       if(overrides?.has?.(i)){for(const m of parts)hide(m,i);continue}
       const ped = peds[i], k = ped.build.scale
       if (ped.rag) {
@@ -1107,6 +1109,7 @@ export async function createPedestrians(world, scene, signals, options = {}) {
   return {
     peds,
     render,
+    refreshElevations(){for(const ped of peds)ped.elevation=pedestrianHeight(ped)},
     resolveContacts(vehicles) {
       // Resolve after every vehicle has moved, before matrices are drawn. Low-speed or parked
       // cars remain solid; the high-speed impact paths still produce their normal ragdolls.
@@ -1123,9 +1126,11 @@ export async function createPedestrians(world, scene, signals, options = {}) {
             if ((ped.x - vehicle.x) ** 2 + (ped.y - vehicle.y) ** 2 > reach * reach) continue
             const hit = personContact(ped.x, ped.y, vehicle.x, vehicle.y, vehicle.heading, vehicle.box)
             if (!hit) continue
+            if(knockPedestrian(ped,vehicle))break
             const sx = hit.nx * (hit.depth + 0.001), sy = hit.ny * (hit.depth + 0.001)
             ped.x += sx; ped.y += sy; dx += sx; dy += sy
           }
+          if(ped.down>0)continue
           eachNear(ped, SHOULDER * 2, other => {
             if (Math.abs(elevation - pedestrianHeight(other)) > 2.5) return
             const rx = ped.x - other.x, ry = ped.y - other.y
@@ -1231,11 +1236,7 @@ export async function createPedestrians(world, scene, signals, options = {}) {
             const height = pedestrianHeight(ped)
             if (Math.abs(height - elevation) > 2.5) continue
             if (!inBox(ped.x, ped.y, x, y, fx, fy, box, SHOULDER)) continue
-            ped.down = 2.2
-            const away = Math.atan2(ped.y - y, ped.x - x)
-            ped.flipX = Math.cos(away) * 3.2
-            ped.flipY = Math.sin(away) * 3.2
-            ped.hitBy = {vx, vy, speed}
+            knockPedestrian(ped,{vx,vy})
             hits++
           }
         }
@@ -1285,6 +1286,7 @@ export async function createPedestrians(world, scene, signals, options = {}) {
             pose: ped.pose,
             rand,
           })
+          if(ped.dead)ped.rag.restFor=Infinity
           // Hold them out of circulation for exactly as long as the sequence takes, so the police
           // do not re-run them over mid-tumble and nobody stands up early.
           ped.down = ragdollDuration(ped.rag)
@@ -1293,6 +1295,8 @@ export async function createPedestrians(world, scene, signals, options = {}) {
 
         if (ped.rag) {
           const rag = ped.rag
+          if(ped.dead){ped.deadAge=(ped.deadAge??0)+dt;if(ped.deadAge>45&&Math.hypot(ped.x-car.x,ped.y-car.y)>180){ped.dead=false;ped.rag=null;ped.down=0;ped.health=100;}}
+          if(!ped.rag)continue
           ped.down = Math.max(0.01, ped.down - dt)
           stepRagdoll(rag, dt)
           ped.x = rag.x
@@ -1343,13 +1347,13 @@ export async function createPedestrians(world, scene, signals, options = {}) {
         const elevation = pedestrianHeight(ped)
         for (const vehicle of vehicles) {
           if (Math.abs(elevation - vehicle.elevation) > 2.5) continue
-          const next = vehicleThreat(ped.x + ped.fox, ped.y + ped.foy, pvx, pvy, vehicle)
+          const next = vehicleThreat(ped.x + ped.fox, ped.y + ped.foy, pvx, pvy, vehicle,.65)
           if (next && (!threat || next.time < threat.time)) threat = next
         }
         if (threat) {
-          const urgency = 1 - threat.time / 2
-          ped.fvx += threat.nx * (10 + urgency * 16) * dt
-          ped.fvy += threat.ny * (10 + urgency * 16) * dt
+          const urgency = 1 - threat.time / .65
+          ped.fvx += threat.nx * (2 + urgency * 3) * dt
+          ped.fvy += threat.ny * (2 + urgency * 3) * dt
           ped.flee = FLEE_TIME
         }
 

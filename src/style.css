@@ -613,3 +613,7 @@ body:has(.gts-touch:not(.hidden)) .help{display:none}
 .touch-actions [data-weapon]{background:#263d498c}
 
 @media(any-pointer:coarse){.gts-ammo{bottom:260px!important;right:12px!important;font-size:12px!important;max-width:240px}}
+
+.gts-game-clock{position:fixed;left:26px;top:22px;color:#fff;font:16px monospace;text-shadow:0 2px 4px #000;pointer-events:none}
+
+.gts-map-legend{position:absolute;left:20px;bottom:8px;color:#e2e9e4;font:12px/1.5 sans-serif;pointer-events:none;background:#142125dc;padding:8px}

@@ -1,0 +1,30 @@
+{
+  "files": {
+    "taxi.glb": {
+      "bytes": 175608,
+      "sha256": "3803539718ffd3b84b515dbce8ed6b489f1ff5be58edb1903d2c5db5c584bdc7"
+    },
+    "ambulance.glb": {
+      "bytes": 233612,
+      "sha256": "9e429e2b6202c0d78d0c38b2adbaae6b77716bb2a0f6fbb2811556e1fb31edba"
+    },
+    "firetruck.glb": {
+      "bytes": 232448,
+      "sha256": "c0c0a22809316536468da7e9c7f57b8ec1a8e387ec3a1cde032976c6d8a6c7a4"
+    },
+    "Textures/colormap.png": {
+      "bytes": 12371,
+      "sha256": "f3622a03a20c6696065cae9cbe391351be873508af190c2ebd1d420c055787a5"
+    }
+  },
+  "modelMirror": "https://github.com/Touhid-HZ/shooter-asset-library/tree/1009454e3be1490de7e25a14191a3f3248b06a6d/assets/vehicles",
+  "modelNames": [
+    "k-car-taxi.glb",
+    "k-car-ambulance.glb",
+    "k-car-firetruck.glb"
+  ],
+  "textureMirror": "https://github.com/Arslan12216775/kenney_car-kit/blob/153591d606970058a4d0e44aeadf435c2d3f89ed/Models/GLB%20format/Textures/colormap.png",
+  "license": "CC0 1.0",
+  "creator": "Kenney",
+  "changes": "Files unchanged; local relative texture restored. Runtime normalization and emergency lights."
+}

@@ -1,3 +1,4 @@
+import {featurePOI} from "../world/map-poi.js";
 import * as THREE from "three";
 import { benchColliders,railColliders } from "../world/map-style.js";
 import { ArchitectureKit } from "../render/ArchitectureKit";
@@ -736,6 +737,15 @@ export class ChunkManager {
     if(feature.type==='road'&&feature.tags?.bridge&&!['no','false'].includes(feature.tags.bridge)&&(!feature.tags.tunnel||feature.tags.tunnel==='no'))
       return railColliders(p,feature.geometry[1],feature.width??5,(x:number,z:number)=>TerrainBuilder.roadHeightAt(x,z,feature.tags)).map((prop:any,index:number)=>({...prop,id:feature.id+':'+index}));
     return [];
+  }
+
+  getMapFeatures(){
+    const pois:any[]=[],buildings:any[]=[];
+    for(const entry of this.loaded.values())for(const feature of entry.data.features??[]){
+      const poi=featurePOI(feature);if(poi)pois.push(poi);
+      if(feature.type==='building')buildings.push({pts:feature.geometry,kind:poi?.kind??null});
+    }
+    return {pois,buildings};
   }
 
   private buildFeature(feature: Feature): THREE.Object3D | null {

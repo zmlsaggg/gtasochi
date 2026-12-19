@@ -27,15 +27,28 @@ function makeHeap() {
   };
 }
 
+function edgeParameter(edge,x,y){
+ let best={distance:Infinity,at:0};
+ for(let i=1;i<edge.pts.length;i++){const a=edge.pts[i-1],b=edge.pts[i],dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy||1))),distance=Math.hypot(x-a[0]-dx*t,y-a[1]-dy*t);if(distance<best.distance)best={distance,at:i-1+t};}
+ return best.at;
+}
+function edgeSection(edge,from,to){
+ const a=edgeParameter(edge,from.x,from.y),b=edgeParameter(edge,to.x,to.y),inner=[];
+ for(let i=Math.floor(Math.min(a,b))+1;i<Math.max(a,b);i++)inner.push({x:edge.pts[i][0],y:edge.pts[i][1]});
+ if(b<a)inner.reverse();return [from,...inner,to];
+}
+function releaseVehicle(root){root.traverse(o=>{if(o instanceof THREE.Mesh&&!o.userData.sharedService){o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])m.dispose();}});}
+
 export function createServices(world, scene, makeCar) {
   const active=[];
   const scratch=[];
   let nextId=1;
 
   function nearestRoad(x,y) {
-    const candidates=world.roadGrid?.near(x,y,1200,scratch)??[];
+    const candidates=world.roadGrid?.near(x,y,240,scratch)??[];
     let best=null;
     for(const segment of candidates){
+      if(segment.edge.pedestrianZone||segment.edge.tunnel||segment.edge.width<3.2)continue;
       const dx=segment.bx-segment.ax,dy=segment.by-segment.ay;
       const length2=dx*dx+dy*dy;
       const t=length2?Math.max(0,Math.min(1,((x-segment.ax)*dx+(y-segment.ay)*dy)/length2)):0;
@@ -45,36 +58,43 @@ export function createServices(world, scene, makeCar) {
     return best;
   }
 
-  function routeBetween(from,to) {
+  function* routeBetween(from,to) {
     if(!from?.edge||!to?.edge)return null;
+    if(from.edge===to.edge){
+      if(!from.edge.oneway||edgeParameter(from.edge,to.x,to.y)>=edgeParameter(from.edge,from.x,from.y))return edgeSection(from.edge,from,to);
+    }
     // A unit already on a one-way segment must continue toward its downstream node.
     // Starting at edge.a sent it backwards to the junction on the wrong side of the road.
     const start=from.edge.oneway?[from.edge.b]:[from.edge.a,from.edge.b];
     const goals=new Set(to.edge.oneway?[to.edge.a]:[to.edge.a,to.edge.b]);
     const goalPoints=[...goals].map(id=>world.nodes[id]);
     const heuristic=id=>Math.min(...goalPoints.map(p=>Math.hypot(p.x-world.nodes[id].x,p.y-world.nodes[id].y)));
-    const dist=new Map(),previous=new Map(),heap=makeHeap();
+    const dist=new Map(),previous=new Map(),via=new Map(),heap=makeHeap();
     for(const id of start){const cost=Math.hypot(world.nodes[id].x-from.x,world.nodes[id].y-from.y);dist.set(id,cost);heap.push({id,score:cost+heuristic(id)});}
     let reached=null,iterations=0;
-    while(heap.length&&iterations++<180000){
+    while(heap.length&&iterations++<24000){
+      if(iterations%64===0)yield null;
       const current=heap.pop(),known=dist.get(current.id);
       if(current.score>known+heuristic(current.id)+0.01)continue;
       if(goals.has(current.id)){reached=current.id;break;}
       const node=world.nodes[current.id];
       for(const edgeId of node.edges){
         const edge=world.edges[edgeId];
-        if(!edge)continue;
+        if(!edge||edge.pedestrianZone||edge.width<3.2||edge.tunnel)continue;
         if(edge.oneway&&edge.a!==current.id)continue;
         const next=edge.a===current.id?edge.b:edge.a;
         const cost=known+edge.length;
         if(cost>=(dist.get(next)??Infinity))continue;
-        dist.set(next,cost);previous.set(next,current.id);
+        dist.set(next,cost);previous.set(next,current.id);via.set(next,edge);
         heap.push({id:next,score:cost+heuristic(next)});
       }
     }
     if(reached===null)return null;
-    const ids=[reached];while(previous.has(ids[0]))ids.unshift(previous.get(ids[0]));
-    return [{x:from.x,y:from.y},...ids.map(id=>({x:world.nodes[id].x,y:world.nodes[id].y})),{x:to.x,y:to.y}];
+    const ids=[reached];while(previous.has(ids.at(-1)))ids.push(previous.get(ids.at(-1)));ids.reverse();
+    const startNode=world.nodes[ids[0]],endNode=world.nodes[ids.at(-1)];
+    const points=edgeSection(from.edge,from,{x:startNode.x,y:startNode.y});
+    for(let i=1;i<ids.length;i++){const edge=via.get(ids[i]),pts=edge.a===ids[i-1]?edge.pts:[...edge.pts].reverse();for(const p of pts)points.push({x:p[0],y:p[1]});}
+    points.push(...edgeSection(to.edge,{x:endNode.x,y:endNode.y},to).slice(1));return points;
   }
 
   function addBeacon(mesh,type) {
@@ -99,27 +119,35 @@ export function createServices(world, scene, makeCar) {
     const angle=Math.atan2(player.y-destination.y,player.x-destination.x);
     const spawn=nearestRoad(destination.x+Math.cos(angle+Math.PI)*115,destination.y+Math.sin(angle+Math.PI)*115);
     if(!spawn)return {ok:false,message:"Нет доступной дороги для отправки машины"};
-    const route=routeBetween(spawn,destination);
-    if(!route||route.length<2)return {ok:false,message:"Не удалось построить маршрут по дорогам"};
-    while(active.length>=8){const old=active.shift();scene.remove(old.mesh);}
+    if(active.some(unit=>unit.type===type&&unit.status!=="finished"))return {ok:false,message:"Машина уже направлена к вам"};
+    const route=[spawn,destination];
+    while(active.length>=8){const old=active.shift();scene.remove(old.mesh);releaseVehicle(old.mesh);}
     const car=createCar(spawn.x,spawn.y,spawn.heading);
     const mesh=makeCar(spec.color,{body:spec.body});
+    // Donor wheels/materials may be global caches. Only this unit's private clones are disposable.
+    mesh.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry=o.geometry.clone();o.material=Array.isArray(o.material)?o.material.map(m=>m.clone()):o.material.clone();}});
     addBeacon(mesh,type);scene.add(mesh);
-    const unit={id:nextId++,type,spec,car,mesh,route,index:1,status:"responding",age:0,repath:0};
+    const unit={id:nextId++,type,spec,car,mesh,route,index:1,status:"dispatching",age:0,repath:8,routeJob:routeBetween(spawn,destination),destination};
     active.push(unit);
     return {ok:true,message:spec.label+" приняла вызов · машина в пути",id:unit.id};
   }
 
   function update(dt,player,clock=0) {
+    const deadline=performance.now()+2;
     for(const unit of active){
+      if(unit.status==='finished')continue;
+      if(unit.routeJob&&performance.now()<deadline){
+        let result;do{result=unit.routeJob.next();}while(!result.done&&performance.now()<deadline);
+        if(result.done){unit.routeJob=null;if(result.value?.length>1){unit.route=result.value;unit.index=1;unit.status='responding';}else if(unit.status==='dispatching'){unit.status='finished';scene.remove(unit.mesh);releaseVehicle(unit.mesh);}}
+      }
+      if(unit.status==='finished')continue;
       if(unit.status==="responding"){
         unit.repath-=dt;
-        if(unit.repath<=0){
-          unit.repath=3;
+        if(unit.repath<=0&&!unit.routeJob&&Math.hypot(player.x-unit.destination.x,player.y-unit.destination.y)>40){
+          unit.repath=8;
           const destination=nearestRoad(player.x,player.y);
           const current=nearestRoad(unit.car.x,unit.car.y);
-          const route=routeBetween(current,destination);
-          if(route?.length>1){unit.route=route;unit.index=1;}
+          if(destination){unit.destination=destination;unit.routeJob=routeBetween(current,destination);}
         }
         let waypoint=unit.route[Math.min(unit.index,unit.route.length-1)];
         while(waypoint&&Math.hypot(waypoint.x-unit.car.x,waypoint.y-unit.car.y)<9&&unit.index<unit.route.length-1){
@@ -127,7 +155,7 @@ export function createServices(world, scene, makeCar) {
         }
         const distance=waypoint?Math.hypot(waypoint.x-unit.car.x,waypoint.y-unit.car.y):Infinity;
         if(distance<11&&unit.index===unit.route.length-1&&Math.hypot(player.x-unit.car.x,player.y-unit.car.y)<22){
-          if(unit.status!=="arrived"){unit.status="arrived";unit.arrivedAt=unit.age;}
+          if(unit.status!=="arrived"){unit.status="arrived";unit.arrivedAt=unit.age;unit.car.vx=unit.car.vy=unit.car.speed=0;}
         } else if(waypoint){
           const desired=Math.atan2(waypoint.y-unit.car.y,waypoint.x-unit.car.x);
           let diff=desired-unit.car.heading;while(diff>Math.PI)diff-=Math.PI*2;while(diff<-Math.PI)diff+=Math.PI*2;
@@ -137,7 +165,7 @@ export function createServices(world, scene, makeCar) {
       unit.age+=dt;
       if(unit.status==="arrived"&&unit.age-(unit.arrivedAt??unit.age)>38){
         unit.status="finished";
-        scene.remove(unit.mesh);
+        scene.remove(unit.mesh);releaseVehicle(unit.mesh);
         continue;
       }
       orientToGround(unit.mesh,unit.car.x,unit.car.y,unit.car.heading,groundAt(unit.car.x,unit.car.y));
@@ -150,5 +178,5 @@ export function createServices(world, scene, makeCar) {
     }
   }
 
-  return {call,update,get active(){return active;}};
+  return {call,update,get active(){return active;},dispose(){for(const unit of active){scene.remove(unit.mesh);releaseVehicle(unit.mesh);}active.length=0;}};
 }

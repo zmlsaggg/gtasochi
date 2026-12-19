@@ -1,0 +1,12 @@
+{
+  "files": {
+    "royal-esplanade.jpg": {
+      "bytes": 552463,
+      "sha256": "b05a664c5fb022ddc6104f253a6684570e99876d30b41a220c8dea4482df6d64"
+    }
+  },
+  "source": "https://github.com/mrdoob/three.js/blob/3927a1ffcee160651548290b611850d55962bc1b/examples/textures/equirectangular/royal_esplanade_2k.hdr.jpg",
+  "original": "https://polyhaven.com/a/royal_esplanade",
+  "license": "CC0 1.0 (Poly Haven / HDRI Haven)",
+  "changes": "Renamed; JPEG base image sampled as LDR sky only, not decoded as UltraHDR. Only upper hemisphere blended at runtime."
+}
