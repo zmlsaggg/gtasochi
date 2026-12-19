@@ -1,3 +1,4 @@
+import {closestShotTarget} from './shot-query.js'
 import {groundHeight, surfaceHeight} from '../world/terrain.js'
 const pedestrianHeight = ped => ped.edge.bridge ? surfaceHeight(ped.x, -ped.y) : groundHeight(ped.x, -ped.y)
 // The people.
@@ -418,7 +419,7 @@ export async function createPedestrians(world, scene, signals, options = {}) {
   function isWalkable(edge) {
     const cached = walkability.get(edge)
     if (cached !== undefined) return cached
-    let allowed = edge.length > 8
+    let allowed = edge.length > 8 && !/^(motorway|trunk)(?:_link)?$/.test(edge.kind)
     if (allowed && !edge.bridge && typeof world.isWater === 'function') {
       for (let i = 0; i < edge.pts.length && allowed; i++) {
         const [x, y] = edge.pts[i]
@@ -426,7 +427,7 @@ export async function createPedestrians(world, scene, signals, options = {}) {
         if (i > 0) {
           const [px, py] = edge.pts[i - 1]
           const dx = x - px, dy = y - py, length = Math.hypot(dx, dy) || 1
-          const offset = (edge.width ?? 5) * 0.5 + SIDEWALK
+          const offset = edge.pedestrianZone ? 0 : (edge.width ?? 5) * 0.5 + SIDEWALK
           for (const side of [-1, 1]) {
             const sx = (x + px) * 0.5 - dy / length * offset * side
             const sy = (y + py) * 0.5 + dx / length * offset * side
@@ -458,7 +459,7 @@ export async function createPedestrians(world, scene, signals, options = {}) {
   let walkable = edgeCandidates(centerX, centerY, 220)
   if (!walkable.length) walkable = edgeCandidates(centerX, centerY, 640)
   if (!walkable.length) walkable = edgeCandidates(centerX, centerY, 1600)
-  if (walkable.length === 0) return {update() {}, peds: []}
+  if (walkable.length === 0) return {peds:[],update(){},render(){},resolveContacts(){},setVisible(){},pathAhead(){return 0},strike(){return 0},shoot(){return 0},shootRay(_o,_d,range){return {hits:0,distance:range}},panicAt(){return 0}}
 
   const geo = buildParts()
   // One material for the lot. Colour is per instance, so sixteen meshes still share one program.
@@ -751,6 +752,7 @@ export async function createPedestrians(world, scene, signals, options = {}) {
   }
   for (const m of parts) if (m.instanceColor) m.instanceColor.needsUpdate = true
 
+  for(const part of parts)part.userData.shotActor=true
   scene.add(...parts)
   const crowdParts = parts
 
@@ -782,14 +784,20 @@ export async function createPedestrians(world, scene, signals, options = {}) {
         const from = ped.side
         const to = -ped.side
         const lane = ped.crossing > 0 ? from + (to - from) * ped.crossing : from
-        let off = lane * (ped.edge.width * 0.5 + SIDEWALK)
+        let off = lane * (ped.edge.pedestrianZone ? Math.min(.4,ped.edge.width*.2) : ped.edge.width * 0.5 + SIDEWALK)
         let px = ax + dx * (f * seg) - dy * off
         let py = ay + dy * (f * seg) + dx * off
         if (!ped.edge.bridge && world.isWater?.(px, py)) {
           off = lane * (ped.edge.width * 0.5 + 0.25)
           px = ax + dx * (f * seg) - dy * off
           py = ay + dy * (f * seg) + dx * off
-          if (world.isWater?.(px, py)) { px = ax + dx * (f * seg); py = ay + dy * (f * seg) }
+          if (world.isWater?.(px, py)) {
+            // Never substitute the traffic lane for an unavailable waterfront sidewalk.
+            const opposite=-(ped.edge.width*.5+SIDEWALK)*ped.side;
+            const ox=ax+dx*(f*seg)-dy*opposite,oy=ay+dy*(f*seg)+dx*opposite;
+            if(!world.isWater?.(ox,oy)){px=ox;py=oy;ped.side=-ped.side;ped.crossing=0;}
+            else {px=ped.x;py=ped.y;ped.waiting=true;}
+          }
         }
         ped.x = px
         ped.y = py
@@ -825,6 +833,7 @@ export async function createPedestrians(world, scene, signals, options = {}) {
    * pavements: someone stands at the kerb, the lights change, and they go.
    */
   function crossings(ped, dt, clock) {
+    if(ped.edge.pedestrianZone)return false
     if (ped.crossing > 0) {
       ped.crossing = Math.min(1, ped.crossing + dt / CROSS_SECONDS)
       if (ped.crossing >= 1) {
@@ -874,7 +883,7 @@ export async function createPedestrians(world, scene, signals, options = {}) {
       // At a junction, pick any other edge leaving it and carry on. A pedestrian that turns round
       // at every corner reads as broken; one that wanders reads as a person with somewhere to be.
       const nodeId = ped.t > 1 ? ped.edge.b : ped.edge.a
-      const options = world.nodes[nodeId]?.edges ?? []
+      const options = (world.nodes[nodeId]?.edges ?? []).filter(id=>isWalkable(world.edges[id]))
       const next = options.length > 0 ? world.edges[options[(rand() * options.length) | 0]] : ped.edge
       // WHERE THEY STAND NOW, before the handoff moves them. Both edges meet at the node, so the
       // path position is continuous — but the pavement position is not. A walker is offset
@@ -1175,27 +1184,21 @@ export async function createPedestrians(world, scene, signals, options = {}) {
      * are scenery. The box is the vehicle's OWN measured footprint, so a bus knocks people over
      * along ten metres of flank and a sedan does not.
      */
-    shoot(x, y, heading, range = 120) {
-      const fx = Math.cos(heading), fy = Math.sin(heading);
-      let target = null, nearest = range;
-      const shotElevation = groundAt(x, y);
-      for (const ped of peds) {
-        if (ped.down > 0 || Math.abs(pedestrianHeight(ped) - shotElevation) > 2.5) continue;
-        const dx = ped.x - x, dy = ped.y - y;
-        const along = dx * fx + dy * fy;
-        if (along <= 0.8 || along >= nearest) continue;
-        const side = Math.abs(dx * fy - dy * fx);
-        if (side > 0.72) continue;
-        nearest = along;
-        target = ped;
+    shootRay(origin,direction,range=120,damage=24) {
+      const {target,distance}=closestShotTarget(peds,origin,direction,range,pedestrianHeight);
+      if(!target)return {hits:0,distance:range};
+      target.health=(target.health??100)-damage;
+      target.flee=Math.max(target.flee,3);target.idle=0;
+      if(target.health<=0){
+        target.down=2.2;target.health=100;
+        target.flipX=direction.x*3.2;target.flipY=-direction.z*3.2;
+        target.hitBy={vx:direction.x*42,vy:-direction.z*42,speed:42};
       }
-      if (!target) return 0;
-      const away = Math.atan2(target.y - y, target.x - x);
-      target.down = 2.2;
-      target.flipX = Math.cos(away) * 3.2;
-      target.flipY = Math.sin(away) * 3.2;
-      target.hitBy = { vx: fx * 42, vy: fy * 42, speed: 42 };
-      return 1;
+      return {hits:1,distance};
+    },
+    // Compatibility for legacy horizontal callers; the game uses the full 3D ray above.
+    shoot(x,y,heading,range=120){
+      return this.shootRay({x,y:groundAt(x,y)+1.2,z:-y},{x:Math.cos(heading),y:0,z:-Math.sin(heading)},range,100).hits;
     },
     panicAt(x, y, radius = 42) {
       let frightened = 0;
@@ -1366,6 +1369,14 @@ export async function createPedestrians(world, scene, signals, options = {}) {
             ped.fox *= settle
             ped.foy *= settle
             if (Math.abs(ped.fox) < 0.02 && Math.abs(ped.foy) < 0.02) { ped.fox = 0; ped.foy = 0; ped.corner = 0 }
+          }
+          if(ped.flee<=0&&!ped.crossing&&!ped.corner){
+            // Personal-space avoidance must not push a routine walker off their sidewalk/path.
+            const nx=-Math.sin(ped.heading),ny=Math.cos(ped.heading);
+            const lateral=ped.fox*nx+ped.foy*ny;
+            const limit=ped.edge.pedestrianZone?Math.max(0,ped.edge.width*.5-.65):.65;
+            const excess=lateral-Math.max(-limit,Math.min(limit,lateral));
+            ped.fox-=nx*excess;ped.foy-=ny*excess;
           }
           ped.x += ped.fox
           ped.y += ped.foy

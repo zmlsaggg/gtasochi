@@ -87,7 +87,7 @@ export class Player {
   }
 
   private onKeyDown = (event: KeyboardEvent) => {
-    if(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement || document.querySelector('.gts-menu.open'))return;
+    if(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement || document.querySelector('.gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open'))return;
     if (event.code === "KeyE" && !event.repeat) { this.toggleVehicle(); return; }
     if (event.code === "KeyC" && !event.repeat && this.onFoot) { this.footCameraDistance = this.footCameraDistance < 4 ? 5.2 : 3.2; this.footCameraReady = false; return; }
     if (event.code === "KeyC" && !event.repeat && !this.onFoot) {
@@ -262,6 +262,7 @@ export class Player {
   }
 
   setPhoneVisible(visible: boolean) {
+    if(visible!==this.phoneVisible)this.clearInput();
     this.phoneVisible = visible;
     this.syncPhoneProp();
   }
@@ -561,7 +562,7 @@ export class Player {
     const direction=this.onFoot
       ? new THREE.Vector3(Math.cos(this.footHeading),0,-Math.sin(this.footHeading))
       : new THREE.Vector3(0,0,1).applyQuaternion(this.object.quaternion).normalize();
-    return {actor,origin,direction,onFoot:this.onFoot,hand};
+    return {actor,origin,direction,onFoot:this.onFoot,hand,aimOrigin:this.camera.position.clone(),aimDirection:this.camera.getWorldDirection(new THREE.Vector3())};
   }
 
   get cameraEye() {
@@ -575,6 +576,8 @@ export class Player {
 
   updateSimulation(dt: number) {
     if (!this.world) return;
+    const blocked=!!document.querySelector(".gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open");
+    if(blocked)this.clearInput();
     if (this.onFoot) { this.updateOnFoot(dt); return; }
 
     const throttle =
@@ -586,9 +589,9 @@ export class Player {
       Number(this.keys.has("KeyD") || this.keys.has("ArrowRight"))
     ) * this.sensitivity;
     const input: DrivingInput = {
-      throttle: THREE.MathUtils.clamp(throttle,-1,1),
-      steer,
-      handbrake: this.keys.has("Space") || touchInput.handbrake
+      throttle: blocked?0:THREE.MathUtils.clamp(throttle,-1,1),
+      steer:blocked?0:steer,
+      handbrake: blocked || this.keys.has("Space") || touchInput.handbrake
     };
 
     // Bounded microsteps reduce frame-rate dependence without an unbounded catch-up spiral.

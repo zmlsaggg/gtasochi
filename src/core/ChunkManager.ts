@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { benchColliders,railColliders } from "../world/map-style.js";
 import { ArchitectureKit } from "../render/ArchitectureKit";
 import { createVegetation } from "../render/Vegetation";
 import { mapBuildingUV } from "../render/BuildingUV.js";
@@ -27,9 +28,9 @@ type Feature = {
 };
 type ChunkData = { features?: Feature[] };
 type WorldIndex = { chunks: string[]; chunkSize?: number; files?: Record<string, string>; bundles?: Record<string, string> };
-type CollisionWorld = { onRoad?: (x: number, y: number, margin?: number) => boolean; registerBuildingChunk?: (chunkId: string, buildings: Array<{ pts: [number, number][]; h: number }>) => number; unregisterBuildingChunk?: (chunkId: string) => number };
+type CollisionWorld = { registerPropChunk?:(key:string,props:any[])=>number;unregisterPropChunk?:(key:string)=>void; onRoad?: (x: number, y: number, margin?: number) => boolean; registerBuildingChunk?: (chunkId: string, buildings: Array<{ pts: [number, number][]; h: number }>) => number; unregisterBuildingChunk?: (chunkId: string) => number };
 type RoadSegment = { a: Point; b: Point; tags?: Record<string, string> };
-type Loaded = { group: THREE.Group; features: number; data: ChunkData; roads: RoadSegment[]; detailed: boolean; detailPending?: boolean };
+type Loaded = { group: THREE.Group; features: number; data: ChunkData; roads: RoadSegment[]; detailed: boolean; id?:string; detailPending?: boolean };
 type LoadJob = { id: string; resolve: () => void; reject: (error: unknown) => void };
 type GeometryBatch = {
   material: THREE.Material | THREE.Material[];
@@ -216,6 +217,7 @@ export class ChunkManager {
     this.architecture.dispose();
     for (const [id, { group }] of this.loaded) {
       this.collisionWorld?.unregisterBuildingChunk?.(id);
+      this.collisionWorld?.unregisterPropChunk?.(id+":base");this.collisionWorld?.unregisterPropChunk?.(id+":detail");
       this.scene.remove(group);
       group.traverse(object => { if (object instanceof THREE.Mesh) object.geometry.dispose(); });
     }
@@ -471,6 +473,8 @@ export class ChunkManager {
         const group = new THREE.Group();
         const roads: RoadSegment[] = [];
         const batches = new Map<string, GeometryBatch>();
+        const buildingFootprints: Array<{pts:[number,number][];h:number;base:number;sourceId:string|number}> = [];
+        const builtProps:any[]=[];
         let count = 0;
         let processed = 0;
         let skippedPolygons = 0;
@@ -492,6 +496,8 @@ export class ChunkManager {
               try {
                 const object = this.buildFeature(feature);
                 if (object) {
+                  builtProps.push(...this.featureProps(feature));
+                  if(object.userData.buildingCollider)buildingFootprints.push({...object.userData.buildingCollider,sourceId:feature.id});
                   this.collectFeatureGeometry(object, batches, group);
                   count++;
                 }
@@ -516,25 +522,13 @@ export class ChunkManager {
         if (processed && processed % 16 !== 0) reportProgress();
 
         await this.flushBatchesAsync(group, batches);
-        const buildingFootprints: Array<{ pts: [number, number][]; h: number }> = [];
-        for (let index = 0; index < features.length; index++) {
-          const feature = features[index];
-          if (feature.type === "building") {
-            const polygon = sanitizePolygonRing(feature.geometry);
-            if (polygon.length >= 3) {
-              buildingFootprints.push({
-                pts: polygon.map(point => [point.x, -point.z] as [number, number]),
-                h: feature.height ?? 9
-              });
-            }
-          }
-          if (index > 0 && index % 128 === 0) await yieldToBrowser();
-        }
+        if(this.disposed){group.traverse(o=>{if(o instanceof THREE.Mesh)o.geometry.dispose();});return;}
         this.collisionWorld?.registerBuildingChunk?.(id, buildingFootprints);
+        this.collisionWorld?.registerPropChunk?.(id+":base",builtProps);
         if (skippedPolygons) {
           this.progressCallback?.(`Квартал ${chunkKey}: пропущено сложных контуров · ${skippedPolygons}`);
         }
-        const entry: Loaded = { group, features: count, data, roads, detailed };
+        const entry: Loaded = { id, group, features: count, data, roads, detailed };
         this.loaded.set(id, entry);
         this.totalFeatures += count;
         this.scene.add(group);
@@ -673,6 +667,7 @@ export class ChunkManager {
 
   private async addDetailObjects(entry: Loaded) {
     const batches = new Map<string, GeometryBatch>();
+    const builtProps:any[]=[];
     let added = 0, processed = 0, sliceStarted = performance.now();
     for (const feature of entry.data.features ?? []) {
       if (this.disposed) throw new Error("Chunk detail build cancelled");
@@ -684,10 +679,13 @@ export class ChunkManager {
       if (!this.isDetailFeature(feature) || this.skipMappedFeature(feature)) continue;
       const object = this.buildFeature(feature);
       if (!object) continue;
+      builtProps.push(...this.featureProps(feature));
       this.collectFeatureGeometry(object, batches, entry.group);
       added++;
     }
     await this.flushBatchesAsync(entry.group, batches);
+    if(this.disposed||(entry.id&&this.loaded.get(entry.id)!==entry)){entry.group.traverse(o=>{if(o instanceof THREE.Mesh)o.geometry.dispose();});return;}
+    if(entry.id)this.collisionWorld?.registerPropChunk?.(entry.id+":detail",builtProps);
     entry.features += added;
     this.totalFeatures += added;
     entry.detailed = true;
@@ -713,6 +711,7 @@ export class ChunkManager {
       const [x, z] = id.split(":").map(Number);
       if (Math.abs(x - cx) <= preloadRadius && Math.abs(z - cz) <= preloadRadius) continue;
       this.collisionWorld?.unregisterBuildingChunk?.(id);
+      this.collisionWorld?.unregisterPropChunk?.(id+":base");this.collisionWorld?.unregisterPropChunk?.(id+":detail");
       this.scene.remove(value.group);
       value.group.traverse(object => {
         if (object instanceof THREE.Mesh) object.geometry.dispose();
@@ -720,6 +719,22 @@ export class ChunkManager {
       this.totalFeatures -= value.features;
       this.loaded.delete(id);
     }
+  }
+
+  private featureProps(feature:Feature):any[]{
+    const p=feature.geometry[0];if(!p)return [];
+    const base=TerrainBuilder.heightAt(p.x,p.z),common={x:p.x,y:-p.z,ref:{y:base},id:feature.id};
+    if(feature.type==='tree'){
+      const seed=Math.abs(Number(feature.id)||1),height=THREE.MathUtils.clamp(feature.height??(5.5+seed%7*.65),3.5,16);
+      return [{...common,kind:'tree',r:height*.044,height}];
+    }
+    if(feature.type==='lamp')return [{...common,kind:'lamp',r:.095,height:6.5}];
+    if(feature.type==='signal')return [{...common,kind:'sign',r:.065,height:3.4}];
+    if(feature.type==='poi'&&feature.tags?.amenity==='bench')return benchColliders(p.x,-p.z).map((prop:any,index:number)=>({...prop,id:feature.id+':'+index,ref:{y:base}}));
+    if(feature.type==='poi')return [{...common,kind:'sign',r:.045,height:2.2}];
+    if(feature.type==='road'&&feature.tags?.bridge&&!['no','false'].includes(feature.tags.bridge)&&(!feature.tags.tunnel||feature.tags.tunnel==='no'))
+      return railColliders(p,feature.geometry[1],feature.width??5,(x:number,z:number)=>TerrainBuilder.roadHeightAt(x,z,feature.tags)).map((prop:any,index:number)=>({...prop,id:feature.id+':'+index}));
+    return [];
   }
 
   private buildFeature(feature: Feature): THREE.Object3D | null {
@@ -921,6 +936,7 @@ export class ChunkManager {
 
       const building = new THREE.Group();
       building.add(mesh);
+      building.userData.buildingCollider={pts:points.map(p=>[p.x,-p.z]),base,h:buildingHeight};
       const detailData = buildBuildingDetailData(points, base, buildingHeight, {
         era,
         seed,

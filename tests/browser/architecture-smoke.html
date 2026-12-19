@@ -93,14 +93,14 @@ window.runSmoke=async()=>{
  // Use the real Player pose provider and WeaponSystem: a parked car must not own foot shots.
  const weaponScene=new THREE.Scene(),player=new Player(camera,renderer.domElement);weaponScene.add(player.object,player.pedestrian);
  player.object.position.set(-100,0,-100);player.object.rotation.y=.4;
- const hand=new THREE.Group();hand.name='hand_r';hand.position.set(.2,1.2,.3);player.pedestrian.add(hand);
+ const hand=player.pedestrian.getObjectByName('hand_r');if(!hand)throw new Error('Player has no hand attachment');
  player.onFoot=true;player.footHeading=Math.PI/2;player.pedestrian.position.set(30,2,40);
  const shots=[];const weapons=new WeaponSystem(weaponScene,()=>player.getWeaponPose(),(origin,direction)=>{shots.push({origin:origin.clone(),direction:direction.clone()});return 0;});
  weapons.fire();
  const grip=hand.getWorldPosition(new THREE.Vector3());
- if(shots[0].origin.distanceTo(grip)>.2||shots[0].direction.distanceTo(new THREE.Vector3(0,0,-1))>.001)throw new Error('Foot shot is not emitted from hand along foot heading');
+ if(shots[0].origin.distanceTo(grip)>.2||shots[0].direction.distanceTo(new THREE.Vector3(0,0,-1))>.001)throw new Error('Foot shot is not emitted from hand along foot heading '+JSON.stringify({shot:shots[0],grip}));
  weapons.cooldown=0;player.onFoot=false;weapons.update(0);weapons.fire();
- if(shots[1].origin.distanceTo(player.object.position)>3||shots[1].direction.distanceTo(new THREE.Vector3(0,0,1).applyQuaternion(player.object.quaternion))>.001)throw new Error('Vehicle weapon pose failed');
+ if(shots.length!==1||weapons.mount.visible)throw new Error('Vehicle mode must not fire/show handheld weapon');
  if(weaponScene.children.filter(o=>o===weapons.mount).length!==1)throw new Error('Weapon mount duplicated');
  weapons.destroy();player.destroy();
  const nearActors=new NearActors(false);

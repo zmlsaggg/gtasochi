@@ -1,3 +1,4 @@
+import {HULL_REACH,hullPolygonContact,hullCircleContact,recordStaticContact} from './static-contact.js'
 import {suspensionGrip} from './suspension.js'
 import {groundHeight, surfaceHeight, seatGroundUnder} from '../world/terrain.js'
 import {groundNormalAt} from '../world/ground.js'
@@ -13,6 +14,7 @@ import {surfaceGrip, lateralBudget, engineAcceleration} from './handling.js'
 /** Metres between axles. Short enough to turn in Ville-Haute's old streets. */
 const WHEELBASE = 2.6
 /** Collision radius. The car is a circle to the world — cheap, and at this speed nobody can tell. */
+// Legacy exported proximity value; static collision uses the measured oriented CAR_HULL.
 export const CAR_RADIUS = 1.7
 
 const MAX_STEER = 0.62          // radians at full lock, standing still
@@ -61,62 +63,27 @@ function closestOnSegment(px, py, ax, ay, bx, by) {
   return {cx, cy, d2: (px - cx) ** 2 + (py - cy) ** 2}
 }
 
-function pointInPolygon(px, py, pts) {
-  let inside = false
-  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-    const [xi, yi] = pts[i], [xj, yj] = pts[j]
-    if ((yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-12) + xi) inside = !inside
-  }
-  return inside
-}
-
 /**
  * Push the car out of any building it has entered and kill the velocity going into the wall.
  *
- * Resolved as a circle against the footprint's edges. Sliding falls out of it for free — only the
+ * Exact oriented hull/polygon overlap gates contacts. Sliding removes only the
  * component along the wall normal is removed, so clipping a corner at speed scrapes you round it
  * rather than stopping you dead, which is the arcade behaviour we want.
  */
 function resolveBuildings(car, world, scratch) {
-  const candidates = world.grid.near(car.x, car.y, CAR_RADIUS + 2, scratch)
-
-  // Find the single DEEPEST contact rather than resolving every overlapping footprint in turn.
-  // Pushing once per building made them FIGHT: where two footprints meet — a terrace, or a
-  // synthetic townhouse standing against a surveyed one — each shoved the car a different way every
-  // frame, the pushes cancelled, and the car sat glued to the wall with reverse doing nothing,
-  // because the corrections were re-applied before the engine could carry it clear. One contact,
-  // one resolution, and the car can always drive out of it.
+  const candidates = world.grid.near(car.x, car.y, HULL_REACH + .1, scratch)
   let deepest = null
-  for (const b of candidates) {
-    // A footprint below a bridge is not a wall across its deck.
-    if (car.elevation !== undefined && car.elevation > seatGroundUnder(b.pts) + (b.h ?? 12)) continue
-    const {minX, minY, maxX, maxY} = b.aabb
-    if (car.x < minX - CAR_RADIUS || car.x > maxX + CAR_RADIUS) continue
-    if (car.y < minY - CAR_RADIUS || car.y > maxY + CAR_RADIUS) continue
-
-    let best = null
-    const pts = b.pts
-    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-      const c = closestOnSegment(car.x, car.y, pts[j][0], pts[j][1], pts[i][0], pts[i][1])
-      if (!best || c.d2 < best.d2) best = c
-    }
-    if (!best) continue
-
-    const inside = pointInPolygon(car.x, car.y, pts)
-    const dist = Math.sqrt(best.d2)
-    if (!inside && dist >= CAR_RADIUS) continue
-
-    // Outward normal: away from the wall when outside, back out the nearest wall when inside.
-    let nx = car.x - best.cx, ny = car.y - best.cy
-    const nlen = Math.hypot(nx, ny) || 1
-    nx /= nlen; ny /= nlen
-    if (inside) { nx = -nx; ny = -ny }
-
-    const pen = inside ? dist + CAR_RADIUS : CAR_RADIUS - dist
-    if (!deepest || pen > deepest.pen) deepest = {pen, nx, ny}
+  for(const building of candidates){
+    const base=building.base??seatGroundUnder(building.pts),top=base+(building.h??12)
+    if(car.elevation!==undefined&&(car.elevation>top||car.elevation+1.8<base))continue
+    const box=building.aabb
+    if(car.x<box.minX-HULL_REACH||car.x>box.maxX+HULL_REACH||car.y<box.minY-HULL_REACH||car.y>box.maxY+HULL_REACH)continue
+    const contact=hullPolygonContact(car,building.pts)
+    if(contact&&(!deepest||contact.depth>deepest.pen))deepest={pen:contact.depth,nx:contact.nx,ny:contact.ny,building}
   }
   if (!deepest) return false
 
+  recordStaticContact(world,car,{kind:"building",id:deepest.building.sourceId??deepest.building.id,chunk:deepest.building.chunkId??null})
   const {nx, ny, pen} = deepest
   // Ease out rather than snap out. A couple of centimetres of slop stops resting contact from
   // jittering, and the per-frame ceiling means even a car buried deep inside a building walks out
@@ -142,7 +109,7 @@ function resolveBuildings(car, world, scratch) {
 /**
  * Push the car off any tree or lamp post it is overlapping — or take the thing down.
  *
- * Circle against circle, so there is no inside/outside case to get wrong. A post that HOLDS does not
+ * Oriented hull against the rendered trunk/post footprint. A post that HOLDS does not
  * move, so all of the correction lands on the car, which is what makes clipping a lamp feel like a
  * mistake rather than a bump.
  *
@@ -156,19 +123,17 @@ function resolveBuildings(car, world, scratch) {
  */
 function resolveObstacles(car, world, scratch) {
   if (!world.obstacles) return false
-  const near = world.obstacles.near(car.x, car.y, CAR_RADIUS + 1, scratch)
+  const near = world.obstacles.near(car.x, car.y, HULL_REACH + 1, scratch)
   let hit = false
   for (const o of near) {
     const base = o.ref?.y ?? (o.kind === 'lamp' ? surfaceHeight(o.x, -o.y) : groundHeight(o.x, -o.y))
-    const height = o.kind === 'bridge_rail' ? 1.1 : o.kind === 'bench' ? 1 : o.kind === 'tree' || o.kind === 'forest' ? 20 : o.kind === 'lamp' ? 8 : 4
+    const height = o.height ?? (o.kind === 'bridge_rail' ? 1.1 : o.kind === 'bench' ? 1 : o.kind === 'tree' || o.kind === 'forest' ? 20 : o.kind === 'lamp' ? 8 : 4)
     if (car.elevation !== undefined && (car.elevation > base + height || car.elevation + 1.8 < base)) continue
     if (o.broken) continue           // a stump or a lamp lying in the gutter is not a standing post
-    const dx = car.x - o.x, dy = car.y - o.y
-    const min = CAR_RADIUS + o.r
-    const d2 = dx * dx + dy * dy
-    if (d2 >= min * min) continue
-    const d = Math.sqrt(d2) || 0.0001
-    const nx = dx / d, ny = dy / d
+    const contact=hullCircleContact(car,o)
+    if(!contact)continue
+    const {nx,ny,depth}=contact
+    recordStaticContact(world,car,{kind:o.kind,id:o.id??null,chunk:o.chunkId??null,objectX:o.x,objectY:o.y})
     const into = car.vx * nx + car.vy * ny
 
     // Decided BEFORE the positional correction: a prop that comes down must not also shove the car,
@@ -185,8 +150,8 @@ function resolveObstacles(car, world, scratch) {
       continue
     }
 
-    car.x += nx * (min - d)
-    car.y += ny * (min - d)
+    car.x += nx * depth
+    car.y += ny * depth
     if (into < 0) {
       // A post is small enough to deflect you round rather than stop you, so the normal is removed
       // with a little bounce and the along-post motion is kept.
@@ -206,7 +171,7 @@ function resolveObstacles(car, world, scratch) {
  */
 function resolveBounds(car, world, dt) {
   const b = world.bounds
-  if (!b) return false
+  if (!world.boundaryCollision || !b) return false
   // The treeline, a little inside it so the car is already slowing as the first trunks pass.
   const lip = (world.forestInner ?? 6) - 4
   const over = (v, lo, hi) => (v < lo ? v - lo : v > hi ? v - hi : 0)
@@ -217,6 +182,7 @@ function resolveBounds(car, world, dt) {
   if (oy !== 0) { car.vy -= Math.sign(oy) * EDGE_PUSH * dt; car.vy *= 0.975; easing = true }
   car.x = Math.min(Math.max(car.x, b.minX - EDGE_BACKSTOP), b.maxX + EDGE_BACKSTOP)
   car.y = Math.min(Math.max(car.y, b.minY - EDGE_BACKSTOP), b.maxY + EDGE_BACKSTOP)
+  if(easing)recordStaticContact(world,car,{kind:"bounds",id:"world",chunk:null})
   return easing
 }
 

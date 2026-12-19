@@ -25,6 +25,10 @@ export const ROAD_KINDS = {
   track: {width: 3.5, drivable: true, pedestrianZone: false},
   // Drivable on purpose: the game should let you do this and then care that you did.
   pedestrian: {width: 4.0, drivable: true, pedestrianZone: true},
+  footway:{width:2,drivable:false,walkable:true,pedestrianZone:true},
+  path:{width:2,drivable:false,walkable:true,pedestrianZone:true},
+  steps:{width:2,drivable:false,walkable:true,pedestrianZone:true},
+  cycleway:{width:2,drivable:false,walkable:true,pedestrianZone:true},
   // The Pfaffenthal lift arrives in the OSM highway list. It is not a road.
   elevator: {width: 0, drivable: false, pedestrianZone: false},
 }
@@ -385,7 +389,7 @@ function buildForest(bounds) {
 const weldKey = (x, y) => `${Math.round(x / WELD)}:${Math.round(y / WELD)}`
 
 function* buildWorldSteps(city, findel = null) {
-  const drivable = city.roads.filter(r => ROAD_KINDS[r.kind]?.drivable && r.pts.length >= 2)
+  const drivable = city.roads.filter(r => (ROAD_KINDS[r.kind]?.drivable || ROAD_KINDS[r.kind]?.walkable) && r.pts.length >= 2)
 
   // Junctions are NOT just polyline ends. In OSM a side road habitually meets a main road at a
   // vertex in the MIDDLE of the main road's geometry, so welding endpoints alone leaves every
@@ -524,7 +528,7 @@ function* buildWorldSteps(city, findel = null) {
   const buildingGrid = new Grid(buildings)
   const buildingChunks = new Map()
   let nextBuildingId = buildings.length
-  const makeBuilding = b => ({id: nextBuildingId++, pts: b.pts, h: b.h ?? 12, aabb: aabbOf(b.pts)})
+  const makeBuilding = b => ({...b,id: nextBuildingId++, pts: b.pts, h: b.h ?? 12, aabb: aabbOf(b.pts)})
 
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
   const stretch = (box) => {
@@ -550,7 +554,7 @@ function* buildWorldSteps(city, findel = null) {
   }
 
   const bounds = {minX, minY, maxX, maxY}
-  const forest = buildForest(bounds)
+  const forest = city.boundaryForest === true ? buildForest(bounds) : []
   // Reuse the carriageway buckets for nearest-road queries as well. A linear scan over every
   // segment of Greater Sochi on every simulation step is not viable once the full coastal graph
   // is loaded; the same spatial hash now serves rendering/placement and driving.
@@ -700,8 +704,24 @@ function* buildWorldSteps(city, findel = null) {
     x, y, r: TREE_RADIUS, kind: 'forest', hp: 0, breakEnergy: Infinity, broken: false, ref: null,
   })))
 
+  const propChunks=new Map()
+  const removePropChunk=key=>{
+    const previous=propChunks.get(key);if(!previous)return
+    for(const item of previous)obstacles.drop(item)
+    const removed=new Set(previous);obstacles.items=obstacles.items.filter(item=>!removed.has(item))
+    propChunks.delete(key)
+  }
   return {
+    registerPropChunk(key,props){
+      removePropChunk(key)
+      const items=props.map((p,index)=>({ ...p,id:p.id??`${key}:${index}`,chunkId:key,r:p.r??.3,hp:0,breakEnergy:Infinity,broken:false,ref:p.ref??null }))
+      for(const item of items)obstacles.add(item)
+      propChunks.set(key,items);return items.length
+    },
+    unregisterPropChunk:removePropChunk,
     bounds,
+    boundaryCollision: city.boundaryCollision === true,
+    collisionDebug:{enabled:false,contacts:[]},
     /**
      * Register footprints that were invented by the renderer — the synthetic townhouses — so the
      * physics collides with them too. Without this they are scenery you drive straight through,
@@ -728,7 +748,7 @@ function* buildWorldSteps(city, findel = null) {
           if (removed.has(buildings[i])) buildings.splice(i, 1)
         }
       }
-      const added = extra.map(makeBuilding)
+      const added = extra.map(b=>makeBuilding({...b,chunkId}))
       for (const item of added) {
         buildings.push(item)
         buildingGrid.add(item)

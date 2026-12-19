@@ -35,7 +35,19 @@ try{
   await page.evaluate(()=>window.showWater?.());
   await page.screenshot({path:'.cache/visual/p2-water.png'});
   if(errors.length)throw new Error(errors.join('\n'));
-  const report={scope:'Synthetic geometry/render/visibility regression, not full-city FPS',menuHeavyRequests:premature.length,...result,errors};
+  await page.goto(base+'/tests/browser/collision-smoke.html');
+  await page.waitForFunction(()=>typeof window.runCollisionSmoke==='function');
+  const collision=await page.evaluate(()=>window.runCollisionSmoke());
+  await page.screenshot({path:'.cache/visual/collision-smoke.png'});
+  collision.unloadClearedColliders=await page.evaluate(()=>{const {world,manager}=window.collisionFixture;manager.dispose();return world.buildings.length===0&&world.obstacles.items.length===0;});
+  if(!collision.unloadClearedColliders)throw new Error('Unloaded fixture left stale contacts');
+  if(errors.length)throw new Error(errors.join('\n'));
+  await page.goto(base+'/tests/browser/gameplay-smoke.html');
+  await page.waitForFunction(()=>typeof window.runGameplaySmoke==='function');
+  const gameplay=await page.evaluate(()=>window.runGameplaySmoke());
+  await page.screenshot({path:'.cache/visual/weapon-gallery.png'});
+  if(errors.length)throw new Error(errors.join('\n'));
+  const report={gameplay,collision,scope:'Synthetic geometry/render/visibility regression, not full-city FPS',menuHeavyRequests:premature.length,...result,errors};
   await fs.writeFile('.cache/visual/architecture-smoke.json',JSON.stringify(report,null,2)+'\n');
   console.log(JSON.stringify(report,null,2));
 }catch(error){

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {architectureFit} from './architecture-fit.js';
 
-type Template={high:THREE.BufferGeometry;low:THREE.BufferGeometry;bounds:THREE.Box3};
+type Template={high:THREE.BufferGeometry;low:THREE.BufferGeometry;bounds:THREE.Box3;wallWidth:number;wallDepth:number};
 /** Authored MIT Strada architecture, adapted to standard Three lighting and mapped footprints. */
 export class ArchitectureKit {
   private templates:Template[]=[];
@@ -42,6 +42,8 @@ export class ArchitectureKit {
     };
     material.customProgramCacheKey=()=> 'strada-architecture-standard-v1';
     try{
+      // Main vertical wall planes measured from the local GLB (source quantization: 1/512 m).
+      const wallDimensions:Record<string,[number,number]>={luna:[12.1484375,8.740234375],castello:[10.28125,8.3203125],alba:[13.48828125,8.91015625],pineta:[10.44921875,7.66796875],duepini:[13.421875,8.470703125],rocca:[14.0703125,8.279296875]};
       for(const name of ['luna','castello','alba','pineta','duepini','rocca']){
         const model=await loader.loadAsync(base+name+'.glb');
         const high=model.scene.getObjectByName('high') as THREE.Mesh,low=model.scene.getObjectByName('low') as THREE.Mesh;
@@ -49,7 +51,7 @@ export class ArchitectureKit {
         high.geometry.computeBoundingBox();
         for(const mesh of [high,low]){for(const m of Array.isArray(mesh.material)?mesh.material:[mesh.material])m.dispose();}
         if(this.disposed){high.geometry.dispose();low.geometry.dispose();return;}
-        this.templates.push({high:high.geometry,low:low.geometry,bounds:high.geometry.boundingBox!.clone()});
+        this.templates.push({high:high.geometry,low:low.geometry,bounds:high.geometry.boundingBox!.clone(),wallWidth:wallDimensions[name][0],wallDepth:wallDimensions[name][1]});
       }
     }catch(error){this.dispose();throw error;}
   }
@@ -67,6 +69,10 @@ export class ArchitectureKit {
       mesh.position.set(-center.x*mesh.scale.x,0,-center.z*mesh.scale.z);
       mesh.castShadow=true;mesh.receiveShadow=true;lod.addLevel(mesh,i===0?0:110);
     }
+    root.updateMatrixWorld(true);
+    const wall=lod.levels[0].object;
+    const wallPoints=[[-template.wallWidth/2,-template.wallDepth],[template.wallWidth/2,-template.wallDepth],[template.wallWidth/2,0],[-template.wallWidth/2,0]];
+    root.userData.buildingCollider={base,h:fit.height,pts:wallPoints.map(([x,z])=>{const p=new THREE.Vector3(x,0,z).applyMatrix4(wall.matrixWorld);return [p.x,-p.z];})};
     return root;
   }
   dispose(){this.disposed=true;for(const t of this.templates){t.high.dispose();t.low.dispose();}this.templates=[];this.material?.map?.dispose();this.material?.dispose();this.material=null;}

@@ -129,3 +129,7 @@ The complete **MIT license** is retained at `public/models/architecture/STRADA-L
 - `player/crowd-male.glb`, `player/crowd-female.glb`: **Quaternius Universal Base Characters**, **CC0 1.0**, https://quaternius.com/packs/universalbasecharacters.html . Mirrors: https://github.com/xDi8blox/bloodrite/tree/main/public/assets . License copy: `public/models/player/CROWD-LICENSE.txt`. Geometry/texture optimization, runtime skeleton cloning, existing shared CC0 Quaternius locomotion clips and original shader clothing variants are used. No code from that mirror was imported.
 
 Offline conversion helper: `scripts/optimize-near-actors.mjs` (optional glTF Transform / meshoptimizer / sharp dependencies, not shipped runtime dependencies).
+
+## Local weapon art
+
+`public/models/weapons/ak47.glb`: **Ak47**, **kursat_sokmen**, **CC BY 4.0**. Original https://skfb.ly/6UEL9 ; author https://sketchfab.com/kursat_sokmen ; license https://creativecommons.org/licenses/by/4.0/ . Mirrored from `mohsenheydari/three-fps` commit `625a18c2240687796a0440190cfe3dd7f3ce45a2`. Adapted by simplifying geometry, resizing textures to 512px, removing donor first-person arms/animations, pruning resources and adding runtime fit/hand mounting. Full provenance and SHA256 hashes: `public/models/weapons/NOTICE.md`. No endorsement is implied. No shooter code or music was imported. Other immediate fallback weapon meshes are original runtime-built geometry.
