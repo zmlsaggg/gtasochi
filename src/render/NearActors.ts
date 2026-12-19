@@ -3,6 +3,7 @@ import {groundNormalAt} from '../lux/world/ground.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import {nearVehicleModelIndex,supportsNearVehicleModel} from './near-vehicle-model.js';
 
 type Ped={x:number;y:number;heading:number;elevation?:number;down:number;idle:number;waiting:boolean;pace:number;gait:number;build:{scale:number}};
 type TrafficCar={x:number;y:number;ox:number;oy:number;face:number;spin:number;elevation:number;police?:boolean;box?:{halfL:number;halfW:number}};
@@ -107,10 +108,10 @@ export class NearActors {
     }
     const distance=(o:{x:number;y:number})=>Math.hypot(o.x-position.x,-o.y-position.z);
     const maxCars=this.mobile?4:quality==='medium'?6:10;
-    const selected=cars.map((car,i)=>({car,i,d:distance(car)})).filter(o=>o.d<48&&(!o.car.box||o.car.box.halfL<2.34)).sort((a,b)=>a.d-b.d).slice(0,maxCars);
+    const selected=cars.map((car,i)=>({car,i,d:distance(car)})).filter(o=>o.d<48&&supportsNearVehicleModel(o.car)).sort((a,b)=>a.d-b.d).slice(0,maxCars);
     let policeCount=0;this.clock+=Math.max(0,dt);
     const counts=[0,0],matrix=new THREE.Matrix4(),q=new THREE.Quaternion(),scale=new THREE.Vector3(1,1,1);
-    for(const {car,i} of selected){const type=i%2,index=counts[type]++;q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP,car.face+car.spin+Math.PI/2);const n=groundNormalAt(car.x+car.ox,car.y+car.oy,car.elevation);q.premultiply(new THREE.Quaternion().setFromUnitVectors(THREE.Object3D.DEFAULT_UP,new THREE.Vector3(n.x,n.y,n.z).normalize()));matrix.compose(new THREE.Vector3(car.x+car.ox,car.elevation,-car.y-car.oy),q,scale);for(const batch of this.carBatches[type])batch.mesh.setMatrixAt(index,matrix);vehicles.add(i);
+    for(const {car,i} of selected){const type=nearVehicleModelIndex(car),index=counts[type]++;q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP,car.face+car.spin+Math.PI/2);const n=groundNormalAt(car.x+car.ox,car.y+car.oy,car.elevation);q.premultiply(new THREE.Quaternion().setFromUnitVectors(THREE.Object3D.DEFAULT_UP,new THREE.Vector3(n.x,n.y,n.z).normalize()));matrix.compose(new THREE.Vector3(car.x+car.ox,car.elevation,-car.y-car.oy),q,scale);for(const batch of this.carBatches[type])batch.mesh.setMatrixAt(index,matrix);vehicles.add(i);
       if(car.police){for(let k=0;k<2;k++){const siren=matrix.clone().multiply(new THREE.Matrix4().makeTranslation(k===0?-.2:.2,1.65,0));this.sirens[k].setMatrixAt(policeCount,siren);}policeCount++;}
     }
     for(let k=0;k<this.sirens.length;k++){const mesh=this.sirens[k];mesh.count=policeCount;mesh.instanceMatrix.needsUpdate=true;(mesh.material as THREE.MeshStandardMaterial).emissiveIntensity=Math.sin(this.clock*14+k*Math.PI)>0?4:.2;}
