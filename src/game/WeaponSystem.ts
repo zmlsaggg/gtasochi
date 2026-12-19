@@ -15,7 +15,7 @@ const WEAPONS:WeaponDef[]=[
   {name:"Дробовик",kind:"firearm",rate:.68,range:48,damage:42,url:"https://models.vinish.dev/weapons/pump-shotgun.glb"}
 ];
 
-export type WeaponPose={actor:THREE.Object3D;origin:THREE.Vector3;direction:THREE.Vector3;onFoot:boolean};
+export type WeaponPose={actor:THREE.Object3D;origin:THREE.Vector3;direction:THREE.Vector3;onFoot:boolean;hand?:THREE.Object3D};
 
 export class WeaponSystem {
   private scene:THREE.Scene;
@@ -125,7 +125,7 @@ export class WeaponSystem {
   };
 
   private onMouse=(event:MouseEvent)=>{
-    if(event.button!==0||document.querySelector(".gts-menu.open")||document.querySelector(".gts-phone.open")||document.querySelector(".gts-map-panel.open")||document.querySelector(".gts-radio.open"))return;
+    if(event.button!==0||!this.getPose().onFoot||document.querySelector(".gts-menu.open")||document.querySelector(".gts-phone.open")||document.querySelector(".gts-map-panel.open")||document.querySelector(".gts-radio.open"))return;
     this.fire();
   };
 
@@ -154,6 +154,7 @@ export class WeaponSystem {
   private fire(){
     if(this.cooldown>0)return;
     const pose=this.syncPose();
+    if(!pose.onFoot)return;
     const weapon=WEAPONS[this.selected];this.cooldown=weapon.rate;
     if(weapon.kind==="firearm"){this.sound(this.selected);this.flash.intensity=3.5;}
     const origin=this.mount.localToWorld(new THREE.Vector3(0,0,weapon.kind==="firearm"?.65:.15));
@@ -180,8 +181,19 @@ export class WeaponSystem {
 
   private syncPose(){
     const pose=this.getPose();
-    this.mount.position.copy(pose.origin);
-    this.mount.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),pose.direction.clone().normalize());
+    const facing=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,0,1),pose.direction.clone().normalize());
+    if(pose.onFoot&&pose.hand){
+      if(this.mount.parent!==pose.hand)pose.hand.add(this.mount);
+      const handWorld=new THREE.Quaternion();pose.hand.getWorldQuaternion(handWorld);
+      this.mount.position.set(0,0,0);
+      this.mount.quaternion.copy(handWorld.invert().multiply(facing));
+      this.mount.visible=true;
+    }else{
+      if(this.mount.parent!==this.scene)this.scene.add(this.mount);
+      this.mount.position.copy(pose.origin);
+      this.mount.quaternion.copy(facing);
+      this.mount.visible=false;
+    }
     this.mount.updateMatrixWorld(true);
     this.mount.userData.mode=pose.onFoot?'foot':'vehicle';
     return pose;

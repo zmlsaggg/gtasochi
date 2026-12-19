@@ -314,6 +314,8 @@ export class Engine {
 
   setSensitivity(value: number) { this.player.setSensitivity(value); }
 
+  setPhoneVisible(visible: boolean) { this.player.setPhoneVisible(visible); }
+
   setGraphicsQuality(quality: "low" | "medium" | "high", rayTracing = this.rayTracing) {
     this.quality = quality;
     this.rayTracing = rayTracing;

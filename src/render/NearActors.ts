@@ -68,7 +68,7 @@ export class NearActors {
         const asset=await loader.loadAsync(`${base}models/player/crowd-${name}.glb`);
         if(this.disposed){this.release(asset.scene);return;}
         this.resources.push(asset.scene);
-        for(let variant=0;variant<(this.mobile?1:3);variant++){
+        for(let variant=0;variant<(this.mobile?2:4);variant++){
           const root=clone(asset.scene) as THREE.Group;
           root.traverse(o=>{
             if(!(o instanceof THREE.Mesh))return;
@@ -76,14 +76,15 @@ export class NearActors {
             const materials=(Array.isArray(o.material)?o.material:[o.material]).map(source=>{
               const m=source.clone();
               if(m instanceof THREE.MeshStandardMaterial&&m.name.includes('Superhero')){
-                const color=new THREE.Color([0x243744,0x674b3d,0x3d5549][variant]);
+                const outfit=[{shirt:0x7394a6,pants:0x424a55},{shirt:0xa36c5b,pants:0x4a3e39},{shirt:0x71866a,pants:0x3d4941},{shirt:0xb39a6f,pants:0x55545a}][variant];
+                const shirtColor=new THREE.Color(outfit.shirt),pantsColor=new THREE.Color(outfit.pants);
                 m.onBeforeCompile=shader=>{
-                  shader.uniforms.shirtColor={value:color};
+                  shader.uniforms.shirtColor={value:shirtColor};shader.uniforms.pantsColor={value:pantsColor};
                   shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 garment;').replace('#include <begin_vertex>','#include <begin_vertex>\ngarment=position;');
-                  shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 garment; uniform vec3 shirtColor;').replace('#include <map_fragment>',`#include <map_fragment>
+                  shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 garment; uniform vec3 shirtColor; uniform vec3 pantsColor;').replace('#include <map_fragment>',`#include <map_fragment>
                     float legs=(1.-smoothstep(.98,1.01,garment.y))*(1.-smoothstep(.64,.76,abs(garment.x)));
                     float shirt=smoothstep(.99,1.02,garment.y)*(1.-smoothstep(1.48,1.54,garment.y))*(1.-smoothstep(.64,.76,abs(garment.x)));
-                    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.035,.05,.07),legs);
+                    diffuseColor.rgb=mix(diffuseColor.rgb,pantsColor,legs);
                     diffuseColor.rgb=mix(diffuseColor.rgb,shirtColor,shirt);`);
                 };m.customProgramCacheKey=()=> 'near-crowd-garments-v1';
               }return m;
@@ -116,7 +117,7 @@ export class NearActors {
     }
     for(let k=0;k<this.sirens.length;k++){const mesh=this.sirens[k];mesh.count=policeCount;mesh.instanceMatrix.needsUpdate=true;(mesh.material as THREE.MeshStandardMaterial).emissiveIntensity=Math.sin(this.clock*14+k*Math.PI)>0?4:.2;}
     for(let type=0;type<2;type++)for(const b of this.carBatches[type]){b.mesh.count=counts[type];b.mesh.instanceMatrix.needsUpdate=true;}
-    const nearby=peds.map((ped,i)=>({ped,i,d:distance(ped)})).filter(o=>o.ped.down<=0&&o.d<(this.currentPeds.has(o.i)?30:24)).sort((a,b)=>a.d-b.d).slice(0,quality==='medium'?Math.min(4,this.crowd.length):this.crowd.length);
+    const nearby=peds.map((ped,i)=>({ped,i,d:distance(ped)})).filter(o=>o.ped.down<=0&&o.d<(this.currentPeds.has(o.i)?42:36)).sort((a,b)=>a.d-b.d).slice(0,quality==='medium'?Math.min(6,this.crowd.length):this.crowd.length);
     const wanted=new Set(nearby.map(o=>o.i));
     for(const slot of this.crowd)if(!wanted.has(slot.ped)){slot.root.visible=false;slot.ped=-1;}
     for(const {ped,i} of nearby){
