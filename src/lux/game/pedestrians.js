@@ -94,8 +94,6 @@ const FLEE_TIME = 1.8
 const CROSS_SECONDS = 2.6
 /** Probability per second that someone decides to cross at the next zebra. */
 const CROSS_CHANCE = 0.06
-/** Metres from the camera within which a person is hidden rather than drawn across the lens. */
-const LENS_RADIUS = 4.6
 /** Shoulder to shoulder. Closer than this and two people are occupying each other. */
 const PERSONAL = 0.85
 /** Seconds of lookahead. Two people converging further off than this are not a problem yet. */
@@ -1080,8 +1078,9 @@ export async function createPedestrians(world, scene, signals, options = {}) {
     }
   }
 
-  function render(eye) {
+  function render(overrides=null) {
     for (let i = 0; i < peds.length; i++) {
+      if(overrides?.has?.(i)){for(const m of parts)hide(m,i);continue}
       const ped = peds[i], k = ped.build.scale
       if (ped.rag) {
         rootFromColumns(F.root, ped.rag.col, ped.x, (ped.elevation = pedestrianHeight(ped)) + ped.rag.y, -ped.y)
@@ -1091,9 +1090,6 @@ export async function createPedestrians(world, scene, signals, options = {}) {
           ped.heading + Math.PI / 2 + 0.12 * Math.sin(ped.phase),
           ped.lean + 0.12 * Math.max(0, ped.gait - 1), 0.022 * Math.cos(ped.phase))
         drawFigure(i, ped, ped.pose)
-      }
-      if (eye && (ped.x - eye.x) ** 2 + (ped.y - eye.y) ** 2 < LENS_RADIUS ** 2) {
-        for (const m of parts) hide(m, i)
       }
     }
     for (const m of parts) m.instanceMatrix.needsUpdate = true

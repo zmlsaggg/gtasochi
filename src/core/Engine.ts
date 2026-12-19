@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { boundedPixelRatio, RenderBudget } from "../render/RenderBudget.js";
 import { createCoastalEnvironment } from "../render/Environment";
+import { WaterScenePass } from "../render/WaterScenePass";
+import { NearActors } from "../render/NearActors";
 import { updateWater } from "../render/WaterSurface";
 import { setFacadeLighting } from "../render/FacadeMaterials";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
@@ -24,6 +26,7 @@ import { createPolice } from "../lux/game/police.js";
 import { createPedestrians } from "../lux/game/pedestrians.js";
 import { createVehicleBodies } from "../lux/game/vehicle-bodies.js";
 import { createServices } from "../lux/game/services.js";
+import { walletPickupInput } from "../input/interactions.js";
 import { WeaponSystem } from "../game/WeaponSystem";
 import type { WorldPosition } from "../types";
 
@@ -113,6 +116,8 @@ export class Engine {
   private vehicleBodies: any = null;
   private services: any = null;
   private weapons: WeaponSystem;
+  private nearActors:NearActors|null=null;
+  private waterPass=new WaterScenePass();
   private spawn: { x: number; y: number; heading: number } | null = null;
   private clockSeconds = 0;
   // Start in late golden hour; the full day/night cycle still advances during play.
@@ -145,7 +150,7 @@ export class Engine {
     this.scene.environment = this.environmentTarget.texture;
     this.scene.environmentIntensity = .65;
     this.player = new Player(this.camera, canvas);
-    this.weapons = new WeaponSystem(this.scene, this.player.object, (origin, direction, range, kind) => {
+    this.weapons = new WeaponSystem(this.scene, () => this.player.getWeaponPose(), (origin, direction, range, kind) => {
       // Only firearm use escalates wanted level; fists, knuckles and the bat remain melee.
       if (kind === "firearm") {
         this.police?.call(this.player.state);
@@ -189,7 +194,7 @@ export class Engine {
   };
 
   private onEconomyKey = (event: KeyboardEvent) => {
-    if (event.code === "KeyE" && !event.repeat && !(event.target instanceof HTMLInputElement)) this.walletPickupRequested = true;
+    if (walletPickupInput(event,!!document.querySelector(".gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open"))) this.walletPickupRequested = true;
   };
 
   async loadWorld(progress: (message: string) => void) {
@@ -292,6 +297,8 @@ export class Engine {
     await new Promise<void>(resolve => setTimeout(resolve, 0));
     this.traffic = createTraffic(this.world, this.scene, this.signals, { count: population.traffic });
 
+    this.nearActors=new NearActors(matchMedia('(pointer: coarse)').matches);
+    this.scene.add(this.nearActors.root);void this.nearActors.load();
     this.vehicleBodies = createVehicleBodies(this.player.state, this.traffic, this.police);
     this.services = createServices(this.world, this.scene, makeCar);
     await new Promise<void>(resolve => setTimeout(resolve, 0));
@@ -364,6 +371,9 @@ export class Engine {
     this.environmentTarget?.dispose();
     this.composer?.dispose();
     this.chunks.dispose();
+    this.waterPass.dispose();
+    this.nearActors?.dispose();
+    this.weapons.destroy();
     this.player.destroy();
     this.renderer.dispose();
   }
@@ -429,7 +439,7 @@ export class Engine {
     //    resolved before rendering so the car and NPCs never visually lag one physics step behind.
     this.police.update(dt, car, this.crowd, this.clockSeconds, this.traffic, nightFactor(this.gameHours));
     this.services.update(dt, car, this.clockSeconds);
-    this.weapons.update(dt);
+
     this.police.resolveContacts(car, this.traffic);
     this.traffic.collideWith(car);
     bodies = this.vehicleBodies.update(true);
@@ -444,11 +454,15 @@ export class Engine {
 
     // 5. Publish final transforms, then render the streamed city and instanced traffic/crowd.
     this.player.updatePresentation(dt);
+    this.weapons.update(dt);
     const playerPosition = this.player.position;
     TerrainBuilder.update(playerPosition.x, playerPosition.z);
     void this.chunks.update(playerPosition).catch(error => console.warn("Chunk streaming update failed", error));
-    this.traffic.render(this.player.cameraEye);
-    this.crowd.render(this.player.cameraEye);
+    const actorCars=[...this.traffic.cars,...this.police.cops.map((cop:any)=>({...cop.car,ox:0,oy:0,face:cop.car.heading,spin:0,police:true}))];
+    const near=this.nearActors?.update(playerPosition,actorCars,this.crowd.peds,dt,this.quality);
+    this.traffic.render(near?.vehicles);
+    this.crowd.render(near?.people);
+    this.police.cops.forEach((cop:any,index:number)=>{cop.mesh.visible=!near?.vehicles.has(this.traffic.cars.length+index);});
     const latestService = [...this.services.active].reverse().find((service: any) => service.status !== "finished");
     this.callback?.({
       ...playerPosition,
@@ -472,6 +486,7 @@ export class Engine {
       this.quality !== "low" && !this.player.isOnFoot && this.player.isDrifting && this.player.speedKmh > 18 && !car.inWater && !car.airborne);
     this.scene.environmentIntensity = THREE.MathUtils.lerp(.16, .82, 1 - nightFactor(this.gameHours));
     updateWater(this.clockSeconds);
+    this.waterPass.capture(this.renderer,this.scene,this.camera,this.quality!=="low"&&this.renderBudget.scale>=.75&&!matchMedia("(pointer: coarse)").matches);
     if (this.composer) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
   };

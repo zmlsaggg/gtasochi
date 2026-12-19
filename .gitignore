@@ -16,3 +16,9 @@ build-data/*.osm.pbf
 public/data/terrain-sources.json
 
 *.tsbuildinfo
+
+# Local browser-regression captures and reports
+.cache/
+
+# Visual verification deliverables (not source assets)
+/artifacts/graphics/

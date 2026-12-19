@@ -1,0 +1,41 @@
+{
+  "changes": "Offline weld/simplify/join/prune, embedded textures capped at 512px WebP, authoring cameras/lights removed. Runtime material batching and normalization for vehicles; skeleton clones and original shader garments for crowd. Additional low-poly estate tyre silhouette geometry is original. No mirror game code copied. CC BY 4.0 license: https://creativecommons.org/licenses/by/4.0/ ; CC0 license copy: player/CROWD-LICENSE.txt",
+  "files": [
+    {
+      "file": "vehicles/traffic-sedan.glb",
+      "license": "CC-BY-4.0",
+      "author": "tonielpro520; model node credit Mihai Candrea",
+      "source": "https://sketchfab.com/3d-models/2000-skoda-octavia-892e152237fa4e8bbeb6afb20169f0c2",
+      "mirror": "https://github.com/gcojocaru/sedan-drive/blob/main/models/skoda-octavia.glb",
+      "bytes": 1390656,
+      "sha256": "b9cc7bbacf2beeebdd9251c94f71186a231eab13b3caaf1f2998fd4d823e71ad"
+    },
+    {
+      "file": "vehicles/traffic-estate.glb",
+      "license": "CC-BY-4.0",
+      "author": "シRuletăシ",
+      "source": "https://sketchfab.com/3d-models/dacia-logan-mcv-d4362de23bde44acac1cc8fec52c1375",
+      "mirror": "https://github.com/gcojocaru/sedan-drive/blob/main/models/dacia-logan-mcv.glb",
+      "bytes": 774824,
+      "sha256": "f13bcdf519d4cd11b6198745e64b72a1088cbc9a9db1f9f30f15c53bd2b2340a"
+    },
+    {
+      "file": "player/crowd-male.glb",
+      "license": "CC0-1.0",
+      "author": "Quaternius",
+      "source": "https://quaternius.com/packs/universalbasecharacters.html",
+      "mirror": "https://github.com/xDi8blox/bloodrite/blob/main/public/assets/male.glb",
+      "bytes": 299144,
+      "sha256": "f2d6fe77713cae190de686d331019ded7d3412f5ebaf16924f5c3f54d7d3f973"
+    },
+    {
+      "file": "player/crowd-female.glb",
+      "license": "CC0-1.0",
+      "author": "Quaternius",
+      "source": "https://quaternius.com/packs/universalbasecharacters.html",
+      "mirror": "https://github.com/xDi8blox/bloodrite/blob/main/public/assets/female.glb",
+      "bytes": 315232,
+      "sha256": "0e69d30a8ee0572ce25beab0762e2706d2e7848c194749d79446cc874d0c3be1"
+    }
+  ]
+}

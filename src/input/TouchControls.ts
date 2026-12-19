@@ -7,7 +7,7 @@ export class TouchControls {
   private enabled = false;
   constructor() {
     this.root.className='gts-touch hidden';
-    this.root.innerHTML='<div class="touch-stick" aria-label="Джойстик движения"><span></span></div><div class="touch-actions"><button data-key="KeyE">Войти / выйти</button><button data-key="KeyC">Камера</button><button data-key="Escape">Пауза</button><button data-hold="handbrake">Ручник / бег</button><button data-hold="brake">Тормоз / назад</button><button data-hold="throttle">Газ</button></div>';
+    this.root.innerHTML='<div class="touch-stick" aria-label="Джойстик движения"><span></span></div><div class="touch-actions"><button data-key="KeyE">Войти / выйти</button><button data-key="KeyF">Подобрать</button><button data-key="KeyC">Камера</button><button data-key="Escape">Пауза</button><button data-hold="handbrake">Ручник / бег</button><button data-hold="brake">Тормоз / назад</button><button data-hold="throttle">Газ</button></div>';
     document.body.append(this.root);
     this.query.addEventListener('change',this.refresh);
     window.addEventListener('blur',this.reset);

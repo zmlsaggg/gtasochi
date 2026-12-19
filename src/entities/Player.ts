@@ -5,7 +5,7 @@ import { touchInput, resetTouchInput } from "../input/TouchControls";
 import { makeCar } from "../lux/render/car.js";
 import { groundAt } from "../lux/world/ground.js";
 import { createCar, stepCar } from "../lux/game/car.js";
-import { wheelSupportHeight } from "../lux/game/suspension.js";
+import { stepSuspension } from "../lux/game/suspension.js";
 import { stepVertical } from "../lux/game/vertical.js";
 import { createCarVisual, updateCarVisual } from "../lux/game/carvisual.js";
 import { createChaseCamera, updateChase, resetChase, createBirdCamera, updateBird, zoomBird, restoreUp } from "../lux/game/camera.js";
@@ -82,6 +82,7 @@ export class Player {
   }
 
   private onKeyDown = (event: KeyboardEvent) => {
+    if(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement || document.querySelector('.gts-menu.open'))return;
     if (event.code === "KeyE" && !event.repeat) { this.toggleVehicle(); return; }
     if (event.code === "KeyC" && !event.repeat && this.onFoot) { this.footCameraDistance = this.footCameraDistance < 4 ? 5.2 : 3.2; this.footCameraReady = false; return; }
     if (event.code === "KeyC" && !event.repeat && !this.onFoot) {
@@ -394,6 +395,7 @@ export class Player {
   setSpawn(x: number, threeZ: number, threeYaw: number) {
     this.onFoot = false; this.pedestrian.visible = false; this.object.visible = true;
     const mapY = -threeZ;
+    delete this.simulation.suspensionState;delete this.simulation.wheelLoads;delete this.simulation.wheelOffsets;
     Object.assign(this.simulation, createCar(x, mapY, toMapHeading(threeYaw)));
     this.simulation.elevation = undefined;
     this.simulation.airborne = false;
@@ -414,6 +416,7 @@ export class Player {
   restoreSaveState(value: any) {
     if (!value || !value.vehicle || ![value.vehicle.x,value.vehicle.y,value.vehicle.heading].every(Number.isFinite)) throw new Error("Позиция в сохранении некорректна.");
     const v=value.vehicle;
+    delete this.simulation.suspensionState;delete this.simulation.wheelLoads;delete this.simulation.wheelOffsets;
     Object.assign(this.simulation, createCar(v.x,v.y,v.heading));
     if (Number.isFinite(v.speed)) this.simulation.speed=v.speed;
     this.simulation.elevation=undefined; this.simulation.airborne=false; this.simulation.verticalVelocity=0;
@@ -423,14 +426,29 @@ export class Player {
     this.syncPosition(); this.resetPresentationAfterLoad();
   }
 
-  private resetPresentationAfterLoad() { this.object.visible=true; this.pedestrian.visible=this.onFoot; resetChase(this.chase); }
+  private resetPresentationAfterLoad() { delete this.simulation.suspensionState;delete this.simulation.wheelLoads;delete this.simulation.wheelOffsets; this.object.visible=true; this.pedestrian.visible=this.onFoot; resetChase(this.chase); }
 
   get state() {
     return this.simulation;
   }
 
+  getWeaponPose() {
+    const actor=this.onFoot?this.pedestrian:this.object;
+    actor.updateWorldMatrix(true,true);
+    const origin=new THREE.Vector3();
+    if(this.onFoot){
+      const hand=this.pedestrian.getObjectByName('hand_r');
+      if(hand)hand.getWorldPosition(origin);
+      else origin.set(.25,1.15,.35).applyMatrix4(actor.matrixWorld);
+    }else origin.set(0,1.32,1.42).applyMatrix4(actor.matrixWorld);
+    const direction=this.onFoot
+      ? new THREE.Vector3(Math.cos(this.footHeading),0,-Math.sin(this.footHeading))
+      : new THREE.Vector3(0,0,1).applyQuaternion(this.object.quaternion).normalize();
+    return {actor,origin,direction,onFoot:this.onFoot};
+  }
+
   get cameraEye() {
-    return this.onFoot ? { x: this.footX, y: this.footY, ready: true } : (this.chase.ready ? this.chase : null);
+    return this.onFoot ? { x: this.camera.position.x, y: -this.camera.position.z, ready: this.footCameraReady } : (this.chase.ready ? this.chase : null);
   }
 
   update(dt: number) {
@@ -460,8 +478,8 @@ export class Player {
     const elapsed = Math.max(0, Math.min(dt, .05));
     const steps = Math.max(1, Math.ceil(elapsed / (1 / 120)));
     for (let i = 0; i < steps; i++) {
+      stepSuspension(this.simulation, elapsed / steps);
       stepCar(this.simulation, input, elapsed / steps, this.world, scratch);
-      stepVertical(this.simulation, elapsed / steps, () => wheelSupportHeight(this.simulation));
     }
   }
 

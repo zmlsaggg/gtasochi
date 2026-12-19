@@ -1,0 +1,44 @@
+/** Optional browser regression: npm i --no-save --no-package-lock playwright-core @sparticuz/chromium
+ * Start npm run dev first, then node scripts/check-graphics.mjs.
+ * Uses system Chrome via CHROME_PATH when supplied, otherwise the optional bundled Chromium.
+ * Synthetic fixture only: not full-city FPS/GPU profiling and not a deployment validation.
+ */
+import fs from 'node:fs/promises';
+import {chromium} from 'playwright-core';
+let executablePath=process.env.CHROME_PATH,args=['--no-sandbox'];
+if(!executablePath){
+  // The optional package contains its own runtime libraries, including NSS/NSPR.
+  process.env.AWS_EXECUTION_ENV??='AWS_Lambda_nodejs22.x';
+  const {default:bundled}=await import('@sparticuz/chromium');
+  executablePath=await bundled.executablePath();args=bundled.args;
+}
+const browser=await chromium.launch({executablePath,args,headless:true});
+const base=process.env.GRAPHICS_TEST_URL??'http://127.0.0.1:5173';
+const errors=[],requests=[];
+try{
+  const page=await browser.newPage({viewport:{width:1280,height:800}});
+  page.on('pageerror',error=>errors.push(error.message));
+  page.on('console',message=>{if(message.type()==='error')errors.push(message.text());});
+  const collect=request=>requests.push(new URL(request.url()).pathname);
+  page.on('request',collect);
+  await page.goto(base);await page.waitForLoadState('networkidle');page.off('request',collect);
+  const premature=requests.filter(path=>/\/models\/|\/data\/(chunks|city|world-index|heightfield)/.test(path));
+  if(premature.length)throw new Error('Heavy world/model requests before Start: '+premature.join(', '));
+  await page.goto(base+'/tests/browser/architecture-smoke.html');
+  await page.waitForFunction(()=>typeof window.runSmoke==='function');
+  const result=await page.evaluate(()=>window.runSmoke());
+  if(errors.length)throw new Error(errors.join('\n'));
+  await fs.mkdir('.cache/visual',{recursive:true});
+  await page.screenshot({path:'.cache/visual/architecture-smoke.png'});
+  await page.evaluate(()=>window.showActors?.());
+  await page.screenshot({path:'.cache/visual/p2-actors.png'});
+  await page.evaluate(()=>window.showWater?.());
+  await page.screenshot({path:'.cache/visual/p2-water.png'});
+  if(errors.length)throw new Error(errors.join('\n'));
+  const report={scope:'Synthetic geometry/render/visibility regression, not full-city FPS',menuHeavyRequests:premature.length,...result,errors};
+  await fs.writeFile('.cache/visual/architecture-smoke.json',JSON.stringify(report,null,2)+'\n');
+  console.log(JSON.stringify(report,null,2));
+}catch(error){
+  if(errors.length)console.error(errors.join("\n"));
+  throw error;
+}finally{await browser.close();}
