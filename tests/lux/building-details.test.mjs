@@ -36,3 +36,15 @@ test("short footprint edges do not create oversized windows", () => {
     bucket.positions.every(Number.isFinite) && bucket.normals.every(Number.isFinite)
   ));
 });
+
+test("Soviet residential facades receive precast-panel joints while modern facades do not", () => {
+  const soviet = buildBuildingDetailData(apartment, 0, 24, { era: "soviet", seed: 812, levels: 8 });
+  const modern = buildBuildingDetailData(apartment, 0, 24, { era: "modern", seed: 812, levels: 8 });
+  assert.ok(soviet.panel.positions.length > 0);
+  assert.equal(modern.panel.positions.length, 0);
+  assert.equal(soviet.panel.positions.length, soviet.panel.normals.length);
+  assert.ok(soviet.panel.positions.every(Number.isFinite));
+  // Panel joints run vertically through the facade rather than changing the OSM footprint.
+  const ys = soviet.panel.positions.filter((_, index) => index % 3 === 1);
+  assert.ok(Math.max(...ys) - Math.min(...ys) > 20);
+});
