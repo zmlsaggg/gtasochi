@@ -13,7 +13,7 @@ import type { WorldPosition } from "../types";
 import { TerrainBuilder } from "../world/TerrainBuilder";
 import { drapeGeometry } from "../lux/render/terrain-mesh.js";
 import { sanitizePolygonRing } from "../world/polygon-safety.js";
-import { architectureLodCellKey, architectureLodSwitchDistance } from "../render/architecture-lod.js";
+import { ARCHITECTURE_LOD_CELL_SIZE, architectureLodCellKey, architectureLodSwitchDistance } from "../render/architecture-lod.js";
 
 type Point = { x: number; z: number };
 type Feature = {
@@ -629,7 +629,9 @@ export class ChunkManager {
     if(architecture){
       this.architectureBatches.delete(group);
       for(const [cell,levels] of architecture){
-        await this.flushDistanceLevels(group,levels,[0,architectureLodSwitchDistance()],`Architecture cell ${cell}`);
+        const [cellX,cellZ]=cell.split(":").map(Number);
+        const anchor={x:(cellX+0.5)*ARCHITECTURE_LOD_CELL_SIZE,z:(cellZ+0.5)*ARCHITECTURE_LOD_CELL_SIZE};
+        await this.flushDistanceLevels(group,levels,[0,architectureLodSwitchDistance()],`Architecture cell ${cell}`,anchor);
       }
     }
     const trees=this.treeBatches.get(group);
@@ -646,13 +648,14 @@ export class ChunkManager {
       }
     }
   }
-  private async flushDistanceLevels(group:THREE.Group,levels:Map<string,GeometryBatch>[],distances:number[],name:string){
+  private async flushDistanceLevels(group:THREE.Group,levels:Map<string,GeometryBatch>[],distances:number[],name:string,anchor?:{x:number;z:number}){
     const lod=new THREE.LOD();lod.name=name;
     for(let i=0;i<levels.length;i++){
       const level=new THREE.Group();await this.flushBatchesAsync(level,levels[i]);
       lod.addLevel(level,distances[i],.1);
     }
-    const bounds=new THREE.Box3().setFromObject(lod),center=bounds.getCenter(new THREE.Vector3());
+    const bounds=new THREE.Box3().setFromObject(lod),boundsCenter=bounds.getCenter(new THREE.Vector3());
+    const center=anchor?new THREE.Vector3(anchor.x,boundsCenter.y,anchor.z):boundsCenter;
     lod.position.copy(center);for(const level of lod.levels)level.object.position.sub(center);
     group.add(lod);
   }
