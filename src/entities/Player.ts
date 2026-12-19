@@ -1,8 +1,11 @@
 import * as THREE from "three";
+import { CharacterVisual } from "./CharacterVisual";
+import { footVelocity, smoothAngle } from "./foot-motion.js";
 import { touchInput, resetTouchInput } from "../input/TouchControls";
 import { makeCar } from "../lux/render/car.js";
 import { groundAt } from "../lux/world/ground.js";
 import { createCar, stepCar } from "../lux/game/car.js";
+import { wheelSupportHeight } from "../lux/game/suspension.js";
 import { stepVertical } from "../lux/game/vertical.js";
 import { createCarVisual, updateCarVisual } from "../lux/game/carvisual.js";
 import { createChaseCamera, updateChase, resetChase, createBirdCamera, updateBird, zoomBird, restoreUp } from "../lux/game/camera.js";
@@ -35,10 +38,16 @@ export class Player {
   private footHeading = 0;
   private footCameraDistance = 5.2;
   private footCameraActualDistance = 5.2;
-  private footCameraOrbitOffset = 0;
+  private footCameraOrbitOffset = 0; // absolute camera yaw, independent of character facing
+  private footCameraYaw = 0;
+  private footVX = 0;
+  private footVY = 0;
+  private characterVisual: CharacterVisual;
+  private characterLoad: Promise<void> | null = null;
   private footCameraPitch = 0.24;
   private footCameraReady = false;
   private footCameraDragging = false;
+  private footPointerId: number | null = null;
   private lastPointer = { x: 0, y: 0 };
   private footLookTarget = new THREE.Vector3();
   private footCameraTarget = new THREE.Vector3();
@@ -48,6 +57,8 @@ export class Player {
   private visual: any;
   private keys = new Set<string>();
   private sensitivity = 1;
+  private disposed = false;
+  private vehicleAssetStarted = false;
 
   constructor(camera: THREE.PerspectiveCamera, canvas: HTMLCanvasElement) {
     this.camera = camera;
@@ -55,6 +66,7 @@ export class Player {
     this.object = makeCar(0xb72d25);
     this.visual = createCarVisual(this.object);
     this.buildPedestrian();
+    this.characterVisual = new CharacterVisual(this.pedestrian);
     this.chase = createChaseCamera();
     this.bird = createBirdCamera();
 
@@ -211,7 +223,10 @@ export class Player {
       this.footX = exit[0];
       this.footY = exit[1];
       this.footHeading = this.simulation.heading;
-      this.footCameraOrbitOffset = 0;
+      this.footCameraOrbitOffset = this.footHeading;
+      this.footCameraYaw = this.footHeading;
+      this.footVX = this.footVY = 0;
+      this.loadCharacter();
       this.footCameraPitch = 0.24;
       this.footCameraActualDistance = this.footCameraDistance;
       this.footCameraDragging = false;
@@ -251,31 +266,29 @@ export class Player {
     return true;
   }
 
+  private loadCharacter() {
+    if(this.characterLoad)return;
+    this.characterLoad=this.characterVisual.load().catch(error=>{console.warn("Detailed player unavailable; retaining fallback",error);this.characterLoad=null;});
+  }
+
   private updateOnFoot(dt: number) {
-    const forward = touchInput.y + Number(this.keys.has("KeyW") || this.keys.has("ArrowUp")) - Number(this.keys.has("KeyS") || this.keys.has("ArrowDown"));
-    const side = touchInput.x + Number(this.keys.has("KeyD") || this.keys.has("ArrowRight")) - Number(this.keys.has("KeyA") || this.keys.has("ArrowLeft"));
-    const moving = Math.hypot(forward, side) > 0;
-    if (moving) {
-      const speed = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight") || touchInput.handbrake ? 5.0 : 2.7;
-      const length = Math.hypot(forward, side) || 1;
-      const f = forward / length, strafe = side / length;
-      const dx = (Math.cos(this.footHeading) * f + Math.cos(this.footHeading + Math.PI / 2) * strafe) * speed * dt;
-      const dy = (Math.sin(this.footHeading) * f + Math.sin(this.footHeading + Math.PI / 2) * strafe) * speed * dt;
-      const beforeX = this.footX, beforeY = this.footY;
-      if (this.canWalk(this.footX + dx, this.footY)) this.footX += dx;
-      if (this.canWalk(this.footX, this.footY + dy)) this.footY += dy;
-      const actualX = this.footX - beforeX, actualY = this.footY - beforeY;
-      if (Math.hypot(actualX, actualY) > 0.0005) {
-        const wantedHeading = Math.atan2(actualY, actualX);
-        const delta = Math.atan2(Math.sin(wantedHeading - this.footHeading), Math.cos(wantedHeading - this.footHeading));
-        this.footHeading += delta * (1 - Math.exp(-12 * dt));
-        this.walkPhase += dt * (speed > 3 ? 11 : 7);
-      }
-    }
+    dt=Math.max(0,Math.min(dt,.05));
+    const forward=touchInput.y+Number(this.keys.has("KeyW")||this.keys.has("ArrowUp"))-Number(this.keys.has("KeyS")||this.keys.has("ArrowDown"));
+    const side=touchInput.x+Number(this.keys.has("KeyD")||this.keys.has("ArrowRight"))-Number(this.keys.has("KeyA")||this.keys.has("ArrowLeft"));
+    const speed=this.keys.has("ShiftLeft")||this.keys.has("ShiftRight")||touchInput.handbrake?5:2.7;
+    const velocity=footVelocity(this.footVX,this.footVY,forward,side,this.footCameraYaw,speed,dt);
+    this.footVX=velocity.x;this.footVY=velocity.y;
+    const dx=this.footVX*dt,dy=this.footVY*dt;
+    const beforeX=this.footX,beforeY=this.footY;
+    if(this.canWalk(this.footX+dx,this.footY))this.footX+=dx;else this.footVX=0;
+    if(this.canWalk(this.footX,this.footY+dy))this.footY+=dy;else this.footVY=0;
+    const actualX=this.footX-beforeX,actualY=this.footY-beforeY;
+    if(Math.hypot(actualX,actualY)>.0001){this.footHeading=smoothAngle(this.footHeading,Math.atan2(actualY,actualX),10,dt);this.walkPhase+=dt*(speed>3?11:7);}
   }
 
   private updateFootCamera(dt: number) {
-    const yaw = this.footHeading + this.footCameraOrbitOffset;
+    this.footCameraYaw=smoothAngle(this.footCameraYaw,this.footCameraOrbitOffset,14,dt);
+    const yaw = this.footCameraYaw;
     let safeDistance = this.footCameraDistance;
     let camX = this.footX - Math.cos(yaw) * safeDistance;
     let camY = this.footY - Math.sin(yaw) * safeDistance;
@@ -295,7 +308,7 @@ export class Player {
     const ground = groundAt(cameraX, cameraY);
     this.footCameraTarget.set(
       cameraX,
-      ground + 1.15 + this.footCameraActualDistance * Math.tan(this.footCameraPitch),
+      Math.max(ground+.35,groundAt(this.footX,this.footY) + 1.15 + this.footCameraActualDistance * Math.tan(this.footCameraPitch)),
       -cameraY
     );
     this.footLookDesired.set(
@@ -322,7 +335,8 @@ export class Player {
   }
 
   private onFootPointerDown = (event: PointerEvent) => {
-    if (!this.onFoot || (event.pointerType === "mouse" && event.button !== 0)) return;
+    if (!this.onFoot || this.footPointerId !== null || (event.pointerType === "mouse" && event.button !== 0)) return;
+    this.footPointerId = event.pointerId;
     this.footCameraDragging = true;
     this.lastPointer.x = event.clientX;
     this.lastPointer.y = event.clientY;
@@ -331,17 +345,19 @@ export class Player {
   };
 
   private onFootPointerMove = (event: PointerEvent) => {
-    if (!this.onFoot || !this.footCameraDragging) return;
+    if (!this.onFoot || !this.footCameraDragging || this.footPointerId !== event.pointerId) return;
     const dx = event.clientX - this.lastPointer.x;
     const dy = event.clientY - this.lastPointer.y;
     this.lastPointer.x = event.clientX;
     this.lastPointer.y = event.clientY;
-    this.footCameraOrbitOffset -= dx * 0.006 * this.sensitivity;
-    this.footCameraPitch = THREE.MathUtils.clamp(this.footCameraPitch + dy * 0.0035, 0.08, 0.56);
+    this.footCameraOrbitOffset -= THREE.MathUtils.clamp(dx,-100,100) * 0.002 * this.sensitivity;
+    this.footCameraPitch = THREE.MathUtils.clamp(this.footCameraPitch + THREE.MathUtils.clamp(dy,-100,100) * 0.0018 * this.sensitivity, 0.08, 0.56);
     event.preventDefault();
   };
 
   private onFootPointerUp = (event: PointerEvent) => {
+    if(this.footPointerId!==event.pointerId)return;
+    this.footPointerId=null;
     this.footCameraDragging = false;
     try {
       if (this.canvas.hasPointerCapture(event.pointerId)) this.canvas.releasePointerCapture(event.pointerId);
@@ -353,6 +369,8 @@ export class Player {
   };
 
   private clearKeys = () => {
+    this.footVX=this.footVY=0;
+    this.footPointerId=null;
     this.keys.clear();
     this.footCameraDragging = false;
   };
@@ -367,6 +385,10 @@ export class Player {
 
   setWorld(world: CollisionWorld) {
     this.world = world;
+    if(!this.vehicleAssetStarted){
+      this.vehicleAssetStarted=true;
+      void import('../render/VehicleAsset').then(({installVehicleAsset})=>installVehicleAsset(this.object,()=>this.disposed)).catch(error=>console.warn('Detailed car unavailable; keeping procedural model',error));
+    }
   }
 
   setSpawn(x: number, threeZ: number, threeYaw: number) {
@@ -381,7 +403,7 @@ export class Player {
     resetChase(this.chase);
   }
 
-  clearInput() { this.keys.clear(); resetTouchInput(); }
+  clearInput() { this.keys.clear(); resetTouchInput(); this.footVX=this.footVY=0; this.footCameraDragging=false; this.footPointerId=null; }
 
   saveState() {
     return this.onFoot
@@ -396,7 +418,7 @@ export class Player {
     if (Number.isFinite(v.speed)) this.simulation.speed=v.speed;
     this.simulation.elevation=undefined; this.simulation.airborne=false; this.simulation.verticalVelocity=0;
     if (value.mode==="foot" && Number.isFinite(value.footX) && Number.isFinite(value.footY)) {
-      this.onFoot=true; this.footX=value.footX; this.footY=value.footY; this.footHeading=Number.isFinite(value.footHeading)?value.footHeading:v.heading; this.footCameraReady=false;
+      this.onFoot=true; this.footX=value.footX; this.footY=value.footY; this.footHeading=Number.isFinite(value.footHeading)?value.footHeading:v.heading; this.footCameraOrbitOffset=this.footCameraYaw=this.footHeading;this.footVX=this.footVY=0;this.loadCharacter(); this.footCameraReady=false;
     } else { this.onFoot=false; }
     this.syncPosition(); this.resetPresentationAfterLoad();
   }
@@ -439,7 +461,7 @@ export class Player {
     const steps = Math.max(1, Math.ceil(elapsed / (1 / 120)));
     for (let i = 0; i < steps; i++) {
       stepCar(this.simulation, input, elapsed / steps, this.world, scratch);
-      stepVertical(this.simulation, elapsed / steps);
+      stepVertical(this.simulation, elapsed / steps, () => wheelSupportHeight(this.simulation));
     }
   }
 
@@ -450,7 +472,8 @@ export class Player {
       updateCarVisual(this.visual, this.simulation, dt);
       const h = groundAt(this.footX, this.footY);
       this.pedestrian.position.set(this.footX, h, -this.footY);
-      this.pedestrian.rotation.y = this.footHeading + Math.PI / 2;
+      this.pedestrian.rotation.y = Math.PI / 2 + this.footHeading;
+      this.characterVisual.update(dt,Math.hypot(this.footVX,this.footVY));
       const swing = Math.sin(this.walkPhase) * (this.keys.size || Math.hypot(touchInput.x,touchInput.y)>.05 ? 0.48 : 0.04);
       for (const part of this.pedestrian.children) {
         if (part.name === "leftLeg" || part.name === "rightArm") part.rotation.x = swing;
@@ -497,6 +520,9 @@ export class Player {
     removeEventListener("keyup", this.onKeyUp);
     removeEventListener("blur", this.clearKeys);
     removeEventListener("wheel", this.onWheel);
+    this.disposed = true;
+    this.object.userData.disposeImportedVehicle?.();
+    this.characterVisual.dispose();
     this.canvas.removeEventListener("pointerdown", this.onFootPointerDown);
     this.canvas.removeEventListener("pointermove", this.onFootPointerMove);
     this.canvas.removeEventListener("pointerup", this.onFootPointerUp);

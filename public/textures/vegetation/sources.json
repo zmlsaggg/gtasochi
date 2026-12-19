@@ -1,0 +1,24 @@
+{
+  "license": "CC0-1.0",
+  "originals": [
+    "https://polyhaven.com/a/tree_small_02",
+    "https://polyhaven.com/a/fir_tree_01"
+  ],
+  "files": [
+    {
+      "file": "broadleaf-bough.webp",
+      "source": "https://github.com/gcojocaru/sedan-drive/blob/main/textures/broadleaf-bough.webp",
+      "sha256": "afd471525ff4467f73b28e4506c9bb5a619ab645af7fb2999927c6dae708c1d9"
+    },
+    {
+      "file": "fir-bough.webp",
+      "source": "https://github.com/gcojocaru/sedan-drive/blob/main/textures/fir-bough.webp",
+      "sha256": "27dadc6b5c02c9a3b9b05885b5a4426f39c12e46d4bddb17526e88f398b5f8a8"
+    },
+    {
+      "file": "tree-bark.jpg",
+      "source": "https://github.com/gcojocaru/sedan-drive/blob/main/textures/tree-bark.jpg",
+      "sha256": "d8a728114dc642e1a72b59bcb5e80534f796e1e34158bc8bedaafbe59aa53e4c"
+    }
+  ]
+}

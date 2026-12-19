@@ -9,9 +9,9 @@ export const waterMaterial = new THREE.MeshPhysicalMaterial({
 });
 waterMaterial.onBeforeCompile = shader => {
   shader.uniforms.waterTime = time;
-  shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 waterWorld;')
-    .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nwaterWorld=(modelMatrix*vec4(transformed,1.)).xyz;');
-  shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform float waterTime; varying vec3 waterWorld;')
+  shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 waterWorld; attribute float shoreDistance; varying float waterShore;')
+    .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nwaterWorld=(modelMatrix*vec4(transformed,1.)).xyz;waterShore=shoreDistance;');
+  shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform float waterTime; varying vec3 waterWorld; varying float waterShore; attribute float shoreDistance; varying float waterShore;')
     .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       vec2 p=waterWorld.xz;
       vec2 slope=vec2(cos(p.x*.7+p.y*.34+waterTime*.9)*.065+cos(p.x*2.1-p.y*1.5-waterTime*1.3)*.024,
@@ -25,8 +25,14 @@ waterMaterial.onBeforeCompile = shader => {
     `)
     .replace('#include <opaque_fragment>', `
       float fresnel=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),4.);
-      diffuseColor.a=mix(.36,.86,fresnel);
+      // OSM shoreline distance is an artistic depth proxy, not measured bathymetry.
+      float offshore=smoothstep(0.,24.,waterShore);
+      float surge=sin(waterWorld.x*.11+waterWorld.z*.08+waterTime*.8)*.35;
+      float foam=(1.-smoothstep(.15,1.3,max(0.,waterShore+surge)))*(.45+.2*sin(waterTime*1.5+waterWorld.x*.7));
+      outgoingLight=mix(outgoingLight*mix(vec3(1.12,1.12,1.),vec3(.44,.68,.8),offshore),vec3(.84,.92,.9),foam);
+      diffuseColor.a=mix(mix(.18,.55,offshore),.88,fresnel);
+      diffuseColor.a=max(diffuseColor.a,foam*.7);
       #include <opaque_fragment>`);
 };
-waterMaterial.customProgramCacheKey = () => 'gts-coastal-water-v1';
+waterMaterial.customProgramCacheKey = () => 'gts-coastal-water-v2';
 export function updateWater(seconds: number) { time.value = seconds; }

@@ -1,0 +1,9 @@
+{
+  "file": "skoda-octavia.glb",
+  "author": "tonielpro520 (listing); model node credit: Mihai Candrea",
+  "license": "CC-BY-4.0",
+  "source": "https://sketchfab.com/3d-models/2000-skoda-octavia-892e152237fa4e8bbeb6afb20169f0c2",
+  "mirror": "https://github.com/gcojocaru/sedan-drive/blob/main/models/skoda-octavia.glb",
+  "sha256": "a556b31c88495ab6c76c75c1182474e70bafebed089120fee90407b242fe6a1e",
+  "changes": "File unchanged; runtime normalization, batching, material tuning, wheel pivot mapping."
+}

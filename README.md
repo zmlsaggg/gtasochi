@@ -107,3 +107,21 @@ The city keeps its real OSM geometry and streamed terrain, with a richer materia
 - Desktop rendering adds a restrained bloom pass and quality-scaled sun shadow maps; the mobile renderer avoids the extra post-processing pass.
 
 This is an adaptation of rendering techniques, not a replacement of Sochi's world, vehicle simulation or chunk streamer with Strada's fixed-route engine.
+
+## Hero character and walking-camera pass
+
+A local CC0 Quaternius skinned player replaces the primitive fallback after the first vehicle exit (also when restoring an on-foot save). It has face/body textures, normal/roughness maps and blended idle/walk/sprint animations. Only this hero gets the imported model; crowds remain instanced. The three retained rotation-only clips are ~202 KB; the entire model/texture/animation set is ~1.3 MB. A 40k-triangle guard rejects oversized replacements. Existing primitives remain visible until loading succeeds; an asset failure does not stop gameplay. Attribution, hashes and limitations are documented in THIRD_PARTY_NOTICES.md.
+
+Walking now uses camera-relative movement with an independent facing angle, smooth acceleration/deceleration and preserved analog joystick magnitude. Strafing no longer feeds character rotation back into the movement basis and camera. Base horizontal look sensitivity drops from .006 to .002 rad/pixel, vertical from .0035 to .0018 (both respect the user's multiplier); camera yaw is smoothed independently. Pitch remains clamped and terrain/building camera obstruction handling is retained. Multi-pointer capture is isolated to the active look pointer.
+
+Build/Node validation includes local texture dependencies, download/triangle budgets, skeleton parsing, animation-track binding, constant strafe direction, diagonal/analog speed limits, damping and shortest-path angle interpolation. Full-world/mobile visual verification and frame-time profiling remain outstanding. This pass does not replace the whole city's vehicles/people, add four-wheel suspension, or claim photorealism.
+
+### Player car, wheel support, coast and vegetation
+
+- The player's car lazily loads one attributed CC BY 4.0 Skoda Octavia (~4.34 MB, 51,136 triangles, embedded textures) after the game world is installed, **not in the start menu**. Failure keeps the procedural fallback. Traffic/police do not acquire a copy of the detailed model. Geometry is grouped by material/body/wheel; existing steer/spin pivots remain active. The collision hull is still the existing gameplay car hull, not a triangle collider.
+- Four terrain/deck samples replace the single centre sample for player support; bounded damped wheel offsets add visual suspension. This is not a four-wheel rigid-body, tyre-load or raycast spring-force simulation.
+- OSM coastline strips carry a shoreline-distance attribute for shallow/deep colour, transparency and a cheap animated foam edge. This is an artistic depth proxy, **not bathymetry, depth-buffer refraction or screen-space reflections**. Inland water keeps a constant deep-water proxy.
+- Mapped trees use shared CC0 photographic cutout textures and geometry instead of multiple per-tree spheres/branches. Foliage is material-batched per streamed chunk with three-card / one-card distance LOD (100 m from chunk centre); positions and sizes remain map-driven. No texture/model downloads happen before Start.
+- `npm test` additionally checks vehicle geometry/pivots, licensing/hashes/asset budgets, four-wheel support and damped springs. Node asset tests deliberately skip browser image decoding; these checks do not establish full-city FPS, shader correctness on phones, or photorealism.
+
+Remaining audit work: imported crowds/fleet with measured LOD budgets, a fully dressed coherent street block, physically based wheel loads, depth-aware reflections/refraction, richer environmental SFX, and reproducible full-city/mobile GPU profiling. Current changes are incremental improvements, not completion of every direction or GTA-level fidelity. Background music was not changed.
