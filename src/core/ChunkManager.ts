@@ -6,6 +6,7 @@ import { retailDetails, bridgeDetails, parkBench } from "../world/MapDetails";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { AssetFactory } from "./AssetFactory";
 import { getPBRTextureLibrary, type PBRTextureLibrary, type PBRTexturePair } from "../render/PBRTextureLibrary";
+import { buildBuildingDetailData } from "../render/BuildingDetails.js";
 import type { WorldPosition } from "../types";
 import { TerrainBuilder } from "../world/TerrainBuilder";
 import { drapeGeometry } from "../lux/render/terrain-mesh.js";
@@ -40,6 +41,46 @@ const roadMaterial = new THREE.MeshStandardMaterial({ map: AssetFactory.asphalt(
 const dirtRoadMaterial = new THREE.MeshStandardMaterial({ color: 0x81735d, roughness: 1 });
 const roadMarking = new THREE.MeshBasicMaterial({ color: 0xe6dfc9, side: THREE.DoubleSide });
 const curbMaterial = new THREE.MeshStandardMaterial({ color: 0x777b76, roughness: 0.95 });
+const buildingDetailMaterials = {
+  glass: new THREE.MeshPhysicalMaterial({
+    color: 0x456b7a, metalness: 0.18, roughness: 0.16,
+    clearcoat: 0.9, clearcoatRoughness: 0.12, side: THREE.DoubleSide
+  }),
+  litGlass: new THREE.MeshPhysicalMaterial({
+    color: 0x71624a, emissive: 0xffb86a, emissiveIntensity: 0.02,
+    metalness: 0.04, roughness: 0.22, clearcoat: 0.72, side: THREE.DoubleSide
+  }),
+  frame: new THREE.MeshStandardMaterial({ color: 0xb7b8b2, roughness: 0.78, side: THREE.DoubleSide }),
+  balcony: new THREE.MeshStandardMaterial({ color: 0x9a9b91, roughness: 0.92, side: THREE.DoubleSide }),
+  rail: new THREE.MeshStandardMaterial({ color: 0x303a3d, metalness: 0.62, roughness: 0.43, side: THREE.DoubleSide }),
+  roof: new THREE.MeshStandardMaterial({ color: 0x565e5e, metalness: 0.34, roughness: 0.68, side: THREE.DoubleSide })
+};
+
+export function setBuildingDetailLighting(hours: number) {
+  const night = hours < 5 ? 1 : hours < 7 ? 1 - (hours - 5) / 2 :
+    hours < 17.5 ? 0 : hours < 21 ? (hours - 17.5) / 3.5 : 1;
+  buildingDetailMaterials.litGlass.emissiveIntensity = 0.02 + night * 1.15;
+  buildingDetailMaterials.glass.envMapIntensity = 0.8 + night * 0.15;
+}
+
+function makeBuildingDetailMesh(
+  positions: Float32Array,
+  normals: Float32Array,
+  material: THREE.Material,
+  name: string
+) {
+  if (!positions.length) return null;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = name;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
 type BuildingEra = "soviet" | "modern" | "historic";
 const facadePalettes: Record<BuildingEra, [string,string][]> = {
   soviet: [["#b9b6a8","#888b82"],["#c1bba9","#8e8d82"],["#a9b0a7","#777f7b"],["#c6bda8","#989184"]],
@@ -669,20 +710,63 @@ export class ChunkManager {
     trunk.position.set(point.x, ground + trunkHeight / 2, point.z);
     tree.add(trunk);
 
-    const foliage = treeMaterials[seed % treeMaterials.length];
     if (broadleaf) {
-      const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(height * 0.29, 1), foliage);
-      crown.position.set(point.x, ground + trunkHeight + height * 0.2, point.z);
-      crown.scale.set(1, 0.9, 1);
-      tree.add(crown);
-      const side = new THREE.Mesh(new THREE.IcosahedronGeometry(height * 0.2, 1), foliage);
-      side.position.set(point.x + height * 0.16, ground + trunkHeight + height * 0.08, point.z + height * 0.08);
-      tree.add(side);
+      // Rounded, overlapping leaf masses give broadleaf species an organic canopy silhouette.
+      const clusters = [
+        [0, 0.34, 0, 0.24, 0.25, 0.23],
+        [-0.19, 0.2, 0.08, 0.18, 0.19, 0.18],
+        [0.2, 0.19, -0.07, 0.2, 0.2, 0.19],
+        [-0.08, 0.13, -0.2, 0.18, 0.18, 0.18],
+        [0.09, 0.13, 0.2, 0.19, 0.18, 0.19],
+        [0, 0.02, 0.02, 0.2, 0.17, 0.2]
+      ];
+      clusters.forEach(([ox, oy, oz, sx, sy, sz], index) => {
+        const foliage = treeMaterials[(seed + index) % treeMaterials.length];
+        const crown = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), foliage);
+        crown.position.set(
+          point.x + ox * height,
+          ground + trunkHeight + oy * height,
+          point.z + oz * height
+        );
+        crown.scale.set(sx * height * 1.9, sy * height * 1.9, sz * height * 1.9);
+        crown.castShadow = true;
+        crown.receiveShadow = true;
+        tree.add(crown);
+      });
+      // Branches break the old single-cylinder silhouette without changing the map anchor.
+      for (let branch = 0; branch < 4; branch++) {
+        const angle = branch * Math.PI * 0.5 + (seed % 19) * 0.07;
+        const start = new THREE.Vector3(point.x, ground + trunkHeight * 0.58, point.z);
+        const end = new THREE.Vector3(
+          point.x + Math.cos(angle) * height * 0.23,
+          ground + trunkHeight + height * 0.17,
+          point.z + Math.sin(angle) * height * 0.23
+        );
+        const direction = end.clone().sub(start);
+        const branchMesh = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.035, 0.085, direction.length(), 7),
+          trunkMaterial
+        );
+        branchMesh.position.copy(start).add(end).multiplyScalar(0.5);
+        branchMesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.normalize());
+        tree.add(branchMesh);
+      }
     } else {
-      for (let layer = 0; layer < 3; layer++) {
-        const radius = height * (0.23 - layer * 0.045);
-        const cone = new THREE.Mesh(new THREE.ConeGeometry(radius, height * 0.43, 8), foliage);
-        cone.position.set(point.x, ground + trunkHeight + height * (0.17 + layer * 0.22), point.z);
+      // More articulated evergreen tiers with a higher segment count and irregular offsets.
+      const tiers = 4;
+      for (let layer = 0; layer < tiers; layer++) {
+        const t = layer / tiers;
+        const radius = height * (0.265 - t * 0.052);
+        const tierHeight = height * (0.38 + (seed % 5) * 0.008);
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(radius, tierHeight, 16, 2), treeMaterials[(seed + layer) % treeMaterials.length]);
+        cone.position.set(
+          point.x + Math.sin(seed * 0.13 + layer) * height * 0.012,
+          ground + trunkHeight + height * (0.12 + layer * 0.19),
+          point.z + Math.cos(seed * 0.17 + layer) * height * 0.012
+        );
+        cone.rotation.y = seed * 0.11 + layer * 0.23;
+        cone.castShadow = true;
+        cone.receiveShadow = true;
         tree.add(cone);
       }
     }
@@ -814,8 +898,12 @@ export class ChunkManager {
         base = Math.min(base, height);
         top = Math.max(top, height);
       }
+      const tags = feature.tags ?? {};
+      const taggedLevels = Number(tags["building:levels"] ?? tags["building:levels:underground"] ?? 0);
+      const baseHeight = Number(feature.height ?? (taggedLevels > 0 ? taggedLevels * 3.05 : 9));
+      const buildingHeight = Math.max(3, baseHeight + Math.max(0, top - base));
       const geometry = new THREE.ExtrudeGeometry(shape, {
-        depth: (feature.height ?? 9) + Math.max(0, top - base),
+        depth: buildingHeight,
         bevelEnabled: false,
         curveSegments: 1
       });
@@ -831,9 +919,27 @@ export class ChunkManager {
       mesh.position.y = base;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
-      const details = retailDetails(points, feature.tags ?? {}, feature.name ?? "", base, feature.height ?? 9);
-      if (!details) return mesh;
-      const building = new THREE.Group(); building.add(mesh, details); return building;
+
+      const building = new THREE.Group();
+      building.add(mesh);
+      const detailData = buildBuildingDetailData(points, base, buildingHeight, {
+        era,
+        seed,
+        levels: taggedLevels,
+        balconies: tags.balcony !== "no" && tags.balcony !== "false"
+      });
+      for (const [part, data] of Object.entries(detailData)) {
+        const detailMesh = makeBuildingDetailMesh(
+          data.positions,
+          data.normals,
+          buildingDetailMaterials[part as keyof typeof buildingDetailMaterials],
+          `Building ${feature.id} ${part}`
+        );
+        if (detailMesh) building.add(detailMesh);
+      }
+      const retail = retailDetails(points, tags, feature.name ?? "", base, buildingHeight);
+      if (retail) building.add(retail);
+      return building;
     }
 
     const geometry = new THREE.ShapeGeometry(shape);
