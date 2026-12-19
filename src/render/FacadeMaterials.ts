@@ -60,7 +60,7 @@ export function createFacadeMaterial(
     sharedMaps.set(cacheKey, maps);
   }
 
-  const emissiveMap = textureFromPixels(
+  const emissiveMap = surfaceNormalMap ? null : textureFromPixels(
     derived.emissive, source.width, source.height, THREE.SRGBColorSpace, baseMap
   );
   const normalMap = surfaceNormalMap ? surfaceNormalMap.clone() : maps.normal;
@@ -78,7 +78,7 @@ export function createFacadeMaterial(
     metalness,
     emissive: new THREE.Color(0xffffff),
     emissiveMap,
-    emissiveIntensity: .025,
+    emissiveIntensity: surfaceNormalMap ? 0 : .025,
     clearcoat: era === "modern" ? .28 : .08,
     clearcoatRoughness: era === "modern" ? .24 : .52
   });

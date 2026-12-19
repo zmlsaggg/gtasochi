@@ -10,7 +10,7 @@ import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { Atmosphere } from "./Atmosphere";
 import { benchColliders, railColliders } from "../world/map-style.js";
 import { SkidMarks } from "../game/SkidMarks";
-import { ChunkManager } from "./ChunkManager";
+import { ChunkManager, setBuildingDetailLighting } from "./ChunkManager";
 import { TerrainBuilder } from "../world/TerrainBuilder";
 import { Player } from "../entities/Player";
 import { buildWorldAsync } from "../lux/world/model.js";
@@ -374,6 +374,7 @@ export class Engine {
     if (this.renderBudget.record(rawDelta)) this.setGraphicsQuality(this.quality);
     this.gameHours = (this.gameHours + dt / 60) % 24;
     setFacadeLighting(this.gameHours);
+    setBuildingDetailLighting(this.gameHours);
     this.clockSeconds += dt;
 
     // 1. Player and vertical support use the shared road/terrain collision model.
