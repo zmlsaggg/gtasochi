@@ -13,9 +13,11 @@ const WEAPONS:WeaponDef[]=[
   {name:"Дробовик",kind:"firearm",rate:.68,range:48,damage:42,url:"https://models.vinish.dev/weapons/pump-shotgun.glb"}
 ];
 
+export type WeaponPose={actor:THREE.Object3D;origin:THREE.Vector3;direction:THREE.Vector3;onFoot:boolean};
+
 export class WeaponSystem {
   private scene:THREE.Scene;
-  private vehicle:THREE.Group;
+  private getPose:()=>WeaponPose;
   private mount:THREE.Group;
   private wheel:HTMLElement;
   private slot:HTMLElement;
@@ -29,11 +31,12 @@ export class WeaponSystem {
   private raycaster=new THREE.Raycaster();
   private loader=new GLTFLoader();
   private audio:AudioContext|null=null;
+  private disposed=false;
   private soundPlayers=new Map<number,HTMLAudioElement>();
 
-  constructor(scene:THREE.Scene,vehicle:THREE.Group,onShot:(origin:THREE.Vector3,direction:THREE.Vector3,range:number,kind:"melee"|"firearm")=>number){
-    this.scene=scene;this.vehicle=vehicle;this.onShot=onShot;
-    this.mount=new THREE.Group();this.mount.position.set(0,1.32,1.42);vehicle.add(this.mount);
+  constructor(scene:THREE.Scene,getPose:()=>WeaponPose,onShot:(origin:THREE.Vector3,direction:THREE.Vector3,range:number,kind:"melee"|"firearm")=>number){
+    this.scene=scene;this.getPose=getPose;this.onShot=onShot;
+    this.mount=new THREE.Group();scene.add(this.mount);
     this.flash=new THREE.PointLight(0xffc46a,0,8,2);this.flash.position.set(0,.1,1.1);this.mount.add(this.flash);
     this.wheel=document.createElement("div");this.wheel.className="gts-weapon-wheel";
     this.wheel.innerHTML='<div class="gts-weapon-title">ВЫБОР ОРУЖИЯ</div><div class="gts-weapon-slots"></div><div class="gts-weapon-hint">1–8 · КОЛЁСИКО · ЛКМ — ИСПОЛЬЗОВАТЬ</div>';
@@ -41,6 +44,7 @@ export class WeaponSystem {
     this.slot=this.wheel.querySelector(".gts-weapon-slots")!;
     this.renderWheel();
     this.buildMelee();
+    this.syncPose();
     addEventListener("keydown",this.onKey);
     addEventListener("mousedown",this.onMouse);
     addEventListener("wheel",this.onWheel,{passive:false});
@@ -71,12 +75,13 @@ export class WeaponSystem {
     const def=WEAPONS[index];if(!def.url||this.models.has(index))return;
     try{
       const gltf=await this.loader.loadAsync(def.url);
+      if(this.disposed){this.disposeModel(gltf.scene);return;}
       const model=gltf.scene;model.scale.setScalar(index===3?2.7:index===4?2.4:index===5?2.2:2.15);
       model.rotation.set(0,0,0);model.position.set(0,-.08,.12);
       model.traverse(o=>{if(o instanceof THREE.Mesh){o.castShadow=false;o.receiveShadow=false;}});
       this.models.set(index,model);
       if(this.selected===index)this.showSelected();
-    }catch(error){console.warn("Weapon model could not be loaded; using lightweight fallback",error);this.models.set(index,this.makeFallback(index));if(this.selected===index)this.showSelected();}
+    }catch(error){if(this.disposed)return;console.warn("Weapon model could not be loaded; using lightweight fallback",error);this.models.set(index,this.makeFallback(index));if(this.selected===index)this.showSelected();}
   }
 
   private makeFallback(index:number){
@@ -146,14 +151,22 @@ export class WeaponSystem {
   }
   private fire(){
     if(this.cooldown>0)return;
+    const pose=this.syncPose();
     const weapon=WEAPONS[this.selected];this.cooldown=weapon.rate;
     if(weapon.kind==="firearm"){this.sound(this.selected);this.flash.intensity=3.5;}
-    const origin=new THREE.Vector3();this.mount.getWorldPosition(origin);
-    const direction=new THREE.Vector3(0,0,1).applyQuaternion(this.vehicle.quaternion).normalize();
+    const origin=this.mount.localToWorld(new THREE.Vector3(0,0,weapon.kind==="firearm"?.65:.15));
+    const direction=pose.direction.clone().normalize();
     this.raycaster.set(origin,direction);
     this.raycaster.far=weapon.range;
-    const intersections=this.raycaster.intersectObjects(this.scene.children.filter(child=>child!==this.vehicle),true);
-    const firstHit=intersections.find(hit=>hit.distance>.8);
+    const targets:THREE.Object3D[]=[];
+    this.scene.updateMatrixWorld(true);
+    this.scene.traverseVisible(object=>{
+      if(!(object instanceof THREE.Mesh))return;
+      for(let parent:THREE.Object3D|null=object;parent;parent=parent.parent)if(parent===pose.actor||parent===this.mount)return;
+      targets.push(object);
+    });
+    const intersections=this.raycaster.intersectObjects(targets,false);
+    const firstHit=intersections.find(hit=>hit.distance>.03);
     const effectiveRange=firstHit?.distance??weapon.range;
     const hits=this.onShot(origin,direction,effectiveRange,weapon.kind);
     if(hits>0){const hitSound=new Audio("https://sfxmint.com/dl/hitmarker-01.mp3");hitSound.volume=.45;void hitSound.play().catch(()=>{});}
@@ -163,14 +176,37 @@ export class WeaponSystem {
     const line=new THREE.Line(geometry,material);this.scene.add(line);this.tracers.push({line,life:.075});
   }
 
+  private syncPose(){
+    const pose=this.getPose();
+    this.mount.position.copy(pose.origin);
+    this.mount.quaternion.setFromUnitVectors(new THREE.Vector3(0,0,1),pose.direction.clone().normalize());
+    this.mount.updateMatrixWorld(true);
+    this.mount.userData.mode=pose.onFoot?'foot':'vehicle';
+    return pose;
+  }
+
   update(dt:number){
+    this.syncPose();
     this.cooldown=Math.max(0,this.cooldown-dt);this.flash.intensity=Math.max(0,this.flash.intensity-dt*30);
     for(let i=this.tracers.length-1;i>=0;i--){const item=this.tracers[i];item.life-=dt;if(item.life<=0){this.scene.remove(item.line);item.line.geometry.dispose();(item.line.material as THREE.Material).dispose();this.tracers.splice(i,1);}}
   }
 
+  private disposeModel(root:THREE.Object3D){
+    const geometries=new Set<THREE.BufferGeometry>(),materials=new Set<THREE.Material>(),textures=new Set<THREE.Texture>();
+    root.traverse(o=>{if(o instanceof THREE.Mesh){geometries.add(o.geometry);for(const m of Array.isArray(o.material)?o.material:[o.material])materials.add(m);}});
+    for(const g of geometries)g.dispose();
+    for(const m of materials){for(const value of Object.values(m))if(value instanceof THREE.Texture)textures.add(value);m.dispose();}
+    for(const texture of textures)texture.dispose();
+  }
+
   destroy(){
+    this.disposed=true;
+    if(this.wheelTimer)clearTimeout(this.wheelTimer);
+    for(const player of this.soundPlayers.values())player.pause();
+    this.soundPlayers.clear();void this.audio?.close().catch(()=>{});
+    const resources=new THREE.Group();for(const model of this.models.values())resources.add(model);this.disposeModel(resources);this.models.clear();
     removeEventListener("keydown",this.onKey);removeEventListener("mousedown",this.onMouse);removeEventListener("wheel",this.onWheel);
-    this.vehicle.remove(this.mount);this.wheel.remove();
+    this.mount.removeFromParent();this.wheel.remove();
     for(const item of this.tracers){this.scene.remove(item.line);item.line.geometry.dispose();(item.line.material as THREE.Material).dispose();}
     this.tracers=[];
   }

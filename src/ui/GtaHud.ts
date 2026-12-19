@@ -42,7 +42,7 @@ export class GtaHud {
     this.population = root.querySelector("#population")!;
     this.street = root.querySelector("#street-name")!;
     this.money = document.createElement("div"); this.money.className = "gts-money"; this.money.textContent = "$250"; root.append(this.money);
-    this.walletHint = document.createElement("div"); this.walletHint.className = "gts-wallet-hint"; this.walletHint.textContent = "E · ПОДОБРАТЬ КОШЕЛЁК"; root.append(this.walletHint);
+    this.walletHint = document.createElement("div"); this.walletHint.className = "gts-wallet-hint"; this.walletHint.textContent = "F · ПОДОБРАТЬ КОШЕЛЁК"; root.append(this.walletHint);
 
     this.tutorial = document.createElement("aside");
     this.tutorial.className = "gts-tutorial";
@@ -221,7 +221,7 @@ export class GtaHud {
     this.coords.textContent = `${latitude.toFixed(4)}° N  ${longitude.toFixed(4)}° E`;
     this.speed.textContent = String(position.speedKmh);
     this.money.textContent = `${Math.max(0, position.cash ?? 0).toLocaleString("ru-RU")}`;
-    this.walletHint.textContent = position.nearbyWallet ? "E · PICK UP WALLET" : position.isOnFoot && position.nearVehicle ? "E · ENTER VEHICLE · DRAG MOUSE TO LOOK" : position.isOnFoot ? "WASD · WALK  /  SHIFT · RUN  /  DRAG MOUSE TO LOOK" : "E · EXIT VEHICLE";
+    this.walletHint.textContent = position.nearbyWallet ? "F · PICK UP WALLET" : position.isOnFoot && position.nearVehicle ? "E · ENTER VEHICLE · DRAG MOUSE TO LOOK" : position.isOnFoot ? "WASD · WALK  /  SHIFT · RUN  /  DRAG MOUSE TO LOOK" : "E · EXIT VEHICLE";
     this.walletHint.classList.toggle("visible", !!position.nearbyWallet || !!position.isOnFoot);
     this.wanted.textContent = "★".repeat(position.stars) + "☆".repeat(5 - position.stars);
     this.wantedMessage.textContent = position.message;

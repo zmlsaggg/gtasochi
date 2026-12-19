@@ -43,8 +43,6 @@ const EMERGENCY_BRAKE = 7
 /** Metres at which traffic hears a siren, and how long it keeps its head down afterwards. */
 const SIREN_RANGE = 34
 const SIREN_HOLD = 2.4
-/** Metres from the camera within which a car is hidden rather than drawn across the lens. */
-const LENS_RADIUS = 4.8
 
 function mulberry(seed) {
   return () => {
@@ -266,13 +264,12 @@ export function createTraffic(world, scene, signals, options = {}) {
     }
   }
 
-  function render(eye) {
+  function render(overrides=null) {
     for (let i = 0; i < cars.length; i++) {
       const car = cars[i]
       const x = car.x + car.ox, y = car.y + car.oy
-      const hide = eye && (x - eye.x) ** 2 + (y - eye.y) ** 2 < LENS_RADIUS ** 2
       car.elevation = (car.edge.bridge || car.junction?.edge.bridge) ? surfaceHeight(x, -y) : groundHeight(x, -y)
-      fleet.setAt(i, hide ? 1e6 : x, hide ? 1e6 : -y, car.face + car.spin + Math.PI / 2, car.paint, car.elevation)
+      fleet.setAt(i, overrides?.has?.(i)?1e6:x, overrides?.has?.(i)?1e6:-y, car.face + car.spin + Math.PI / 2, car.paint, car.elevation)
     }
   }
 

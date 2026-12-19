@@ -1,0 +1,78 @@
+{
+  "license": "MIT",
+  "author": "Leonxlnx and Strada contributors",
+  "repository": "https://github.com/Leonxlnx/Strada",
+  "commit": "49c6e860c5370dbeac152e8b1a59f57cb88c219a",
+  "inputs": [
+    {
+      "path": "public/models/villages.bin",
+      "sha256": "d46d738caac60fa6aab72e34e0899029ce012bd4fdf4133354dffb6ef2158e3e"
+    },
+    {
+      "path": "public/surface/villages.webp",
+      "sha256": "e3f1cf8948f5d4700aa2ecf4d8207fd64d76716172f99842e0ebad53d4cf240c"
+    }
+  ],
+  "changes": "Six authored architecture variants converted from SER1 to GLB, coordinate conversion, explicit near/far nodes, linear vertex colours, Italian sign tiles replaced with plaster, shared 1536px RGB atlas. Runtime uses standard lighting with adapted atlas addressing. No Strada music or physics copied.",
+  "files": [
+    {
+      "file": "luna.glb",
+      "triangles": [
+        2530,
+        227
+      ],
+      "bytes": 285960,
+      "sha256": "051574a06152b7dd82443314fd620f5ca967cfe1b7a42fe8d8727ae8752e5cd3"
+    },
+    {
+      "file": "castello.glb",
+      "triangles": [
+        2538,
+        189
+      ],
+      "bytes": 287128,
+      "sha256": "79faaf9f6e43cbfcce506c3cd59d8533d0f9bf87942a64372007dec3b6a44e03"
+    },
+    {
+      "file": "alba.glb",
+      "triangles": [
+        3142,
+        449
+      ],
+      "bytes": 375256,
+      "sha256": "39f7f6b239d99f5847ed686608fb875f7ff7578dc24522511c1862e5d25cddc6"
+    },
+    {
+      "file": "pineta.glb",
+      "triangles": [
+        1392,
+        131
+      ],
+      "bytes": 158640,
+      "sha256": "f10a9e720ff2ae2fd00725aaa22ace01120749ef09da1d0d265ff40d22d70656"
+    },
+    {
+      "file": "duepini.glb",
+      "triangles": [
+        2394,
+        205
+      ],
+      "bytes": 275604,
+      "sha256": "806f2d22cc85c28eb50229da97e1893b0fcb07d1df2c4507eea6591b815ba703"
+    },
+    {
+      "file": "rocca.glb",
+      "triangles": [
+        2992,
+        251
+      ],
+      "bytes": 334088,
+      "sha256": "910b71e504ee7d15318bd134e7e0d95e3d9828bea77ea194293b05010166fa89"
+    },
+    {
+      "file": "atlas.webp",
+      "bytes": 569558,
+      "sha256": "96ff17fdd18c6c992dbb692e48d1b6a604362f9457a0e0764bb77ee7efd97157"
+    }
+  ]
+}

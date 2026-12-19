@@ -1,3 +1,4 @@
+import {suspensionGrip} from './suspension.js'
 import {groundHeight, surfaceHeight, seatGroundUnder} from '../world/terrain.js'
 import {groundNormalAt} from '../world/ground.js'
 // Arcade car. A rear-wheel bicycle model with an explicit grip term, which is what buys drift
@@ -329,7 +330,7 @@ export function stepCar(car, input, dt, world, scratch = []) {
     accel += 9.81 * n.y * (n.x * fx - n.z * fy)
   }
   const onSurface = !!supportRoad && supportRoad.distance <= supportRoad.edge.width * 0.5 + 1.2
-  const tyreGrip = surfaceGrip(supportRoad?.edge.surface, onSurface)
+  const tyreGrip = surfaceGrip(supportRoad?.edge.surface, onSurface) * suspensionGrip(car.wheelLoads)
   accel = Math.max(-tyreGrip, Math.min(tyreGrip, accel))
   car.longitudinalAcceleration = accel
   const corneringGrip = lateralBudget(tyreGrip, accel, input.handbrake)

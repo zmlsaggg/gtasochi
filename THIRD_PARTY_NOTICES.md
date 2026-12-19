@@ -107,3 +107,25 @@ Mirror: https://github.com/gcojocaru/sedan-drive/blob/main/models/skoda-octavia.
 
 `public/textures/vegetation/`: broadleaf/bark from Poly Haven **Tree Small 02** (https://polyhaven.com/a/tree_small_02), fir from **Fir Tree 01** (https://polyhaven.com/a/fir_tree_01), **CC0 1.0** (https://creativecommons.org/publicdomain/zero/1.0/).
 Cropped/resized image mirror: https://github.com/gcojocaru/sedan-drive/tree/main/textures . No game code copied. Exact hashes and provenance accompany the images. Foliage-card rendering and chunk LOD integration are original implementation in this repository.
+
+## Strada architectural kit and surface addressing (MIT)
+
+**Copyright (c) 2026 Leonxlnx and Strada contributors.**
+Source: https://github.com/Leonxlnx/Strada , pinned to commit `49c6e860c5370dbeac152e8b1a59f57cb88c219a`.
+
+- `public/models/architecture/*.glb`: six authored architecture models and their separate far-distance meshes, converted from `public/models/villages.bin` (original editable generator: `art/villages.py`).
+- `public/models/architecture/atlas.webp`: resized RGB derivative of `public/surface/villages.webp`.
+- SER1 decoding in `scripts/convert-strada-architecture.py` and atlas addressing/texture-derived relief in `src/render/ArchitectureKit.ts` are adapted from `src/villages.js`.
+
+The complete **MIT license** is retained at `public/models/architecture/STRADA-LICENSE.txt`. Input hashes, commit, output hashes and modifications are recorded in `public/models/architecture/sources.json`. Changes include GLB conversion, coordinate conversion, linear vertex colours, neutralising Italian sign tiles, shared atlas resizing, mapped-footprint placement and adaptation to the existing Three.js standard lighting pipeline. Below-grade foundations remain below ground, not exposed as an extra storey. No Strada music, route, brand identities or physics were imported. These are Mediterranean/Alpine architectural archetypes, not reconstructions of real Sochi landmarks.
+
+## Near actor LOD library
+
+`public/models/near-actors-sources.json` records exact output hashes and attribution for every new near-actor model.
+
+- `vehicles/traffic-sedan.glb`: derivative of **2000 Skoda Octavia**, tonielpro520 (embedded model credit Mihai Candrea), **CC BY 4.0**. Original: https://sketchfab.com/3d-models/2000-skoda-octavia-892e152237fa4e8bbeb6afb20169f0c2 .
+- `vehicles/traffic-estate.glb`: derivative of **Dacia Logan MCV**, **シRuletăシ**, **CC BY 4.0**. Original: https://sketchfab.com/3d-models/dacia-logan-mcv-d4362de23bde44acac1cc8fec52c1375 . Both vehicle files mirrored from https://github.com/gcojocaru/sedan-drive/tree/main/models ; no mirror game code copied.
+- Vehicle license: https://creativecommons.org/licenses/by/4.0/ ; legal text: https://creativecommons.org/licenses/by/4.0/legalcode . Changes: weld/simplify/join/prune, embedded texture reduction to 512px WebP, authoring camera/light removal, runtime material batching/normalization. Original lightweight tyre silhouette support and police roof lamps were added in code. No endorsement by creators or manufacturers is implied; trademarks belong to their owners.
+- `player/crowd-male.glb`, `player/crowd-female.glb`: **Quaternius Universal Base Characters**, **CC0 1.0**, https://quaternius.com/packs/universalbasecharacters.html . Mirrors: https://github.com/xDi8blox/bloodrite/tree/main/public/assets . License copy: `public/models/player/CROWD-LICENSE.txt`. Geometry/texture optimization, runtime skeleton cloning, existing shared CC0 Quaternius locomotion clips and original shader clothing variants are used. No code from that mirror was imported.
+
+Offline conversion helper: `scripts/optimize-near-actors.mjs` (optional glTF Transform / meshoptimizer / sharp dependencies, not shipped runtime dependencies).

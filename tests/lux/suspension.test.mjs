@@ -27,3 +27,28 @@ test('four-wheel support does not pull a car below a bridge onto the deck',()=>{
  const above={...below,elevation:10};assert.equal(wheelSupportHeight(above),10);
  configureTerrain({edges:[]});setHeightfield(null);
 });
+
+test('four springs support vehicle weight and settle to slope with real wheel forces',async()=>{
+ const {stepSuspension,SUSPENSION}=await import('../../src/lux/game/suspension.js');
+ const car={x:0,y:0,heading:0,elevation:0,speed:0};
+ for(let i=0;i<1200;i++)stepSuspension(car,1/120,(x,y)=>x*.04+y*.03);
+ assert.ok(Math.abs(car.wheelLoads.reduce((a,b)=>a+b,0)-SUSPENSION.mass*9.81)<.01);
+ assert.ok(Math.abs(car.suspensionState.pitch-.04)<.001);
+ assert.ok(Math.abs(car.suspensionState.roll-.03)<.001);
+ assert.ok(Math.abs(car.verticalVelocity)<.001);
+});
+test('dropping chassis leaves tyres unloaded, lands and restores traction',async()=>{
+ const {stepSuspension,suspensionGrip}=await import('../../src/lux/game/suspension.js');
+ const car={x:0,y:0,heading:0,elevation:2,speed:0};
+ stepSuspension(car,1/120,()=>0);assert.ok(car.airborne);assert.equal(suspensionGrip(car.wheelLoads),0);
+ for(let i=0;i<1500;i++)stepSuspension(car,1/120,()=>0);
+ assert.ok(!car.airborne);assert.ok(Math.abs(car.elevation)<.002);assert.ok(suspensionGrip(car.wheelLoads)>.99);
+ assert.ok(suspensionGrip([0,0,6000,6000])<suspensionGrip([3000,3000,3000,3000]));
+});
+test('acceleration shifts normal load rearward rather than only rotating the visual mesh',async()=>{
+ const {stepSuspension}=await import('../../src/lux/game/suspension.js');
+ const car={x:0,y:0,heading:0,elevation:0,speed:10,longitudinalAcceleration:3};
+ for(let i=0;i<600;i++)stepSuspension(car,1/120,()=>0);
+ assert.ok(car.wheelLoads[0]+car.wheelLoads[1]<car.wheelLoads[2]+car.wheelLoads[3]);
+ assert.ok(car.suspensionState.pitch>0);
+});

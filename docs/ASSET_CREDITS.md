@@ -2,13 +2,11 @@
 
 ## 3D buildings
 
-Real building models are loaded as instanced GLB assets and assigned by OpenStreetMap construction-era / building-type heuristics:
+The repository ships six MIT-licensed architectural GLB archetypes adapted from [Leonxlnx/Strada](https://github.com/Leonxlnx/Strada): Luna, Castello, Alba, Pineta, DuePini and Rocca. Each contains separate high/low geometry. Files, the shared atlas, source hashes and the complete license are in `public/models/architecture/`.
 
-- [Soviet Panel Apartment Block](https://mint.gg/free-3d-models/soviet-panel-apartment-block) — [GLB](https://cdn.mint.gg/owned-artifacts/7192c96255d7a95feab2973f259a05be3d76d726f2df40e2fa0286d9210ebfa6), CC0 1.0.
-- [Modern Apartment Building](https://mint.gg/free-3d-models/modern-apartment-building) — [GLB](https://cdn.mint.gg/owned-artifacts/6023ae2d514a445951aad8bdb6e796e9c606302a8f38ab305e0a274d6867666a), CC0 1.0.
-- [Stucco Apartment Building](https://mint.gg/free-3d-models/stucco-apartment-building) — [GLB](https://cdn.mint.gg/owned-artifacts/4e3fcec31a9b0e51ce0489946937eb07067b7c132d2bf82d80fe1179b632bdfc), CC0 1.0.
+`ArchitectureKit.ts` loads these after Start and fits suitable unnamed, near-rectangular low/mid-rise OSM footprints. `ChunkManager.ts` material-batches their geometry by chunk and LOD; this is batching, **not InstancedMesh rendering or construction-era assignment**. Named landmarks, retail/amenities, heritage, irregular footprints and high-rises retain OSM extrusion plus facade details/PBR materials. These archetypes are not reconstructions of real Sochi buildings.
 
-The models are instanced per streamed chunk to avoid one draw call per building. Where a model fails to load, the procedural building renderer remains as a fallback.
+The previously listed Mint building URLs are **not bundled or loaded** and are not evidence of implemented building models. They have been removed from the active asset list. See `docs/STRADA_ADAPTATION.md` and `THIRD_PARTY_NOTICES.md` for exact provenance and limitations.
 
 ## Weapons
 
@@ -37,3 +35,7 @@ The browser renderer bundles local CC0 surface textures instead of relying on fl
 - **Terrain:** ambientCG `Grass001` grass, `Rock035` exposed rock, `Ground068` dirt and `Ground037` sand, with albedo/normal/packed roughness maps.
 
 All source assets are CC0 1.0. Asset names and source links are recorded in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md); runtime textures are served from `public/textures/` with no external CDN requests.
+
+## Near traffic and crowd (bounded LOD pool)
+
+Two optimized CC BY 4.0 vehicle derivatives (Skoda Octavia by tonielpro520 / embedded credit Mihai Candrea, Dacia Logan MCV by シRuletăシ) and two CC0 Quaternius crowd bases are now shipped. Full links, licenses, changes and hashes are in `THIRD_PARTY_NOTICES.md` and `public/models/near-actors-sources.json`. Models share geometry/materials; vehicle instances and cloned crowd skeletons are capped. Procedural actors remain the distant/low-quality/failure fallback, and large vans/buses keep their matching existing body geometry. These are visual LODs, not new gameplay collision meshes.

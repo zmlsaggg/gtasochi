@@ -78,7 +78,7 @@ export function updateCarVisual(v, car, dt) {
   const supports=wheelSupports(car);
   for(let i=0;i<v.wheels.length;i++){
     const wheel=v.wheels[i];if(!wheel)continue;
-    const target=car.airborne?-.12:Math.max(-.12,Math.min(.12,supports[i]-(car.elevation??supports[i])));
+    const target=car.wheelOffsets?.[i]??(car.airborne?-.12:Math.max(-.12,Math.min(.12,supports[i]-(car.elevation??supports[i]))));
     v.suspension[i]=settleSpring(v.suspension[i].position,v.suspension[i].velocity,target,dt);
     wheel.position.y=v.wheelBase[i]+v.suspension[i].position;
   }
@@ -112,6 +112,10 @@ export function updateCarVisual(v, car, dt) {
   if (!car.airborne) slopeNormal.lerp(targetNormal, Math.min(1, SLOPE_SETTLE * dt)).normalize()
   alignQ.setFromUnitVectors(WORLD_UP, slopeNormal)
 
+  if(car.suspensionState){
+    bodyE.set(-car.suspensionState.pitch,car.heading+Math.PI/2,car.suspensionState.roll,'YXZ');
+    v.mesh.quaternion.setFromEuler(bodyE);return;
+  }
   bodyE.set(v.pitch, car.heading + Math.PI / 2, v.roll, 'YXZ')
   bodyQ.setFromEuler(bodyE)
   v.mesh.quaternion.copy(alignQ).multiply(bodyQ)

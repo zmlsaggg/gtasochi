@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { ArchitectureKit } from "../render/ArchitectureKit";
 import { createVegetation } from "../render/Vegetation";
 import { mapBuildingUV } from "../render/BuildingUV.js";
 import { createFacadeMaterial } from "../render/FacadeMaterials";
@@ -195,6 +196,8 @@ export class ChunkManager {
   private scheduledAt = 0;
   private abortController = new AbortController();
   private disposed = false;
+  private architecture=new ArchitectureKit();
+  private architectureReady:Promise<void>|null=null;
   private collisionWorld: CollisionWorld | null = null;
   private progressCallback: ((message: string) => void) | null = null;
 
@@ -208,6 +211,7 @@ export class ChunkManager {
     if (this.disposed) return;
     this.disposed = true;
     this.abortController.abort();
+    this.architecture.dispose();
     for (const [id, { group }] of this.loaded) {
       this.collisionWorld?.unregisterBuildingChunk?.(id);
       this.scene.remove(group);
@@ -368,7 +372,8 @@ export class ChunkManager {
   }
 
   private async ensureIndex() {
-    await buildingStylesReady;
+    this.architectureReady ??= this.architecture.load().catch(error=>console.warn("Authored architecture unavailable; keeping OSM fallback",error));
+    await Promise.all([buildingStylesReady,this.architectureReady]);
     if (this.indexReady) return;
     try {
       const response = await fetch(`${import.meta.env.BASE_URL}data/world-index.json`, { cache: "no-cache", signal: AbortSignal.any([this.abortController.signal, AbortSignal.timeout(20000)]) });
@@ -543,17 +548,32 @@ export class ChunkManager {
       throw error;
     }
   }
-  private vegetationBatches = new WeakMap<THREE.Group, Map<string, GeometryBatch>[]>();
+  private distanceBatches = new WeakMap<THREE.Group, Map<string, GeometryBatch>[]>();
+  private treeBatches = new WeakMap<THREE.Group, Map<string, Map<string, GeometryBatch>[]>>();
   private collectFeatureGeometry(object:THREE.Object3D,batches:Map<string,GeometryBatch>,group:THREE.Group){
-    if(!object.userData.sharedVegetation){this.collectGeometry(object,batches);return;}
-    let levels=this.vegetationBatches.get(group);
-    if(!levels){levels=[new Map(),new Map()];this.vegetationBatches.set(group,levels);}
+    if(!object.userData.sharedVegetation && !object.userData.lodArchitecture){this.collectGeometry(object,batches);return;}
+    const tree=!!object.userData.sharedVegetation;
+    let levels:Map<string,GeometryBatch>[]|undefined;
+    if(tree){
+      // Spatial micro-batches bound LOD error to ~17 m instead of an entire 500 m chunk.
+      let cells=this.treeBatches.get(group);
+      if(!cells){cells=new Map();this.treeBatches.set(group,cells);}
+      const key=`${Math.floor(object.position.x/24)}:${Math.floor(object.position.z/24)}`;
+      levels=cells.get(key);
+      if(!levels){levels=[new Map(),new Map(),new Map()];cells.set(key,levels);}
+    }else{
+      levels=this.distanceBatches.get(group);
+      if(!levels){levels=[new Map(),new Map()];this.distanceBatches.set(group,levels);}
+    }
     object.updateMatrixWorld(true);
     const lod=object.children.find(o=>o instanceof THREE.LOD) as THREE.LOD;
-    for(let i=0;i<2;i++){
+    for(let i=0;i<levels.length;i++){
       const proxy=new THREE.Group();
-      for(const child of object.children){if(child===lod)continue;const copy=child.clone();copy.applyMatrix4(object.matrix);proxy.add(copy);}
-      const foliage=lod.levels[i].object.clone();foliage.applyMatrix4(object.matrix);proxy.add(foliage);
+      // The far tree level is deliberately empty, including the trunk.
+      if(!tree||i<2){
+        for(const child of object.children){if(child===lod)continue;const copy=child.clone();copy.applyMatrix4(object.matrix);proxy.add(copy);}
+        const level=lod.levels[i].object.clone();level.applyMatrix4(object.matrix);proxy.add(level);
+      }
       this.collectGeometry(proxy,levels[i],true);
     }
   }
@@ -599,20 +619,15 @@ export class ChunkManager {
   }
 
   private async flushBatchesAsync(group: THREE.Group, batches: Map<string, GeometryBatch>) {
-    const vegetation=this.vegetationBatches.get(group);
-    if(vegetation){
-      this.vegetationBatches.delete(group);
-      const lod=new THREE.LOD();
-      for(let i=0;i<2;i++){
-        const level=new THREE.Group();
-        await this.flushBatchesAsync(level,vegetation[i]);
-        lod.addLevel(level,i===0?0:100);
-      }
-      // Geometry is chunk-batched; use chunk centre, not world origin, for distance LOD.
-      const bounds=new THREE.Box3().setFromObject(lod),center=bounds.getCenter(new THREE.Vector3());
-      lod.position.copy(center);
-      for(const level of lod.levels)level.object.position.sub(center);
-      group.add(lod);
+    const distanceLevels=this.distanceBatches.get(group);
+    if(distanceLevels){
+      this.distanceBatches.delete(group);
+      await this.flushDistanceLevels(group,distanceLevels,[0,100],'Architecture LOD');
+    }
+    const trees=this.treeBatches.get(group);
+    if(trees){
+      this.treeBatches.delete(group);
+      for(const [cell,levels] of trees)await this.flushDistanceLevels(group,levels,[0,85,220],`Tree cell ${cell}`);
     }
     // Keep individual merge operations bounded to prevent multi-second mobile main-thread stalls.
     const mergeBatchSize = 128;
@@ -622,6 +637,16 @@ export class ChunkManager {
         await yieldToBrowser();
       }
     }
+  }
+  private async flushDistanceLevels(group:THREE.Group,levels:Map<string,GeometryBatch>[],distances:number[],name:string){
+    const lod=new THREE.LOD();lod.name=name;
+    for(let i=0;i<levels.length;i++){
+      const level=new THREE.Group();await this.flushBatchesAsync(level,levels[i]);
+      lod.addLevel(level,distances[i],.1);
+    }
+    const bounds=new THREE.Box3().setFromObject(lod),center=bounds.getCenter(new THREE.Vector3());
+    lod.position.copy(center);for(const level of lod.levels)level.object.position.sub(center);
+    group.add(lod);
   }
   private refreshVisibility() {
     for (const [id, entry] of this.loaded) {
@@ -861,13 +886,16 @@ export class ChunkManager {
       const taggedLevels = Number(tags["building:levels"] ?? tags["building:levels:underground"] ?? 0);
       const baseHeight = Number(feature.height ?? (taggedLevels > 0 ? taggedLevels * 3.05 : 9));
       const buildingHeight = Math.max(3, baseHeight + Math.max(0, top - base));
+      const seed = Math.abs(Number(feature.id) || 1);
+      // Keep named landmarks/shops and irregular footprints in their existing mapped representation.
+      const authored=this.architecture.create(points,buildingHeight,base,{...tags,...(feature.name?{name:feature.name}:{})},seed);
+      if(authored)return authored;
       const geometry = new THREE.ExtrudeGeometry(shape, {
         depth: buildingHeight,
         bevelEnabled: false,
         curveSegments: 1
       });
       geometry.rotateX(-Math.PI / 2);
-      const seed = Math.abs(Number(feature.id) || 1);
       const era = classifyBuilding(feature);
       const palette = buildingStyles![era];
       // Extrude caps use slot 0, vertical walls slot 1.
