@@ -497,7 +497,7 @@
   background:#dce7ed36;backdrop-filter:blur(18px);
 }
 .gts-ios-dock .gts-ios-app-icon{width:47px;height:47px}
-.gts-ios-app-view{position:absolute;inset:48px 0 27px;display:none;flex-direction:column;padding:17px 17px 10px;background:linear-gradient(160deg,#f6f7fa,#e6ebf0 70%,#d9e1e9);color:#17212a}
+.gts-ios-app-view{position:absolute;inset:48px 0 58px;display:none;flex-direction:column;padding:17px 17px 10px;background:linear-gradient(160deg,#f6f7fa,#e6ebf0 70%,#d9e1e9);color:#17212a}
 .gts-ios-app-view.active{display:flex}
 .gts-ios-app-header{
   display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:34px;
@@ -546,10 +546,11 @@
 .gts-ios-settings-row strong{color:#25aa60;font:10px Arial,sans-serif}
 .gts-ios-settings-card p{margin:18px 0 8px;color:#74818b;font:9px/1.7 Arial,sans-serif}
 .gts-ios-call-result{
-  position:absolute;z-index:8;left:17px;right:17px;bottom:31px;margin:0;padding:6px 8px;
-  border-radius:9px;background:#0b1527b8;color:#e3f0e9;text-align:center;
-  font:700 8px/1.45 Arial,sans-serif;letter-spacing:.025em;pointer-events:none;
+  display:none;position:absolute;z-index:8;left:17px;right:17px;bottom:27px;margin:0;padding:5px 8px;
+  max-height:27px;overflow:hidden;border-radius:9px;background:#0b1527df;color:#e3f0e9;text-align:center;
+  font:700 7px/1.35 Arial,sans-serif;letter-spacing:.015em;pointer-events:none;
 }
+.gts-ios-call-result.visible{display:block}
 .gts-ios-call-result.error{color:#ffd2c9;background:#421d25df}
 .gts-ios-home-indicator{
   position:absolute;z-index:10;left:50%;bottom:8px;transform:translateX(-50%);
