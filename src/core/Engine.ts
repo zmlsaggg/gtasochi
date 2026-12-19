@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { CollisionDebug } from "../render/CollisionDebug";
 import { boundedPixelRatio, RenderBudget } from "../render/RenderBudget.js";
 import { createCoastalEnvironment } from "../render/Environment";
 import { WaterScenePass } from "../render/WaterScenePass";
@@ -11,7 +12,6 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { Atmosphere } from "./Atmosphere";
-import { benchColliders, railColliders } from "../world/map-style.js";
 import { SkidMarks } from "../game/SkidMarks";
 import { ChunkManager, setBuildingDetailLighting } from "./ChunkManager";
 import { TerrainBuilder } from "../world/TerrainBuilder";
@@ -120,6 +120,7 @@ export class Engine {
   private weapons: WeaponSystem;
   private nearActors:NearActors|null=null;
   private waterPass=new WaterScenePass();
+  private collisionDebug:CollisionDebug;
   private spawn: { x: number; y: number; heading: number } | null = null;
   private clockSeconds = 0;
   // Start in late golden hour; the full day/night cycle still advances during play.
@@ -151,6 +152,7 @@ export class Engine {
     this.environmentTarget = createCoastalEnvironment(this.renderer);
     this.scene.environment = this.environmentTarget.texture;
     this.scene.environmentIntensity = .65;
+    this.collisionDebug=new CollisionDebug(this.scene);
     this.player = new Player(this.camera, canvas);
     this.weapons = new WeaponSystem(this.scene, () => this.player.getWeaponPose(), (origin, direction, range, kind) => {
       // Only firearm use escalates wanted level; fists, knuckles and the bat remain melee.
@@ -226,7 +228,7 @@ export class Engine {
       worker.postMessage({url:`${base}data/city.json.gz`});
     });
     progress("Архив карты загружен. Собираем дорожный граф…");
-    this.world = await buildWorldAsync(city, null, message => progress(message));
+    this.world = await buildWorldAsync({...city,buildings:[]}, null, message => progress(message));
     progress("Настраиваем высоты дорог, мостов и рельефа…");
     configureTerrain(this.world);
 
@@ -234,35 +236,8 @@ export class Engine {
     installGroundSampler((x, y, reference) => surfaceHeight(x, -y, reference));
     installNormalSampler((x, y, reference) => surfaceNormal(x, -y, reference));
 
-    // What is rendered as a mapped tree/lamp is also registered as a collision obstacle. Objects
-    // inside the carriageway are excluded in both systems, so an OSM survey point cannot become
-    // an invisible roadblock.
-    const props: Array<{ x: number; y: number; kind: string }> = [];
-    let indexed = 0;
-    for (const [x, y] of city.trees ?? []) {
-      if (!this.world.onRoad(x, y, 0.25)) props.push({ x, y, kind: "tree" });
-      if (++indexed % 512 === 0) { progress("Регистрируем деревья и фонари…"); await new Promise<void>(resolve => setTimeout(resolve, 0)); }
-    }
-    for (const [x, y] of city.lamps ?? []) {
-      if (!this.world.onRoad(x, y, 0.15)) props.push({ x, y, kind: "lamp" });
-      if (++indexed % 512 === 0) { progress("Регистрируем деревья и фонари…"); await new Promise<void>(resolve => setTimeout(resolve, 0)); }
-    }
-    this.world.registerProps(props);
-    // Register once from canonical data, not from streamed meshes (no duplicates on revisits).
-    for (const [x,y] of city.benches ?? []) {
-      this.world.registerProps(benchColliders(x,y));
-      if (++indexed % 256 === 0) { progress("Готовим коллизии уличной мебели…"); await new Promise<void>(resolve => setTimeout(resolve, 0)); }
-    }
-    let bridgeSegments = 0;
-    for (const road of city.roads) {
-      if (!road.bridge || road.tunnel) continue;
-      for (let i=1; i<road.pts.length; i++) {
-        const a=road.pts[i-1], b=road.pts[i];
-        this.world.registerProps(railColliders({x:a[0],z:-a[1]}, {x:b[0],z:-b[1]}, road.width ?? 5,
-          (x: number,z: number) => surfaceHeight(x,z)));
-        if (++bridgeSegments % 128 === 0) { progress("Готовим ограждения мостов…"); await new Promise<void>(resolve => setTimeout(resolve, 0)); }
-      }
-    }
+    // Static contacts are registered by successfully built streamed meshes, not the global snapshot.
+    this.collisionDebug.setWorld(this.world);
     this.player.setWorld(this.world);
     this.chunks.setCollisionWorld(this.world);
 
@@ -374,6 +349,7 @@ export class Engine {
     this.environmentTarget?.dispose();
     this.composer?.dispose();
     this.chunks.dispose();
+    this.collisionDebug.dispose();
     this.waterPass.dispose();
     this.nearActors?.dispose();
     this.weapons.destroy();
@@ -489,6 +465,7 @@ export class Engine {
     this.skidMarks.update(car.x, car.y, car.heading, this.player.object.position.y,
       this.quality !== "low" && !this.player.isOnFoot && this.player.isDrifting && this.player.speedKmh > 18 && !car.inWater && !car.airborne);
     this.scene.environmentIntensity = THREE.MathUtils.lerp(.16, .82, 1 - nightFactor(this.gameHours));
+    this.collisionDebug.update(car,dt);
     updateWater(this.clockSeconds);
     this.waterPass.capture(this.renderer,this.scene,this.camera,this.quality!=="low"&&this.renderBudget.scale>=.75&&!this.constrainedDevice);
     if (this.composer) this.composer.render();

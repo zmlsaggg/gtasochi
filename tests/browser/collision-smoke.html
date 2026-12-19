@@ -1,0 +1,46 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Static collision regression fixture</title><style>body{margin:0;background:#17212b;color:#fff;font:14px system-ui}header{position:absolute;top:12px;left:16px}</style></head><body><header>Static collision regression · synthetic map, not a Sochi deployment</header><script type="module">
+import * as THREE from 'three';
+import {ChunkManager} from '../../src/core/ChunkManager.ts';
+import {CollisionDebug} from '../../src/render/CollisionDebug.ts';
+import {buildWorld} from '../../src/lux/world/model.js';
+import {createCar,stepCar} from '../../src/lux/game/car.js';
+import {makeCar} from '../../src/lux/render/car.js';
+window.runCollisionSmoke=async()=>{
+ const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(1280,800);renderer.toneMapping=THREE.ACESFilmicToneMapping;document.body.append(renderer.domElement);
+ const scene=new THREE.Scene();scene.background=new THREE.Color('#acbdcb');scene.add(new THREE.HemisphereLight(0xffffff,0x64705d,2));const sun=new THREE.DirectionalLight(0xffeaca,3);sun.position.set(5,20,-15);scene.add(sun);
+ const world=buildWorld({roads:[{kind:'residential',width:3,pts:[[-80,0],[100,0]]}],buildings:[],trees:[],lamps:[],water:[],green:[]});
+ const manager=new ChunkManager(scene);manager.setCollisionWorld(world);
+ const features=[
+  {id:'rendered-house',type:'building',height:14,geometry:[{x:10,z:4},{x:28,z:4},{x:28,z:16},{x:10,z:16}]},
+  {id:'intentional-render-failure',type:'building',height:8,geometry:[{x:30,z:-4},{x:40,z:-4},{x:40,z:4},{x:30,z:4}]},
+  {id:'visible-tree',type:'tree',height:8,geometry:[{x:42,z:-4}]},
+  {id:'visible-road',type:'road',width:3,geometry:[{x:-80,z:0},{x:100,z:0}]}
+ ];
+ const nativeFetch=window.fetch;
+ window.fetch=(url,options)=>{
+  if(String(url).includes('world-index.json'))return Promise.resolve(new Response(JSON.stringify({chunks:['0:0'],chunkSize:500})));
+  if(String(url).includes('data/chunks/0_0.json'))return Promise.resolve(new Response(JSON.stringify({features})));
+  return nativeFetch(url,options);
+ };
+ const original=manager.buildFeature.bind(manager);
+ manager.buildFeature=feature=>{if(feature.id==='intentional-render-failure')throw new Error('Intentional regression fixture build failure');return original(feature);};
+ try{await manager.ensureIndex();await manager.load('0:0');}finally{window.fetch=nativeFetch;}
+ if(world.buildings.length!==1||world.buildings[0].sourceId!=='rendered-house')throw new Error('Failed/unrendered building acquired a collider');
+ if(world.obstacles.items.length!==1||world.obstacles.items[0].id!=='visible-tree')throw new Error('Rendered props/colliders disagree');
+ const sourceBounds={minX:10,maxX:28,minY:-16,maxY:-4},wallBounds=world.buildings[0].aabb;
+ if(!(wallBounds.minX>sourceBounds.minX&&wallBounds.maxX<sourceBounds.maxX))throw new Error('Authored wall collision still uses old OSM envelope');
+ world.collisionDebug.enabled=true;
+ const car=createCar(0,0,0);car.elevation=0;
+ for(let i=0;i<850;i++){stepCar(car,{throttle:1,steer:0,handbrake:false},1/120,world,[]);if(car.contact)throw new Error('Invisible contact on rendered road');}
+ if(car.x<45)throw new Error('Car did not pass omitted building');
+ const touching=createCar(42,3.8,0);touching.elevation=0;stepCar(touching,{throttle:0,steer:0,handbrake:false},1/120,world,[]);
+ if(!touching.contact||world.collisionDebug.contacts.at(-1)?.id!=='visible-tree')throw new Error('Visible tree no longer solid/identifiable');
+ const visual=makeCar(0x9c2432);visual.position.set(18,0,0);visual.rotation.y=Math.PI/2;scene.add(visual);
+ const debug=new CollisionDebug(scene);debug.setWorld(world);debug.update({...car,x:18,y:0},1);
+ const ground=new THREE.Mesh(new THREE.PlaneGeometry(230,100),new THREE.MeshStandardMaterial({color:0x74826c}));ground.rotation.x=-Math.PI/2;ground.position.y=-.1;scene.add(ground);
+ const camera=new THREE.PerspectiveCamera(50,1.6,.1,500);camera.position.set(50,32,-32);camera.lookAt(20,2,2);renderer.render(scene,camera);
+ const gl=renderer.getContext();for(const p of renderer.info.programs)if(!gl.getProgramParameter(p.program,gl.LINK_STATUS))throw new Error('Collision fixture shader failure');
+ window.collisionFixture={world,manager,debug,renderer};
+ return {renderedBuildingColliders:world.buildings.length,renderedProps:world.obstacles.items.length,drovePastFailedBuilding:car.x>45,visibleTreeSolid:touching.contact,contactIdentity:world.collisionDebug.contacts.at(-1),wallBounds};
+};
+</script></body></html>
