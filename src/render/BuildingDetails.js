@@ -1,4 +1,4 @@
-const BUCKETS = ["glass", "litGlass", "frame", "balcony", "rail", "roof"];
+const BUCKETS = ["glass", "litGlass", "frame", "balcony", "rail", "roof", "panel"];
 function newBuckets() { return Object.fromEntries(BUCKETS.map((name) => [name, { positions: [], normals: [] }])); }
 
 function addFace(bucket, center, u, normal, width, height, depth, corners, faceNormal) {
@@ -83,6 +83,18 @@ export function buildBuildingDetailData(points, baseY, buildingHeight, options =
     if (count < 1) continue;
     const spacing = available / (count + 1);
     const windowWidth = Math.min(windowWidthBase, spacing * 0.68);
+
+    // Soviet panel blocks have repeated precast-panel joints between window bays.
+    // These are a separate, shared geometry bucket so they remain cheap after chunk batching.
+    if (era === "soviet" && buildingHeight >= 9 && count > 1) {
+      for (let panel = 0; panel < count - 1; panel++) {
+        const distance = margin + spacing * (panel + 1.5);
+        const x = a.x + u[0] * distance, z = a.z + u[1] * distance;
+        addBox(buckets, "panel",
+          [x + n[0] * 0.052, baseY + buildingHeight * 0.5, z + n[1] * 0.052],
+          0.038, buildingHeight - 0.12, 0.075, u, n);
+      }
+    }
 
     for (let floor = 0; floor < levels; floor++) {
       const sill = floor === 0 ? 0.58 : 0.72;
