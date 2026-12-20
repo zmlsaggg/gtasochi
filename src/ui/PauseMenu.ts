@@ -1,3 +1,4 @@
+import {normalizeFPSLimit,fpsOptions} from '../render/frame-pacer.js';
 import {detectAutoQuality} from "../render/graphics-presets.js";
 import type { AudioLevels } from "../game/AudioDirector";
 import { renderKeyBindings } from "./KeyboardBindings";
@@ -26,6 +27,7 @@ export class PauseMenu {
     onAudio: (levels: AudioLevels) => void;
     onGraphics: (quality: Quality, rayTracing: boolean,automatic?:boolean) => void;
     audio: AudioLevels;
+    fpsLimit?:number;onFrameLimit?:(limit:number)=>void;
     autoQuality?:()=>Quality;
     quality: Quality;
     onAppearance?:(kind:'outfit'|'hair')=>string;
@@ -61,6 +63,8 @@ export class PauseMenu {
             <button type="button" data-quality-option="medium">СРЕДНЕ</button>
             <button type="button" data-quality-option="high">ВЫСОКО</button><button type="button" data-quality-option="maximum">МАКСИМАЛЬНАЯ</button><button type="button" data-auto-quality>АВТО</button>
           </div></div>
+          <label class="gts-pause-setting"><span>ЛИМИТ FPS</span><select data-fps-limit>${fpsOptions()}</select></label>
+          <p>NO LIMIT не обходит VSync браузера. При установленном лимите замер Auto приостановлен.</p>
           <p data-auto-report style="font:12px/1.5 sans-serif;overflow-wrap:anywhere">Авто: оценка GPU после Start и проверка реальных кадров в игре.</p>
           <label class="gts-setting-toggle"><span>ЭКРАННАЯ ТРАССИРОВКА · SSR</span><input data-rays type="checkbox"><span class="gts-switch-track"></span></label>
         </section>
@@ -81,6 +85,7 @@ export class PauseMenu {
       </div>`;
     document.querySelector("#game-root")!.append(this.root);
 
+    const fps=this.root.querySelector<HTMLSelectElement>('[data-fps-limit]')!;fps.value=String(normalizeFPSLimit(options.fpsLimit));fps.addEventListener('change',()=>options.onFrameLimit?.(normalizeFPSLimit(Number(fps.value))));
     this.root.querySelector("[data-resume]")!.addEventListener("click", () => this.onResume());
     this.root.querySelector("[data-main]")!.addEventListener("click", () => this.onMain());
     this.root.querySelector("[data-restart]")!.addEventListener("click", () => this.onRestart());

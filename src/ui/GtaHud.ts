@@ -31,10 +31,10 @@ export class GtaHud {
   private lastServiceStatus = "";
   private tutorial: HTMLElement;
   private edges: MapEdge[] = [];
-  private mapProvider:()=>{pois:any[];buildings:any[]}=()=>({pois:[],buildings:[]});
+  private mapProvider:()=>{pois:any[];buildings:any[];route?:number[][]}=()=>({pois:[],buildings:[]});
   private localCells=new Map<string,Set<MapEdge>>();
   private lastMini=0;
-  setMapProvider(provider:()=>{pois:any[];buildings:any[]}){this.mapProvider=provider;}
+  setMapProvider(provider:()=>{pois:any[];buildings:any[];route?:number[][]}){this.mapProvider=provider;}
 
   private miniBase = document.createElement("canvas");
   private fullBase = document.createElement("canvas");
@@ -243,6 +243,7 @@ export class GtaHud {
     for(const building of features.buildings){const p=building.pts;if(!p.length||Math.abs(p[0].x-x)>radius+100||Math.abs(-p[0].z-y)>radius+100)continue;ctx.beginPath();p.forEach((a:any,i:number)=>i?ctx.lineTo(px(a.x),py(-a.z)):ctx.moveTo(px(a.x),py(-a.z)));ctx.closePath();ctx.fillStyle=colors[building.kind]??'#3d4646';ctx.fill();}
     const nearby=new Set<MapEdge>();for(let cx=Math.floor((x-radius)/256);cx<=Math.floor((x+radius)/256);cx++)for(let cy=Math.floor((y-radius)/256);cy<=Math.floor((y+radius)/256);cy++)for(const edge of this.localCells.get(`${cx}:${cy}`)??[])nearby.add(edge);
     ctx.lineWidth=2;ctx.strokeStyle='#a0aba5';for(const edge of nearby){ctx.beginPath();edge.pts.forEach(([a,b],i)=>i?ctx.lineTo(px(a),py(b)):ctx.moveTo(px(a),py(b)));ctx.stroke();}
+    const route=features.route??[];ctx.strokeStyle='#6ee7f7';ctx.lineWidth=4;ctx.lineJoin='round';ctx.beginPath();route.forEach(([a,b],i)=>i?ctx.lineTo(px(a),py(b)):ctx.moveTo(px(a),py(b)));ctx.stroke();
     const occupied=new Set<string>();
     for(const poi of features.pois){if(Math.abs(poi.x-x)>radius-15||Math.abs(poi.y-y)>radius-15)continue;const cell=`${Math.floor(px(poi.x)/17)}:${Math.floor(py(poi.y)/17)}`;if(occupied.has(cell))continue;occupied.add(cell);const style=POI_STYLES[poi.kind as keyof typeof POI_STYLES];if(!style)continue;ctx.fillStyle=style.color;ctx.beginPath();ctx.arc(px(poi.x),py(poi.y),7,0,Math.PI*2);ctx.fill();ctx.fillStyle='#142027';ctx.font='bold 10px sans-serif';ctx.textAlign='center';ctx.fillText(style.symbol,px(poi.x),py(poi.y)+3);}
     ctx.fillStyle='#f5d16e';ctx.beginPath();ctx.moveTo(w/2,h/2-6);ctx.lineTo(w/2-4,h/2+5);ctx.lineTo(w/2+4,h/2+5);ctx.closePath();ctx.fill();

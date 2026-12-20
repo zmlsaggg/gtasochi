@@ -187,6 +187,7 @@ async function readJsonAsset<T>(response: Response, compressed: boolean): Promis
 }
 
 export class ChunkManager {
+  private mapFeaturesCache:{pois:any[];buildings:any[]}|null=null;
   private loaded = new Map<string, Loaded>();
   private pending = new Map<string, Promise<void>>();
   private loadQueue: LoadJob[] = [];
@@ -232,7 +233,7 @@ export class ChunkManager {
       this.scene.remove(group);
       group.traverse(object => { if (object instanceof THREE.Mesh) object.geometry.dispose(); });
     }
-    this.loaded.clear();
+    this.loaded.clear();this.mapFeaturesCache=null;
     for (const job of this.loadQueue.splice(0)) {
       this.pending.delete(job.id);
       job.reject(new Error("Chunk loading cancelled"));
@@ -524,7 +525,7 @@ export class ChunkManager {
           // Report only after the current feature has actually been handled. Large OSM rings are
           // simplified before triangulation below, so one bad footprint cannot hold this counter.
           processed++;
-          if (processed % 16 === 0 || performance.now() - sliceStarted >= 12) {
+          if (processed % 16 === 0 || performance.now() - sliceStarted >= 3) {
             reportProgress();
             await yieldToBrowser();
             sliceStarted = performance.now();
@@ -544,7 +545,7 @@ export class ChunkManager {
           this.progressCallback?.(`Квартал ${chunkKey}: пропущено сложных контуров · ${skippedPolygons}`);
         }
         const entry: Loaded = { id, group, features: count, data, roads, detailed };
-        this.loaded.set(id, entry);
+        this.loaded.set(id, entry);this.mapFeaturesCache=null;
         this.totalFeatures += count;
         this.scene.add(group);
         group.visible = this.isVisible(id);
@@ -688,7 +689,7 @@ export class ChunkManager {
     for (const feature of entry.data.features ?? []) {
       if (this.disposed) throw new Error("Chunk detail build cancelled");
       processed++;
-      if (processed % 32 === 0 || performance.now() - sliceStarted >= 12) {
+      if (processed % 32 === 0 || performance.now() - sliceStarted >= 3) {
         await yieldToBrowser();
         sliceStarted = performance.now();
       }
@@ -733,7 +734,7 @@ export class ChunkManager {
         if (object instanceof THREE.Mesh) object.geometry.dispose();
       });
       this.totalFeatures -= value.features;
-      this.loaded.delete(id);
+      this.loaded.delete(id);this.mapFeaturesCache=null;
     }
   }
 
@@ -754,12 +755,13 @@ export class ChunkManager {
   }
 
   getMapFeatures(){
+    if(this.mapFeaturesCache)return this.mapFeaturesCache;
     const pois:any[]=[],buildings:any[]=[];
     for(const entry of this.loaded.values())for(const feature of entry.data.features??[]){
       const poi=featurePOI(feature);if(poi)pois.push(poi);
       if(feature.type==='building')buildings.push({id:feature.id,name:feature.name,tags:feature.tags,height:feature.height,pts:feature.geometry,kind:poi?.kind??null});
     }
-    return {pois,buildings};
+    return this.mapFeaturesCache={pois,buildings};
   }
 
   private buildFeature(feature: Feature): THREE.Object3D | null {

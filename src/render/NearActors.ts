@@ -1,3 +1,5 @@
+import {FLEET_PALETTE} from '../lux/game/vehicle-palette.js';
+import {damageVehicle,vehicleHitZone} from '../game/vehicle-damage.js';
 import {citizenProfile} from "../game/citizen-profile.js";
 import {citizenClothGLSL} from "./citizen-style.js";
 import {addCitizenAccessories,updateCitizenAccessories} from "./CitizenAccessories";
@@ -10,9 +12,9 @@ import {detailedTrafficBatches} from './traffic-asset.js';
 import {nearVehicleModelIndex,supportsNearVehicleModel} from './near-vehicle-model.js';
 
 type Ped={x:number;y:number;heading:number;elevation?:number;down:number;rag?:any;idle:number;waiting:boolean;conversing?:boolean;talkTime?:number;pace:number;gait:number;build:{scale:number;female?:boolean;weight?:number;bodyDepth?:number;age?:number}};
-type TrafficCar={x:number;y:number;ox:number;oy:number;face:number;spin:number;elevation:number;police?:boolean;paint?:number;box?:{halfL:number;halfW:number}};
+type TrafficCar={x:number;y:number;ox:number;oy:number;face:number;spin:number;elevation:number;police?:boolean;paint?:number;box?:{halfL:number;halfW:number};damage?:number;glassBroken?:boolean;destroyed?:boolean;explosionAge?:number};
 type CrowdSlot={root:THREE.Group;mixer:THREE.AnimationMixer;actions:THREE.AnimationAction[];active:number;ped:number};
-type CarBatch={mesh:THREE.InstancedMesh;paint:boolean};
+type CarBatch={mesh:THREE.InstancedMesh;paint:boolean;damage:THREE.InstancedBufferAttribute};
 /** Bounded near LOD. Procedural instances remain the always-available mid/far fallback. */
 export class NearActors {
   readonly root=new THREE.Group();
@@ -24,15 +26,18 @@ export class NearActors {
   private currentPeds=new Set<number>();
   private sirens:THREE.InstancedMesh[]=[];
   private clock=0;
-  constructor(private mobile:boolean){this.root.name='Budgeted near actor LOD';}
+  private fire=new THREE.InstancedMesh(new THREE.SphereGeometry(1,8,5),new THREE.MeshBasicMaterial({color:0xff8528,transparent:true,opacity:.75,depthWrite:false}),16);
+  private damageCars:TrafficCar[][]=[[],[]];
+  constructor(private mobile:boolean){this.root.name='Budgeted near actor LOD';this.fire.count=0;this.fire.frustumCulled=false;this.fire.userData.ignoreShots=true;this.root.add(this.fire);}
   async load(){
     const loader=new GLTFLoader(),base=import.meta.env.BASE_URL;
     try{
       const asset=await loader.loadAsync(`${base}models/vehicles/skoda-octavia.glb`);
       if(this.disposed){this.release(asset.scene);return;}this.resources.push(asset.scene);
       for(const length of [4.4,4.6]){
+        const type=this.carBatches.length;
         const batches=detailedTrafficBatches(asset.scene,this.mobile?4:16,length);
-        for(const batch of batches){batch.mesh.castShadow=!this.mobile;this.root.add(batch.mesh);}
+        for(const batch of batches){batch.mesh.castShadow=!this.mobile;batch.mesh.userData.damageVehicle=(hit:THREE.Intersection,amount:number)=>{const car=this.damageCars[type][hit.instanceId??-1];if(!car)return;const matrix=new THREE.Matrix4();batch.mesh.getMatrixAt(hit.instanceId!,matrix);const point=hit.point.clone().applyMatrix4(batch.mesh.matrixWorld.clone().multiply(matrix).invert());damageVehicle(car,amount/160,vehicleHitZone(point));};this.root.add(batch.mesh);}
         this.carBatches.push(batches);
       }
       for(const color of [0x2255ff,0xff2222]){
@@ -83,18 +88,20 @@ export class NearActors {
       if(!this.disposed)this.ready=true;
     }catch(error){console.warn('Some near actors unavailable; retaining loaded vehicles',error);}
   }
-  update(position:{x:number;z:number},cars:TrafficCar[],peds:Ped[],dt:number,quality:"low"|"medium"|"high"="high"){
+  update(position:{x:number;z:number},cars:TrafficCar[],peds:Ped[],dt:number,quality:"low"|"medium"|"high"="high",extraWreck?:TrafficCar){
     const vehicles=new Set<number>(),people=new Set<number>();if(this.disposed||!this.carBatches.length)return {vehicles,people};
     const distance=(o:{x:number;y:number})=>Math.hypot(o.x-position.x,-o.y-position.z);
     const maxCars=this.mobile?4:quality==='low'?6:quality==='medium'?10:16;
     const selected=cars.map((car,i)=>({car,i,d:distance(car)})).filter(o=>o.d<110&&supportsNearVehicleModel(o.car)).sort((a,b)=>a.d-b.d).slice(0,maxCars);
+    this.damageCars=[[],[]];
     let policeCount=0;this.clock+=Math.max(0,dt);
     const counts=[0,0],matrix=new THREE.Matrix4(),q=new THREE.Quaternion(),scale=new THREE.Vector3(1,1,1);
-    for(const {car,i} of selected){const type=nearVehicleModelIndex(car),index=counts[type]++;q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP,car.face+car.spin+Math.PI/2);const n=groundNormalAt(car.x+car.ox,car.y+car.oy,car.elevation);q.premultiply(new THREE.Quaternion().setFromUnitVectors(THREE.Object3D.DEFAULT_UP,new THREE.Vector3(n.x,n.y,n.z).normalize()));matrix.compose(new THREE.Vector3(car.x+car.ox,car.elevation,-car.y-car.oy),q,scale);for(const batch of this.carBatches[type]){batch.mesh.setMatrixAt(index,matrix);if(batch.paint)batch.mesh.setColorAt(index,new THREE.Color([0xd6d6cf,0x323d48,0x834038,0x436478,0x777c72,0xb7b2a0][(car.paint??i)%6]));}vehicles.add(i);
+    for(const {car,i} of selected){const type=nearVehicleModelIndex(car),index=counts[type]++;this.damageCars[type][index]=car;q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP,car.face+car.spin+Math.PI/2);const n=groundNormalAt(car.x+car.ox,car.y+car.oy,car.elevation);q.premultiply(new THREE.Quaternion().setFromUnitVectors(THREE.Object3D.DEFAULT_UP,new THREE.Vector3(n.x,n.y,n.z).normalize()));matrix.compose(new THREE.Vector3(car.x+car.ox,car.elevation,-car.y-car.oy),q,scale);for(const batch of this.carBatches[type]){batch.mesh.setMatrixAt(index,matrix);batch.damage.setXY(index,car.damage??0,car.glassBroken?1:0);if(batch.paint)batch.mesh.setColorAt(index,new THREE.Color(FLEET_PALETTE[(car.paint??i)%FLEET_PALETTE.length]));}vehicles.add(i);
       if(car.police){for(let k=0;k<2;k++){const siren=matrix.clone().multiply(new THREE.Matrix4().makeTranslation(k===0?-.2:.2,1.65,0));this.sirens[k].setMatrixAt(policeCount,siren);}policeCount++;}
     }
     for(let k=0;k<this.sirens.length;k++){const mesh=this.sirens[k];mesh.count=policeCount;mesh.instanceMatrix.needsUpdate=true;(mesh.material as THREE.MeshStandardMaterial).emissiveIntensity=Math.sin(this.clock*14+k*Math.PI)>0?4:.2;}
-    for(let type=0;type<2;type++)for(const b of this.carBatches[type]){b.mesh.count=counts[type];b.mesh.instanceMatrix.needsUpdate=true;if(b.mesh.instanceColor)b.mesh.instanceColor.needsUpdate=true;}
+    for(let type=0;type<2;type++)for(const b of this.carBatches[type]){b.damage.needsUpdate=true;b.mesh.count=counts[type];b.mesh.instanceMatrix.needsUpdate=true;if(b.mesh.instanceColor)b.mesh.instanceColor.needsUpdate=true;}
+    let fires=0;for(const car of extraWreck?[...cars,extraWreck]:cars){if(!car.destroyed)continue;car.explosionAge=(car.explosionAge??0)+Math.max(0,dt);if(car.explosionAge>4||distance(car)>150||fires>=16)continue;const t=car.explosionAge;matrix.makeScale(1+t*.6,1+t*.8,1+t*.6).setPosition(car.x+(car.ox??0),car.elevation+1+t*.5,-car.y-(car.oy??0));this.fire.setMatrixAt(fires++,matrix);}this.fire.count=fires;this.fire.instanceMatrix.needsUpdate=true;
     if(!this.ready||quality==='low'){for(const slot of this.crowd){slot.root.visible=false;slot.ped=-1;}this.currentPeds.clear();return {vehicles,people};}
     const nearby=peds.map((ped,i)=>({ped,i,d:distance(ped)})).filter(o=>(o.ped.down<=0||o.ped.rag)&&o.d<(this.currentPeds.has(o.i)?42:36)).sort((a,b)=>a.d-b.d).slice(0,quality==='medium'?Math.min(6,this.crowd.length):this.crowd.length);
     const wanted=new Set(nearby.map(o=>o.i));

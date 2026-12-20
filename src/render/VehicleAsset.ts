@@ -1,3 +1,5 @@
+import {installDamageShader} from './vehicle-damage-material.js';
+import {damageVehicle,vehicleHitZone} from '../game/vehicle-damage.js';
 import {connectedSurfaceParts,octaviaDoorPart} from "./vehicle-door-parts.js";
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -24,6 +26,7 @@ export function buildVehicleAsset(car:THREE.Group,root:THREE.Group,isDisposed:()
     if(!node||!pivot)throw new Error(`Vehicle wheel missing: ${source}`);
     pivots.set(source,pivot);offset.set(source,new THREE.Box3().setFromObject(node).getCenter(new THREE.Vector3()).applyMatrix4(transform));
   }
+  const damageUniforms=new Map<THREE.Material,any>();
   const batches=new Map<string,{material:THREE.Material;geometry:THREE.BufferGeometry[];wheel:string|null;door:string|null}>();
   root.traverse(object=>{
     if(!(object instanceof THREE.Mesh))return;
@@ -53,7 +56,9 @@ export function buildVehicleAsset(car:THREE.Group,root:THREE.Group,isDisposed:()
   for(const side of ['FL','FR']){const pivot=new THREE.Group();pivot.name=`door_${side}`;body.add(pivot);doors.set(side,pivot);}
   for(const batch of batches.values()){
     const geometry=mergeGeometries(batch.geometry,false);for(const g of batch.geometry)g.dispose();if(!geometry)continue;
-    const mesh=new THREE.Mesh(geometry,batch.material);mesh.castShadow=true;mesh.receiveShadow=true;
+    if(!damageUniforms.has(batch.material))damageUniforms.set(batch.material,installDamageShader(batch.material,false,batch.material.name.includes('glass'),batch.material.name==='primary'));
+    const mesh=new THREE.Mesh(geometry,batch.material);
+    mesh.userData.damageVehicle=(hit:THREE.Intersection,amount:number)=>{const state=car.userData.damageState;if(state)damageVehicle(state,amount/160,vehicleHitZone(car.worldToLocal(hit.point.clone())));};mesh.castShadow=true;mesh.receiveShadow=true;
     (batch.wheel?pivots.get(batch.wheel)!:batch.door?doors.get(batch.door)!:body).add(mesh);
   }
   let assembled=true;
@@ -66,12 +71,13 @@ export function buildVehicleAsset(car:THREE.Group,root:THREE.Group,isDisposed:()
   if(assembled)car.userData.doorRig={set:(amount:number)=>{for(const pivot of doors.values())pivot.rotation.y=(pivot.position.x<0?1:-1)*Math.max(0,Math.min(1,amount))*1.08;},doors};
   root.traverse(o=>{if(o instanceof THREE.Mesh)o.geometry.dispose();});
   car.userData.importedVehicle=true;
+  car.userData.updateDamage=(state:any)=>{car.userData.damageState=state;for(const uniform of damageUniforms.values()){uniform.value.x=state.damage??0;uniform.value.y=state.glassBroken?1:0;}};
   car.userData.disposeImportedVehicle=()=>{
     const materials=new Set<THREE.Material>(),textures=new Set<THREE.Texture>();
     for(const batch of batches.values())materials.add(batch.material);
     car.traverse(o=>{if(o instanceof THREE.Mesh && materials.has(Array.isArray(o.material)?o.material[0]:o.material))o.geometry.dispose();});
     for(const m of materials){for(const value of Object.values(m))if(value instanceof THREE.Texture)textures.add(value);m.dispose();}
     for(const texture of textures)texture.dispose();
-    delete car.userData.doorRig;delete car.userData.disposeImportedVehicle;
+    delete car.userData.updateDamage;delete car.userData.damageState;delete car.userData.doorRig;delete car.userData.disposeImportedVehicle;
   };
 }

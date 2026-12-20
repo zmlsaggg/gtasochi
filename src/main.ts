@@ -19,7 +19,7 @@ let pauseMenu:PauseMenu|null=null;
 const audio=new AudioDirector();
 const menu=new GameMenu(()=>{void startGame();},value=>{
  settings=value;audio.setLevels({musicVolume:value.musicVolume,sfxVolume:value.sfxVolume});window.dispatchEvent(new CustomEvent("gts-audio-levels",{detail:{sfxVolume:value.sfxVolume}}));
- engine?.setGraphicsQuality(value.quality,value.rayTracing);engine?.setSensitivity(value.sensitivity);
+ engine?.setGraphicsQuality(value.quality,value.rayTracing);engine?.setSensitivity(value.sensitivity);engine?.setFrameLimit(value.fpsLimit??0);
 });
 document.addEventListener("pointerdown",event=>{
  const target=event.target as HTMLElement|null;
@@ -70,7 +70,7 @@ async function startGame(){
    const [{Engine},{GtaHud},{RadioPlayer}]=await Promise.all([import("./core/Engine"),import("./ui/GtaHud"),import("./game/RadioPlayer")]);
    engine=new Engine(document.querySelector<HTMLCanvasElement>("#game-canvas")!);
    if(settings.automatic)settings={...settings,quality:engine.recommendGraphicsQuality(),rayTracing:false};
-   engine.setGraphicsQuality(settings.quality,settings.rayTracing);engine.setSensitivity(settings.sensitivity);
+   engine.setGraphicsQuality(settings.quality,settings.rayTracing);engine.setSensitivity(settings.sensitivity);engine.setFrameLimit(settings.fpsLimit??0);
    await engine.loadWorld((message,percent)=>menu.setLoading(message,percent));
    configureAutoGraphics();
    try{const saved=JSON.parse(localStorage.getItem("gts-autosave-v1")||"null");if(saved?.state)engine!.restoreSaveState(saved.state);}catch(error){console.warn("Autosave could not be restored",error);}
@@ -89,7 +89,8 @@ async function startGame(){
    onSave:()=>engine!.saveState(),
    onLoad:state=>{try{engine!.restoreSaveState(state);saveAuto();resumeGame();}catch(error){alert(error instanceof Error?error.message:"Не удалось загрузить сохранение.");}},
    onAudio:levels=>{audio.setLevels(levels);settings={...settings,...levels};window.dispatchEvent(new CustomEvent("gts-audio-levels",{detail:{sfxVolume:levels.sfxVolume}}));},
-   onGraphics:(quality,rayTracing,automatic=false)=>{settings={...settings,quality,rayTracing,automatic};localStorage.setItem("gts-settings-v1",JSON.stringify(settings));engine?.setGraphicsQuality(quality,rayTracing);configureAutoGraphics();},
+   onGraphics:(quality,rayTracing,automatic=false)=>{settings={...settings,quality,rayTracing,automatic};try{localStorage.setItem("gts-settings-v1",JSON.stringify(settings));}catch{}engine?.setGraphicsQuality(quality,rayTracing);configureAutoGraphics();},
+   fpsLimit:settings.fpsLimit,onFrameLimit:limit=>{settings={...settings,fpsLimit:limit};try{localStorage.setItem("gts-settings-v1",JSON.stringify(settings));}catch{}engine?.setFrameLimit(limit);},
    autoQuality:()=>engine!.recommendGraphicsQuality(),
    onAppearance:kind=>engine!.cycleAppearance(kind),appearanceLabel:engine!.appearanceLabel,
    audio:audio.settings,quality:settings.quality,rayTracing:settings.rayTracing

@@ -1,3 +1,4 @@
+import {damageVehicle,stableTrafficHeight} from '../../game/vehicle-damage.js'
 import {playerBlocksLane, updatePatience} from './traffic-horn.js'
 import {groundHeight, surfaceHeight} from '../world/terrain.js'
 // Ambient traffic. The thing that turns a city you drive through into a city that is already busy
@@ -141,7 +142,8 @@ export function createTraffic(world, scene, signals, options = {}) {
     car.x = pose.x + Math.sin(pose.heading) * car.pullOver
     car.y = pose.y - Math.cos(pose.heading) * car.pullOver
     car.heading = car.face = pose.heading
-    car.elevation = (car.edge.bridge || car.junction?.edge.bridge) ? surfaceHeight(car.x, -car.y) : groundHeight(car.x, -car.y)
+    if(car.elevation===undefined||car.snapFace){const height=(car.edge.bridge || car.junction?.edge.bridge) ? surfaceHeight(car.x, -car.y,car.elevation,car.elevation===undefined?Infinity:car.elevation+.35) : groundHeight(car.x, -car.y)
+    car.elevation=height;}
     car.snapFace = false
   }
 
@@ -228,6 +230,8 @@ export function createTraffic(world, scene, signals, options = {}) {
       return closing > 0.5
     }
 
+    damageVehicle(car,Math.max(0,closing-3)/45)
+    damageVehicle(player,Math.max(0,closing-3)/55)
     const punch = Math.min(closing, 24)
     car.ovx += nx * punch * 0.55
     car.ovy += ny * punch * 0.55
@@ -254,6 +258,7 @@ export function createTraffic(world, scene, signals, options = {}) {
           b.x + b.ox, b.y + b.oy, b.face + b.spin, b.box, 0.02)
         if (!hit) continue
         contacts++
+        if(pass===0){const closing=Math.max(0,-((Math.cos(a.face)*(a.cruise??0)-Math.cos(b.face)*(b.cruise??0))*hit.nx+(Math.sin(a.face)*(a.cruise??0)-Math.sin(b.face)*(b.cruise??0))*hit.ny));if(closing>3){damageVehicle(a,(closing-3)/50);damageVehicle(b,(closing-3)/50);}}
         const push = (hit.depth + 0.001) / 2
         a.ox += hit.nx * push; a.oy += hit.ny * push
         b.ox -= hit.nx * push; b.oy -= hit.ny * push
@@ -264,11 +269,11 @@ export function createTraffic(world, scene, signals, options = {}) {
     }
   }
 
-  function render(overrides=null) {
+  function render(overrides=null,dt=1/60) {
     for (let i = 0; i < cars.length; i++) {
       const car = cars[i]
       const x = car.x + car.ox, y = car.y + car.oy
-      car.elevation = (car.edge.bridge || car.junction?.edge.bridge) ? surfaceHeight(x, -y) : groundHeight(x, -y)
+      car.elevation = stableTrafficHeight(car.elevation,(car.edge.bridge || car.junction?.edge.bridge) ? surfaceHeight(x, -y,car.elevation,car.elevation+.35) : groundHeight(x, -y),Math.max(0,Math.min(dt,.05)))
       fleet.setAt(i, overrides?.has?.(i)?1e6:x, overrides?.has?.(i)?1e6:-y, car.face + car.spin + Math.PI / 2, car.paint, car.elevation)
     }
   }
@@ -392,6 +397,7 @@ export function createTraffic(world, scene, signals, options = {}) {
           ? Math.max(0, now - EMERGENCY_BRAKE * dt)
           : now + (want - now) * Math.min(1, 2.5 * dt)
 
+        if(car.destroyed){car.cruise=0;car.ovx=0;car.ovy=0;}
         advanceRoute(car, car.cruise * dt)
 
         const ddx = car.x - player.x, ddy = car.y - player.y
@@ -413,6 +419,7 @@ export function createTraffic(world, scene, signals, options = {}) {
             // A recycled car is somewhere else entirely, out of sight, so it points down its new
             // road at once rather than easing round from the heading it had across town.
             car.snapFace = true
+            car.elevation=undefined
             place(car)
             const rx = car.x - player.x, ry = car.y - player.y
             const d = Math.hypot(rx, ry)
@@ -430,6 +437,7 @@ export function createTraffic(world, scene, signals, options = {}) {
           } else {
             car.ox = car.oy = car.ovx = car.ovy = car.spin = car.spinRate = 0
             car.pullOver = 0
+            car.speed=car.undamagedSpeed??car.speed;car.undamagedSpeed=undefined;car.damage=0;car.destroyed=false;car.glassBroken=false;car.tankDamage=0;car.explosionAge=undefined
           }
         }
 

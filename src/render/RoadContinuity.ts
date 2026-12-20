@@ -24,7 +24,8 @@ export class RoadContinuity {
   const deadline=performance.now()+2;while(this.job&&performance.now()<deadline){if(this.job.next().done)this.job=null;}
  }
  private *build(x:number,z:number,world:any,range:number,group:THREE.Group){
-  const candidates=world.roadGrid.near(x,-z,range,[]).filter((s:any)=>!s.edge.tunnel&&!s.edge.pedestrianZone).map((s:any)=>({s,d:Math.hypot((s.ax+s.bx)/2-x,-(s.ay+s.by)/2-z)})).sort((a:any,b:any)=>a.d-b.d).slice(0,1800);
+  const ranked:{s:any;d:number}[]=[];let scanned=0;for(const s of world.roadGrid.near(x,-z,range,[])){if(!s.edge.tunnel&&!s.edge.pedestrianZone)ranked.push({s,d:Math.hypot((s.ax+s.bx)/2-x,-(s.ay+s.by)/2-z)});if(++scanned%128===0)yield;}
+  ranked.sort((a,b)=>a.d-b.d);yield;const candidates=ranked.slice(0,1800);
   const parts:THREE.BufferGeometry[]=[];let vertices=0;
   const flush=()=>{if(!parts.length)return;const merged=mergeGeometries(parts,false);for(const p of parts)p.dispose();parts.length=0;if(merged){const mesh=new THREE.Mesh(merged,this.material);mesh.receiveShadow=true;group.add(mesh);if(!this.root.children.length){this.root.add(group);this.center.value.set(x,0,z);this.radius.value=range;}}};
   try{for(const {s}of candidates){const ends=clipRoad({x:s.ax,z:-s.ay},{x:s.bx,z:-s.by},x-range,z-range,x+range,z+range);if(!ends)continue;

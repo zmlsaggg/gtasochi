@@ -72,7 +72,7 @@ export class CharacterVisual {
     if(!this.mixer)return;
     const name=speed<.12?'Idle_Loop':speed>3.5?'Sprint_Loop':'Walk_Loop';
     const next=this.actions.get(name);
-    if(next && next!==this.active){next.reset().fadeIn(.22).play();this.active?.fadeOut(.22);this.active=next;}
+    if(next && next!==this.active){next.reset();if(this.active){next.fadeIn(.22);this.active.fadeOut(.22);}else next.setEffectiveWeight(1);next.play();this.active=next;}
     if(this.active)this.active.timeScale=name==='Idle_Loop'?1:THREE.MathUtils.clamp(speed/(name==='Sprint_Loop'?5:2.7),.5,1.5);
     this.mixer.update(Math.min(Math.max(dt,0),.05));
   }

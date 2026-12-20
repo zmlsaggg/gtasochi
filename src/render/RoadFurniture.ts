@@ -24,7 +24,8 @@ export class RoadFurniture {
     const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pts.flatMap(p=>[p.x,.065,p.z]),3));g.setIndex([0,1,2,2,1,3]);(drapeGeometry as any)(g,.065);g.computeVertexNormals();stripes.push(g);
    }
   };
-  const junctions=[...signals.junctions.values()].filter((j:any)=>Math.hypot(j.x-x,j.y+z)<220).sort((a:any,b:any)=>Math.hypot(a.x-x,a.y+z)-Math.hypot(b.x-x,b.y+z)).slice(0,10) as any[];
+  const ids=new Set<number>();for(const segment of world.roadGrid.near(x,-z,240,[])){ids.add(segment.edge.a);ids.add(segment.edge.b);}
+  const junctions=[...ids].map(id=>signals.junctions.get(id)).filter(Boolean).filter((j:any)=>Math.hypot(j.x-x,j.y+z)<220).sort((a:any,b:any)=>Math.hypot(a.x-x,a.y+z)-Math.hypot(b.x-x,b.y+z)).slice(0,10) as any[];
   for(const j of junctions)for(const [id,group]of j.groupOf){
    const edge=world.edges[id];if(!edge||edge.tunnel||edge.bridge||edge.pedestrianZone)continue;
    const far=edge.a===j.id?edge.pts[1]:edge.pts[edge.pts.length-2],length=Math.hypot(far[0]-j.x,far[1]-j.y);if(length<12)continue;

@@ -155,21 +155,21 @@ export class WeaponSystem {
   }
 
   private onKey=(event:KeyboardEvent)=>{
-    if(event.repeat||document.querySelector(".gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open,.gts-dialogue.open")||event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement||event.target instanceof HTMLSelectElement)return;
+    if(event.repeat||document.querySelector(".gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open,.gts-dialogue.open,.gts-inventory.open")||event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement||event.target instanceof HTMLSelectElement)return;
     if(event.code==="KeyT"){this.reload();return;}
     const match=/^Digit([1-8])$/.exec(event.code);
     if(match)this.select(Number(match[1])-1);
   };
 
   private onWheel=(event:WheelEvent)=>{
-    if(event.target instanceof HTMLInputElement||event.target instanceof HTMLSelectElement||document.querySelector(".gts-menu.open")||document.querySelector(".gts-radio.open,.gts-dialogue.open")||document.querySelector(".gts-phone.open")||document.querySelector(".gts-map-panel.open"))return;
+    if(event.target instanceof HTMLInputElement||event.target instanceof HTMLSelectElement||document.querySelector(".gts-menu.open")||document.querySelector(".gts-radio.open,.gts-dialogue.open,.gts-inventory.open")||document.querySelector(".gts-phone.open")||document.querySelector(".gts-map-panel.open"))return;
     event.preventDefault();this.select(this.selected+(event.deltaY>0?1:-1));
   };
 
   private onMouse=(event:PointerEvent)=>{
     if(event.pointerType==='touch'||(event.target instanceof Element&&event.target.closest('button,input,select,textarea,.gts-dialogue,.gts-phone,.gts-map-panel')))return;
     if(event.button===2){if(this.getPose().onFoot)this.mouseAiming=true;return;}
-    if(event.button!==0||!this.getPose().onFoot||document.querySelector(".gts-menu.open")||document.querySelector(".gts-phone.open")||document.querySelector(".gts-map-panel.open")||document.querySelector(".gts-radio.open,.gts-dialogue.open"))return;
+    if(event.button!==0||!this.getPose().onFoot||document.querySelector(".gts-menu.open")||document.querySelector(".gts-phone.open")||document.querySelector(".gts-map-panel.open")||document.querySelector(".gts-radio.open,.gts-dialogue.open,.gts-inventory.open"))return;
     this.held=true;this.fire();
   };
   private releaseFire=(event?:Event)=>{if(event instanceof MouseEvent&&event.button===2)this.mouseAiming=false;else this.held=false;if(!event||event.type==="blur"){this.aiming=false;this.mouseAiming=false;}};
@@ -269,7 +269,7 @@ export class WeaponSystem {
     this.cooldown=Math.max(0,this.cooldown-dt);this.flash.intensity=Math.max(0,this.flash.intensity-dt*30);
     this.aiming=this.mouseAiming||touchInput.aim;
     const touch=consumeTouchWeaponInput(touchInput,pose.onFoot);
-    const blocked=!!document.querySelector(".gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open,.gts-dialogue.open");
+    const blocked=!!document.querySelector(".gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open,.gts-dialogue.open,.gts-inventory.open");
     if(touch.selectDelta&&!blocked)this.select(this.selected+touch.selectDelta);
     this.recoil*=Math.exp(-Math.max(0,dt)*18);this.hitTime=Math.max(0,this.hitTime-dt);
     this.reticle.style.display=pose.onFoot&&!blocked?"block":"none";this.reticle.style.color=this.hitTime>0?"#ffab78":"white";
@@ -298,7 +298,7 @@ export class WeaponSystem {
         const result=this.onShot(origin,direction,limit,'firearm',bullet.damage);
         const hits=typeof result==='number'?result:result.hits;
         if(hits){this.hitTime=.13;const distance=typeof result==='number'?limit:result.distance;this.effects.blood(origin.clone().addScaledVector(direction,distance),direction);return {distance};}
-        if(wall)this.effects.wall(wall);
+        if(wall){wall.object.userData.damageVehicle?.(wall,bullet.damage);this.effects.wall(wall);}
         return wall?{distance:wall.distance}:null;
       });
       const end=new THREE.Vector3(bullet.position.x,bullet.position.y,bullet.position.z);
