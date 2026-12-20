@@ -23,7 +23,7 @@ export class StoryMission {
  }
  private near=false;private eligible=false;
  private key=(e:KeyboardEvent)=>{if(e.repeat||e.target instanceof HTMLInputElement||document.querySelector('.gts-menu.open,.gts-pause:not(.hidden),.gts-phone.open,.gts-map-panel.open'))return;if(e.code==='KeyJ'){e.preventDefault();this.dialogue?this.advance():this.interact();}};
- private interact(){if(!this.eligible||!this.near||this.stage===3)return;if(this.stage===1){this.stage=2;return;}this.dialogue=true;this.line=0;this.speech.classList.add('open');this.showLine();}
+ private interact(){if(!this.eligible||!this.near||this.stage===3||document.querySelector('.gts-citizen-dialogue.open'))return;if(this.stage===1){this.stage=2;return;}this.dialogue=true;this.line=0;this.speech.classList.add('open');this.showLine();}
  private showLine(){this.speech.querySelector('p')!.textContent=this.stage===2?'Илья · Отлично. Район снова услышит эфир. Вот твои 750 ₽. Это только начало.':this.lines[this.line];}
  private advance(){if(!this.dialogue||!this.eligible)return;if(this.stage===0&&++this.line<this.lines.length){this.showLine();return;}this.dialogue=false;this.speech.classList.remove('open');if(this.stage===2){this.stage=3;this.reward(750);}else this.stage=1;}
  update(dt:number,position:THREE.Vector3|{x:number;y:number;z:number},onFoot:boolean,dead:boolean,speed:number){

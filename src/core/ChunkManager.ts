@@ -1,3 +1,6 @@
+import {parkLandscape} from "../render/ParkLandscape";
+import {isConstrainedDevice} from "../render/device-profile.js";
+import {roadUV,dashIntervals} from "../world/road-layout.js";
 import {getStradaSurfaceTiles} from "../render/StradaSurfaceTiles";
 import {enhanceStreetMaterial} from "../render/StreetMaterials";
 import {featurePOI} from "../world/map-poi.js";
@@ -26,6 +29,7 @@ type Feature = {
   geometry: Point[];
   height?: number;
   width?: number;
+  roadOffset?:number;
   name?: string;
   tags?: Record<string, string>;
 };
@@ -44,7 +48,7 @@ type GeometryBatch = {
 export type RoadSpawn = { x: number; z: number; yaw: number; distance: number };
 
 const drapeSurface = drapeGeometry as unknown as (geometry: THREE.BufferGeometry, offset?: number | null) => void;
-const roadMaterial = new THREE.MeshStandardMaterial({ map: AssetFactory.asphalt(), roughness: 0.98 });
+export const roadMaterial = new THREE.MeshStandardMaterial({ map: AssetFactory.asphalt(), roughness: 0.98 });
 export function setRoadWetness(value:number){roadMaterial.roughness=THREE.MathUtils.lerp(.98,.32,value);roadMaterial.color.setScalar(1-value*.28);}
 enhanceStreetMaterial(roadMaterial);
 const dirtRoadMaterial = new THREE.MeshStandardMaterial({ color: 0x81735d, roughness: 1 });
@@ -462,7 +466,7 @@ export class ChunkManager {
       const filePath = this.bundleFiles.get(chunkKey);
       this.progressCallback?.(`Загружаем данные квартала ${chunkKey}…`);
       if (filePath) {
-        const response = await fetch(`${import.meta.env.BASE_URL}data/${filePath}`, { cache: "no-cache", signal: AbortSignal.any([this.abortController.signal, AbortSignal.timeout(60000)]) });
+        const response = await fetch(`${import.meta.env.BASE_URL}data/${filePath}`, { cache: "default", signal: AbortSignal.any([this.abortController.signal, AbortSignal.timeout(60000)]) });
         if (!response.ok) throw new Error(`HTTP ${response.status} loading ${filePath}`);
         const parsed = await readJsonAsset<ChunkData | Record<string, ChunkData>>(response, filePath.endsWith(".gz"));
         // Accept previous 2x2 region bundles while stale CDN/browser indexes are being revalidated.
@@ -503,7 +507,7 @@ export class ChunkManager {
               try {
                 const object = this.buildFeature(feature);
                 if (object) {
-                  builtProps.push(...this.featureProps(feature));
+                  builtProps.push(...this.featureProps(feature),...(object.userData.generatedProps??[]));
                   if(object.userData.buildingCollider)buildingFootprints.push({...object.userData.buildingCollider,sourceId:feature.id});
                   this.collectFeatureGeometry(object, batches, group);
                   count++;
@@ -529,6 +533,10 @@ export class ChunkManager {
         if (processed && processed % 16 !== 0) reportProgress();
 
         await this.flushBatchesAsync(group, batches);
+        // Baked chunks have no transform animation (tree/water motion is shader-driven).
+        // Keep LOD visibility dynamic, but do not rebuild every local matrix every frame.
+        group.updateMatrixWorld(true);
+        group.traverse(object=>{object.matrixAutoUpdate=false;});
         if(this.disposed){group.traverse(o=>{if(o instanceof THREE.Mesh)o.geometry.dispose();});return;}
         this.collisionWorld?.registerBuildingChunk?.(id, buildingFootprints);
         this.collisionWorld?.registerPropChunk?.(id+":base",builtProps);
@@ -554,6 +562,7 @@ export class ChunkManager {
   private architectureBatches = new WeakMap<THREE.Group, Map<string, Map<string, GeometryBatch>[]>>();
   private treeBatches = new WeakMap<THREE.Group, Map<string, Map<string, GeometryBatch>[]>>();
   private collectFeatureGeometry(object:THREE.Object3D,batches:Map<string,GeometryBatch>,group:THREE.Group){
+    if(object.userData.landscape){for(const child of [...object.children])this.collectFeatureGeometry(child,batches,group);return;}
     if(!object.userData.sharedVegetation && !object.userData.lodArchitecture){this.collectGeometry(object,batches);return;}
     const tree=!!object.userData.sharedVegetation;
     let levels:Map<string,GeometryBatch>[]|undefined;
@@ -686,7 +695,7 @@ export class ChunkManager {
       if (!this.isDetailFeature(feature) || this.skipMappedFeature(feature)) continue;
       const object = this.buildFeature(feature);
       if (!object) continue;
-      builtProps.push(...this.featureProps(feature));
+      builtProps.push(...this.featureProps(feature),...(object.userData.generatedProps??[]));
       this.collectFeatureGeometry(object, batches, entry.group);
       added++;
     }
@@ -748,7 +757,7 @@ export class ChunkManager {
     const pois:any[]=[],buildings:any[]=[];
     for(const entry of this.loaded.values())for(const feature of entry.data.features??[]){
       const poi=featurePOI(feature);if(poi)pois.push(poi);
-      if(feature.type==='building')buildings.push({pts:feature.geometry,kind:poi?.kind??null});
+      if(feature.type==='building')buildings.push({id:feature.id,name:feature.name,tags:feature.tags,height:feature.height,pts:feature.geometry,kind:poi?.kind??null});
     }
     return {pois,buildings};
   }
@@ -756,7 +765,7 @@ export class ChunkManager {
   private buildFeature(feature: Feature): THREE.Object3D | null {
     const points = feature.geometry;
     if (!points?.length) return null;
-    if (feature.type === "road" && points.length >= 2) return this.buildRoad(points[0], points[1], feature.width ?? 5, feature.tags);
+    if (feature.type === "road" && points.length >= 2) return this.buildRoad(points[0], points[1], feature.width ?? 5, feature.tags,feature.roadOffset);
     if (feature.type === "coast" && points.length >= 2) return this.buildCoast(points[0], points[1], feature.width ?? 4500);
     if ((feature.type === "building" || feature.type === "park" || feature.type === "water" || feature.type === "beach") && points.length >= 4) {
       return this.buildPolygon(feature);
@@ -799,7 +808,7 @@ export class ChunkManager {
     return createVegetation(point.x, point.z, ground, height, conifer, seed * .13);
   }
 
-  private buildRoad(a: Point, b: Point, width: number, tags?: Record<string, string>) {
+  private buildRoad(a: Point, b: Point, width: number, tags?: Record<string, string>,roadOffset?:number) {
     const dx = b.x - a.x, dz = b.z - a.z, length = Math.hypot(dx, dz);
     if (length < 0.5) return null;
     const nx = -dz / length, nz = dx / length;
@@ -815,10 +824,18 @@ export class ChunkManager {
     const roadType = tags?.surface ?? "";
     const isUnpaved = /^(dirt|ground|earth|unpaved|gravel|fine_gravel|compacted)$/i.test(roadType) ||
       (tags?.tracktype !== undefined && tags.tracktype !== "grade1");
-    const surface = this.quad([leftA, rightA, leftB, rightB], isUnpaved ? dirtRoadMaterial : roadMaterial, [0, 0, 0, width / 7, length / 7, 0, length / 7, width / 7]);
+    const surface = this.quad([leftA, rightA, leftB, rightB], isUnpaved ? dirtRoadMaterial : roadMaterial, [leftA,rightA,leftB,rightB].flatMap(p=>roadUV(p.x,p.z)));
     if (!isBridge) drapeSurface(surface.geometry, 0.02);
     surface.receiveShadow = true;
     group.add(surface);
+    // Rounded asphalt ends close surveyed corners without extending a square slab along the road.
+    if(!isBridge){
+      const positions:number[]=[],uvs:number[]=[];
+      for(const center of [a,b])for(let i=0;i<12;i++)for(const p of [{x:center.x,z:center.z},{x:center.x+Math.cos(i*Math.PI/6)*half,z:center.z+Math.sin(i*Math.PI/6)*half},{x:center.x+Math.cos((i+1)*Math.PI/6)*half,z:center.z+Math.sin((i+1)*Math.PI/6)*half}]){positions.push(p.x,0,p.z);uvs.push(...roadUV(p.x,p.z));}
+      const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
+      // Clockwise XZ is upward-facing in Three's Y-up frame.
+      const index=[];for(let i=0;i<positions.length/3;i+=3)index.push(i,i+2,i+1);g.setIndex(index);drapeSurface(g,.02);g.computeVertexNormals();group.add(new THREE.Mesh(g,isUnpaved?dirtRoadMaterial:roadMaterial));
+    }
 
     if (width >= 4.5 && !["footway", "path", "steps"].includes(tags?.highway ?? "")) {
       for (const side of [-1, 1]) {
@@ -854,8 +871,8 @@ export class ChunkManager {
 
     const highway = tags?.highway ?? "";
     const driveable = !["footway", "path", "steps", "pedestrian", "cycleway"].includes(highway);
-    if (driveable && width >= 5.5 && length > 7) {
-      for (let distance = 3; distance < length - 1; distance += 12) appendLine(distance, 4.2, 0, 0.1);
+    if (driveable && width >= 5.5 && length > .5) {
+      for (const [start,end]of dashIntervals(length,roadOffset??(a.x*dx/length+a.z*dz/length)))appendLine(start,end-start,0,.1);
     }
     if (driveable && width >= 9 && length > 3) {
       appendLine(0, length, half - 0.35, 0.075);
@@ -984,6 +1001,9 @@ export class ChunkManager {
     mesh.position.y = isWater ? TerrainBuilder.heightAt(centerX, centerZ) + 0.25 : 0;
     mesh.receiveShadow = !isWater;
     if (isWater) mesh.renderOrder = 2;
+    if(feature.type==='park'){
+      const landscape=parkLandscape(points,Math.abs(Number(feature.id)||1),this.collisionWorld,isConstrainedDevice());landscape.add(mesh);return landscape;
+    }
     return mesh;
   }
 }

@@ -1,3 +1,4 @@
+import {citizenProfile} from "../../game/citizen-profile.js";
 import {woundPedestrian} from "./actor-health.js";
 import {knockPedestrian} from './pedestrian-impact.js'
 import {closestShotTarget} from './shot-query.js'
@@ -684,6 +685,8 @@ export async function createPedestrians(world, scene, signals, options = {}) {
   const pick = (palette) => palette[(rand() * palette.length) | 0]
   for (let i = 0; i < count; i++) {
     const build = buildFor(rand)
+    const identity=citizenProfile(i,build.female)
+    build.weight=identity.weight;build.bodyDepth=identity.depth;build.age=identity.age
     // Walking pace is personal. A crowd that all moves at exactly 1.25 m/s is a conveyor belt, and
     // the cadence is derived from the pace below so nobody's feet skate.
     const pace = 1.02 + rand() * 0.52
@@ -694,7 +697,8 @@ export async function createPedestrians(world, scene, signals, options = {}) {
       side: rand() < 0.5 ? 1 : -1,      // which pavement
       phase: rand() * Math.PI * 2,      // walk cycle offset, so they are not a chorus line
       build,
-      pace,
+      identity,
+      pace:pace*(identity.age>58?.86:1),
       lean: 0.03 + rand() * 0.07,       // how far forward they carry themselves
       swagger: 0.85 + rand() * 0.35,    // arm swing, which is most of a person's gait signature
       bag: rand() < BAG_SHARE,
@@ -1316,6 +1320,8 @@ export async function createPedestrians(world, scene, signals, options = {}) {
           }
         }
 
+        if(ped.conversing&&vehicles.some(v=>Math.hypot(v.vx??0,v.vy??0)>3&&Math.hypot(v.x-ped.x,v.y-ped.y)<7))ped.flee=FLEE_TIME
+        if(ped.conversing&&!ped.dead&&ped.flee<=0){ped.idle=Math.max(ped.idle,.2);ped.gait=0;ped.phase+=dt*.7;ped.heading=ped.talkHeading??ped.heading;continue;}
         const busy = crossings(ped, dt, clock)
         // Fleeing IS running: a scared person does not stroll away at 1.2 m/s.
         // And somebody in front is a reason to ease off BEFORE arriving at them, which is the

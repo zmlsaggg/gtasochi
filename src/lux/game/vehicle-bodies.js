@@ -17,6 +17,7 @@ export function createVehicleBodies(player, traffic, police) {
       for (const body of entries) {
         if (!trafficVisible && body.kind === 'traffic') continue
         const car = body.source, ambient = body.kind === 'traffic'
+        if(body.kind==='player')body.box=car.transport?{halfL:.95,halfW:.34}:VEHICLE_BOX.car
         body.x = car.x + (ambient ? car.ox : 0)
         body.y = car.y + (ambient ? car.oy : 0)
         body.heading = ambient ? car.face + car.spin : car.heading
@@ -25,6 +26,7 @@ export function createVehicleBodies(player, traffic, police) {
         body.elevation = car.elevation ?? groundAt(body.x, body.y)
         bodies.push(body)
       }
+      if(player.parkedVehicle){const p=player.parkedVehicle;bodies.push({source:p,box:VEHICLE_BOX.car,kind:'parked',x:p.x,y:p.y,heading:p.heading,vx:0,vy:0,elevation:p.elevation??groundAt(p.x,p.y)});}
       return bodies
     },
   }

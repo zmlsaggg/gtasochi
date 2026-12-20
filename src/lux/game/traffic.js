@@ -202,7 +202,7 @@ export function createTraffic(world, scene, signals, options = {}) {
   function shunt(car, player) {
     if (Math.abs((car.elevation ?? groundHeight(car.x, -car.y)) - (player.elevation ?? groundHeight(player.x, -player.y))) > 3) return false
     const hit = boxContact(car.x + car.ox, car.y + car.oy, car.face + car.spin, car.box,
-      player.x, player.y, player.heading, VEHICLE_BOX.car)
+      player.x, player.y, player.heading, player.transport?{halfL:.95,halfW:.34}:VEHICLE_BOX.car)
     if (!hit) return false
     const {nx, ny, depth} = hit
     const trafficShare = car.box === VEHICLE_BOX.bus ? 0.25 : 0.5

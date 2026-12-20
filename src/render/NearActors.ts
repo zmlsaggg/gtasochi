@@ -1,3 +1,6 @@
+import {citizenProfile} from "../game/citizen-profile.js";
+import {citizenClothGLSL} from "./citizen-style.js";
+import {addCitizenAccessories,updateCitizenAccessories} from "./CitizenAccessories";
 import {applyFallenLimbs} from "./CharacterFall";
 import * as THREE from 'three';
 import {groundNormalAt} from '../lux/world/ground.js';
@@ -6,7 +9,7 @@ import {clone} from 'three/addons/utils/SkeletonUtils.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {nearVehicleModelIndex,supportsNearVehicleModel} from './near-vehicle-model.js';
 
-type Ped={x:number;y:number;heading:number;elevation?:number;down:number;rag?:any;idle:number;waiting:boolean;pace:number;gait:number;build:{scale:number;female?:boolean}};
+type Ped={x:number;y:number;heading:number;elevation?:number;down:number;rag?:any;idle:number;waiting:boolean;conversing?:boolean;talkTime?:number;pace:number;gait:number;build:{scale:number;female?:boolean;weight?:number;bodyDepth?:number;age?:number}};
 type TrafficCar={x:number;y:number;ox:number;oy:number;face:number;spin:number;elevation:number;police?:boolean;box?:{halfL:number;halfW:number}};
 type CrowdSlot={root:THREE.Group;mixer:THREE.AnimationMixer;actions:THREE.AnimationAction[];active:number;ped:number};
 type CarBatch={mesh:THREE.InstancedMesh;template:THREE.Matrix4};
@@ -83,22 +86,22 @@ export class NearActors {
             const materials=(Array.isArray(o.material)?o.material:[o.material]).map(source=>{
               const m=source.clone();
               if(m instanceof THREE.MeshStandardMaterial&&m.name.includes('Superhero')){
-                m.normalScale.set(.12,.12);m.roughnessMap=null;m.metalnessMap=null;m.roughness=.86;m.metalness=0;
+                m.normalMap=null;m.normalScale.set(0,0);m.roughnessMap=null;m.metalnessMap=null;m.roughness=.86;m.metalness=0;
                 const outfit=[{shirt:0x7394a6,pants:0x424a55},{shirt:0xa36c5b,pants:0x4a3e39},{shirt:0x71866a,pants:0x3d4941},{shirt:0xb39a6f,pants:0x55545a}][variant];
                 const shirtColor=new THREE.Color(outfit.shirt),pantsColor=new THREE.Color(outfit.pants);
-                m.userData.garmentColors={shirtColor,pantsColor};
+                const outfitPattern={value:0};m.userData.garmentColors={shirtColor,pantsColor,outfitPattern};
                 m.onBeforeCompile=shader=>{
-                  shader.uniforms.shirtColor={value:shirtColor};shader.uniforms.pantsColor={value:pantsColor};
+                  shader.uniforms.outfitPattern=outfitPattern;shader.uniforms.shirtColor={value:shirtColor};shader.uniforms.pantsColor={value:pantsColor};
                   shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nattribute vec3 garmentCoordinates; varying vec3 garment;').replace('#include <begin_vertex>','#include <begin_vertex>\ngarment=garmentCoordinates;');
-                  shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 garment; uniform vec3 shirtColor; uniform vec3 pantsColor;').replace('#include <map_fragment>',`#include <map_fragment>
+                  shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 garment; uniform vec3 shirtColor; uniform vec3 pantsColor;uniform float outfitPattern;').replace('#include <map_fragment>',`#include <map_fragment>
                     float legs=(1.-smoothstep(.98,1.01,garment.y))*(1.-smoothstep(.64,.76,abs(garment.x)));
                     float shirt=smoothstep(.99,1.02,garment.y)*(1.-smoothstep(1.48,1.54,garment.y))*(1.-smoothstep(.64,.76,abs(garment.x)));
-                    diffuseColor.rgb=mix(diffuseColor.rgb,pantsColor,legs);
-                    diffuseColor.rgb=mix(diffuseColor.rgb,shirtColor,shirt);`);
-                };m.customProgramCacheKey=()=> 'near-crowd-garments-v1';
+                    ${citizenClothGLSL}`);
+                };m.customProgramCacheKey=()=> 'near-crowd-garments-v2';
               }return m;
             });o.material=Array.isArray(o.material)?materials:materials[0];
           });
+          addCitizenAccessories(root);
           root.userData.shotActor=true;root.userData.crowdStyle=name;root.userData.variant=variant;root.visible=false;this.root.add(root);
           const mixer=new THREE.AnimationMixer(root),actions=animation.animations.map(clip=>mixer.clipAction(clip));
           this.crowd.push({root,mixer,actions,active:-1,ped:-1});
@@ -134,18 +137,20 @@ export class NearActors {
       const slot=this.crowd.find(s=>s.ped===i)??this.crowd.find(s=>s.ped<0&&s.root.userData.crowdStyle===gender);
       if(!slot)continue;
       if(slot.ped!==i){
-        const palette=[{shirt:0x7394a6,pants:0x424a55},{shirt:0xa36c5b,pants:0x4a3e39},{shirt:0x71866a,pants:0x3d4941},{shirt:0xb39a6f,pants:0x55545a}];
-        const outfit=palette[i%palette.length];
+        const outfit=citizenProfile(i,!!ped.build.female);updateCitizenAccessories(slot.root,outfit);
         slot.root.traverse(o=>{if(o instanceof THREE.Mesh)for(const m of Array.isArray(o.material)?o.material:[o.material]){
-          const colors=m.userData.garmentColors;if(colors){colors.shirtColor.setHex(outfit.shirt);colors.pantsColor.setHex(outfit.pants);}
+          if(m.name.includes('Hair')&&m instanceof THREE.MeshStandardMaterial)m.color.setHex(outfit.hair);
+          const colors=m.userData.garmentColors;if(colors){colors.shirtColor.setHex(outfit.shirt);colors.pantsColor.setHex(outfit.pants);colors.outfitPattern.value=outfit.pattern;}
         }});
       }
       slot.ped=i;slot.root.visible=true;
-      slot.root.position.set(ped.x,ped.elevation??0,-ped.y);slot.root.rotation.set(0,ped.heading+Math.PI/2,0);slot.root.scale.setScalar(ped.build.scale);
-      const speed=ped.idle>0||ped.waiting?0:ped.pace*ped.gait;
+      slot.root.position.set(ped.x,ped.elevation??0,-ped.y);slot.root.rotation.set(0,ped.heading+Math.PI/2,0);slot.root.scale.set(ped.build.scale*(ped.build.weight??1),ped.build.scale,ped.build.scale*(ped.build.bodyDepth??1));
+      const speed=ped.idle>0||ped.waiting||ped.conversing?0:ped.pace*ped.gait;
       const name=speed<.12?'Idle_Loop':speed>3.5?'Sprint_Loop':'Walk_Loop';const action=slot.actions.findIndex(a=>a.getClip().name===name);
       if(action>=0&&slot.active!==action){slot.actions[action].reset().play();if(slot.active>=0){slot.actions[action].fadeIn(.2);slot.actions[slot.active].fadeOut(.2);}slot.active=action;}
       slot.mixer.update(Math.min(Math.max(dt,0),.05));
+      if(ped.conversing){const head=slot.root.getObjectByName('Head');if(head)head.rotateX(Math.sin(this.clock*3.2)*.045);if((ped.talkTime??0)>0){slot.root.getObjectByName('upperarm_r')?.rotateZ(-.15+Math.sin(this.clock*2.5)*.1);slot.root.getObjectByName('lowerarm_r')?.rotateX(-.45);}}
+      if((ped.build.age??35)>58)slot.root.getObjectByName('spine_01')?.rotateX(.06);
       if(ped.rag){const r=ped.rag;slot.root.quaternion.set(r.qx,r.qy,r.qz,r.qw);slot.root.position.set(ped.x,(ped.elevation??0)+r.y,-ped.y).add(new THREE.Vector3(0,-.908*ped.build.scale,0).applyQuaternion(slot.root.quaternion));applyFallenLimbs(slot.root,r);}
       people.add(i);
     }

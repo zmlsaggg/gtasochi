@@ -1,0 +1,54 @@
+{
+  "Привет! Хорошего дня.": {
+    "masculine": "masculine-00.wav",
+    "feminine": "feminine-00.wav"
+  },
+  "Здравствуйте. Как прогулка?": {
+    "masculine": "masculine-01.wav",
+    "feminine": "feminine-01.wav"
+  },
+  "Привет. Сегодня приятно у моря.": {
+    "masculine": "masculine-02.wav",
+    "feminine": "feminine-02.wav"
+  },
+  "Я обычно гуляю по ближайшим улицам. Дальше можно посмотреть маршрут на карте.": {
+    "masculine": "masculine-03.wav",
+    "feminine": "feminine-03.wav"
+  },
+  "Здесь приятно пройтись пешком. Только осторожнее на переходах.": {
+    "masculine": "masculine-04.wav",
+    "feminine": "feminine-04.wav"
+  },
+  "У моря хорошо, но на дорогах бывает шумно.": {
+    "masculine": "masculine-05.wav",
+    "feminine": "feminine-05.wav"
+  },
+  "Всё спокойно. Вышли немного проветриться.": {
+    "masculine": "masculine-06.wav",
+    "feminine": "feminine-06.wav"
+  },
+  "Спешу по делам, но пару слов сказать могу.": {
+    "masculine": "masculine-07.wav",
+    "feminine": "feminine-07.wav"
+  },
+  "Сегодня решил не торопиться. Город лучше видно пешком.": {
+    "masculine": "masculine-08.wav",
+    "feminine": "feminine-08.wav"
+  },
+  "До встречи!": {
+    "masculine": "masculine-09.wav",
+    "feminine": "feminine-09.wav"
+  },
+  "Удачной прогулки.": {
+    "masculine": "masculine-10.wav",
+    "feminine": "feminine-10.wav"
+  },
+  "Всего доброго!": {
+    "masculine": "masculine-11.wav",
+    "feminine": "feminine-11.wav"
+  },
+  "Осторожнее! Что здесь происходит? Я лучше отойду.": {
+    "masculine": "masculine-12.wav",
+    "feminine": "feminine-12.wav"
+  }
+}

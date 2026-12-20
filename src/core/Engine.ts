@@ -1,3 +1,7 @@
+import {RoadFurniture} from "../render/RoadFurniture";
+import {BuildingInteriors} from "../game/BuildingInteriors";
+import {CitizenInteraction} from "../game/CitizenInteraction";
+import {RoadContinuity} from "../render/RoadContinuity";
 import {StoryMission} from "../game/StoryMission";
 import {createVitals,damageVitals,tickVitals} from "../lux/game/actor-health.js";
 import {PRESETS,chooseAutoQuality} from "../render/graphics-presets.js";
@@ -9,7 +13,7 @@ import {LocalGroundDetails} from "../render/LocalGroundDetails";
 import {SkyAircraft} from "../render/SkyAircraft";
 import * as THREE from "three";
 import {Weather} from "./Weather";
-import {setRoadWetness} from "./ChunkManager";
+import {setRoadWetness,roadMaterial} from "./ChunkManager";
 import { CollisionDebug } from "../render/CollisionDebug";
 import { boundedPixelRatio, RenderBudget } from "../render/RenderBudget.js";
 import { createCoastalEnvironment } from "../render/Environment";
@@ -109,6 +113,8 @@ export class Engine {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.1, 5200);
   readonly renderer: THREE.WebGLRenderer;
+  private interiors:BuildingInteriors|null=null;
+  private citizens:CitizenInteraction|null=null;
   private clock = new THREE.Clock();
   private renderBudget = new RenderBudget();
   private environmentTarget?: THREE.WebGLRenderTarget;
@@ -139,6 +145,8 @@ export class Engine {
   private serviceVehicles=new ServiceVehicles();
   private groundDetails=new LocalGroundDetails();
   private aircraft=new SkyAircraft();
+  private roadContinuity=new RoadContinuity(roadMaterial);
+  private roadFurniture=new RoadFurniture();
   private distantCrowd=new DistantCrowd();
   private waterPass=new WaterScenePass();
   private collisionDebug:CollisionDebug;
@@ -155,6 +163,7 @@ export class Engine {
 
   constructor(canvas: HTMLCanvasElement) {
     this.scene.background = new THREE.Color(0x9bbbc1);
+    this.scene.updateMatrix();this.scene.matrixAutoUpdate=false;
     this.scene.fog = new THREE.Fog(0x9bbbc1, 1000, 4200);
     const mobileRenderer = isConstrainedDevice();
     this.constrainedDevice = mobileRenderer;
@@ -175,7 +184,7 @@ export class Engine {
     this.environmentTarget = createCoastalEnvironment(this.renderer);
     this.scene.environment = this.environmentTarget.texture;
     this.scene.environmentIntensity = .65;
-    this.scene.add(this.groundDetails.root,this.aircraft.root);
+    this.scene.add(this.groundDetails.root,this.aircraft.root,this.roadContinuity.root,this.roadFurniture.root);
     this.weather=new Weather(this.scene);
     this.collisionDebug=new CollisionDebug(this.scene);
     this.player = new Player(this.camera, canvas);
@@ -189,7 +198,7 @@ export class Engine {
     };
     this.chunks = new ChunkManager(this.scene);
     this.scene.add(this.player.object);
-    this.scene.add(this.player.pedestrian);
+    this.scene.add(this.player.pedestrian,this.player.transportRoot);
     addEventListener("resize", this.resize);
     this.atmosphere = new Atmosphere(this.scene);
     this.skidMarks = new SkidMarks(this.scene);
@@ -230,7 +239,7 @@ export class Engine {
   async loadWorld(progress: (message: string,percent?:number) => void) {
     const base = import.meta.env.BASE_URL;
     progress("Загружаем единый рельеф и физическую поверхность…",5);
-    this.scene.add(await TerrainBuilder.create());
+    const terrainReady=TerrainBuilder.create();
 
     progress("Строим дорожный граф Большого Сочи…",15);
     progress("Получаем карту Сочи: дороги, кварталы и здания…");
@@ -253,6 +262,7 @@ export class Engine {
       worker.onerror=event=>{clearTimeout(timeout);worker.terminate();reject(new Error("Фоновый обработчик карты завершился с ошибкой: "+event.message));};
       worker.postMessage({url:`${base}data/city.json.gz`});
     });
+    this.scene.add(await terrainReady);
     progress("Архив карты загружен. Собираем дорожный граф…",45);
     this.world = await buildWorldAsync({...city,buildings:[]}, null, message => progress(message));
     progress("Настраиваем высоты дорог, мостов и рельефа…",60);
@@ -310,6 +320,8 @@ export class Engine {
     await new Promise<void>(resolve => setTimeout(resolve, 0));
 
     progress(`Стартовый район открыт · ${count.toLocaleString("ru-RU")} объектов · соседние кварталы подгружаются в фоне`);
+    this.interiors=new BuildingInteriors(this.scene,this.player,()=>this.chunks.getMapFeatures().buildings);
+    this.citizens=new CitizenInteraction((x,y)=>this.player.canStandAt(x,y),this.crowd.peds,()=>this.player.clearInput(),()=>({near:this.player.nearTransport,kind:this.player.transportKind,locations:this.player.lightVehicles.filter(s=>s.root.visible).map(s=>`${s.kind==='bicycle'?'Велосипед':'Скутер'} · ${Math.round(Math.hypot(s.state.x-this.player.position.x,-s.state.y-this.player.position.z))} м`).join('   /   ')}));
     this.story=new StoryMission(this.scene,this.world,spawn,cash=>{this.cash+=cash;},(x,y)=>this.player.canStandAt(x,y));
     progress("WASD — ехать · Space — ручник · C — камера сверху · колесо — зум",98);
   }
@@ -343,7 +355,7 @@ export class Engine {
     this.atmosphere.setQuality(quality);
     const mobile = isConstrainedDevice();
     this.constrainedDevice = mobile;
-    const budgetedRatio = boundedPixelRatio(innerWidth, innerHeight, devicePixelRatio, quality, this.renderBudget.scale);
+    const budgetedRatio = boundedPixelRatio(innerWidth, innerHeight, devicePixelRatio, quality);
     this.renderer.setPixelRatio((mobile ? Math.min(1, budgetedRatio) : budgetedRatio)*profile.resolution);
     this.atmosphere.setViewDistance(profile.distance);
     this.camera.far=profile.distance;this.camera.updateProjectionMatrix();
@@ -381,12 +393,13 @@ export class Engine {
     this.renderer.setAnimationLoop(this.frame);
   }
 
-  pause() { if (!this.running) return; this.running = false; this.renderer.setAnimationLoop(null); this.player.clearInput(); }
+  pause() { if (!this.running) return; this.running = false; this.renderer.setAnimationLoop(null); this.player.clearInput();this.citizens?.close(); }
 
   saveState() { return { player: this.player.saveState(), cash: this.cash, vitals:{health:this.vitals.dead?100:this.vitals.health,armor:this.vitals.armor,stamina:this.vitals.stamina}, story:this.story?.save(), gameHours: this.gameHours }; }
 
   restoreSaveState(value: any) {
     if (!value || typeof value !== "object") throw new Error("Сохранение повреждено.");
+    this.interiors?.leave();
     this.player.revive();this.vitals=createVitals();
     this.player.restoreSaveState(value.player);
     this.story?.restore(value.story);
@@ -407,9 +420,9 @@ export class Engine {
     this.collisionDebug.dispose();
     this.waterPass.dispose();
     this.nearActors?.dispose();this.distantCrowd.dispose();
-    this.story?.dispose();
+    this.story?.dispose();this.citizens?.dispose();this.interiors?.dispose();
     this.screenRays.dispose();
-    this.services?.dispose();this.serviceVehicles.dispose();this.groundDetails.dispose();this.aircraft.dispose();this.atmosphere.dispose();
+    this.services?.dispose();this.serviceVehicles.dispose();this.groundDetails.dispose();this.aircraft.dispose();this.roadContinuity.dispose();this.roadFurniture.dispose();this.atmosphere.dispose();
     this.weather.dispose();
     this.weapons.destroy();
     this.player.destroy();
@@ -419,6 +432,9 @@ export class Engine {
   private frame = () => {
     const rawDelta = this.clock.getDelta();
     const dt = Math.min(rawDelta, 0.05);
+    if(this.interiors?.active){
+      tickVitals(this.vitals,dt,false);this.player.stamina=this.vitals.stamina;this.player.updateSimulation(dt);this.player.updatePresentation(dt);this.weapons.disabled=true;this.weapons.update(dt);this.interiors.update(dt);this.renderer.render(this.interiors.active?this.interiors.scene:this.scene,this.camera);return;
+    }
     if (this.renderBudget.record(rawDelta)) this.setGraphicsQuality(this.preset);
     this.gameHours = (this.gameHours + dt / 30) % 24;
     setFacadeLighting(this.gameHours);
@@ -499,17 +515,22 @@ export class Engine {
     if(!this.player.isOnFoot&&speedLoss>7)this.player.onDamage((speedLoss-7)*3,'Столкновение',new THREE.Vector3(0,0,1));
     if(car.inWater&&car.waterTime>3)this.player.onDamage(15,'Вода',new THREE.Vector3(0,0,1));
     if(this.vitals.dead&&this.vitals.deathTime>5&&this.spawn){this.cash=Math.max(0,this.cash-100);this.vitals=createVitals();this.player.setSpawn(this.spawn.x,-this.spawn.y,this.spawn.heading);Object.assign(this.police.state,{stars:0,heat:0,cornered:0,busted:false,message:""});}
-    this.weapons.disabled=this.vitals.dead;
+    this.weapons.disabled=this.vitals.dead||!!this.player.transportKind;
     // 5. Publish final transforms, then render the streamed city and instanced traffic/crowd.
     this.player.setCombatState(this.weapons.combatState);
     this.player.updatePresentation(dt);
     this.weapons.update(dt);
+    this.interiors?.update(dt);
+    if(this.interiors?.active){this.citizens?.close();this.weapons.disabled=true;this.weapons.update(0);this.renderer.render(this.interiors.scene,this.camera);return;}
+    this.citizens?.update(dt,this.player.position,this.player.isOnFoot,this.vitals.dead,this.weapons.combatState.armed);
     this.story?.update(dt,this.player.position,this.player.isOnFoot,this.vitals.dead,this.player.speedKmh);
     const playerPosition = this.player.position;
     TerrainBuilder.update(playerPosition.x, playerPosition.z);
+    this.roadFurniture.update(playerPosition.x,playerPosition.z,this.world,this.signals,this.clockSeconds);
+    this.roadContinuity.update(playerPosition.x,playerPosition.z,this.world,this.quality==="low"?650:this.quality==="medium"?1100:1600);
     if(PRESETS[this.preset].details)this.groundDetails.update(playerPosition.x,playerPosition.z,this.world,this.constrainedDevice||this.quality==="low");
     this.textureQuality.update(this.scene,PRESETS[this.preset].texture,this.clockSeconds);
-    this.aircraft.update(dt,this.player.isOnFoot?this.player.pedestrian.position:this.player.object.position);
+    this.aircraft.update(dt,(this.player.isOnFoot||this.player.transportKind)?this.player.pedestrian.position:this.player.object.position);
     void this.chunks.update(playerPosition).catch(error => console.warn("Chunk streaming update failed", error));
     const actorCars=[...this.traffic.cars,...this.police.cops.map((cop:any)=>({...cop.car,ox:0,oy:0,face:cop.car.heading,spin:0,police:true}))];
     this.crowd.refreshElevations?.();
@@ -534,11 +555,11 @@ export class Engine {
       cash: this.cash,
       nearbyWallet,
       isOnFoot: this.player.isOnFoot,
-      nearVehicle: this.player.isOnFoot && Math.hypot(playerX - car.x, playerY - car.y) < 5.5
+      nearVehicle: this.player.isOnFoot && (this.player.nearTransport||Math.hypot(playerX - car.x, playerY - car.y) < 5.5)
     });
-    const weather=this.weather.update(dt,this.player.object.position,this.constrainedDevice);
+    const weather=this.weather.update(dt,(this.player.isOnFoot||this.player.transportKind)?this.player.pedestrian.position:this.player.object.position,this.constrainedDevice);
     this.atmosphere.setCloud(weather.cloud);setRoadWetness(weather.wetness);TerrainBuilder.setWeather(weather.wetness,weather.temperature);
-    this.atmosphere.update(this.gameHours, this.camera.position, this.player.isOnFoot ? this.player.pedestrian.position : this.player.object.position);
+    this.atmosphere.update(this.gameHours, this.camera.position, (this.player.isOnFoot||this.player.transportKind) ? this.player.pedestrian.position : this.player.object.position);
     this.skidMarks.update(car.x, car.y, car.heading, this.player.object.position.y,
       this.quality !== "low" && !this.player.isOnFoot && this.player.isDrifting && this.player.speedKmh > 18 && !car.inWater && !car.airborne);
     this.scene.environmentIntensity = THREE.MathUtils.lerp(.16, .82, 1 - nightFactor(this.gameHours));

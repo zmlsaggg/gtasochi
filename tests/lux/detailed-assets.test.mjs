@@ -10,6 +10,7 @@ import {createCarVisual,updateCarVisual} from '../../src/lux/game/carvisual.js';
 async function loadTS(path){
  let code=ts.transpileModule(fs.readFileSync(new URL(path,import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
  code=code.replace(/from ['"](three[^'"]*)['"]/g,(_,specifier)=>`from '${import.meta.resolve(specifier)}'`);
+ code=code.replace(/from ['"](\.[^'"]*)['"]/g,(_,specifier)=>`from '${new URL(specifier,new URL(path,import.meta.url)).href}'`);
  return import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
 }
 function checksum(b){return createHash('sha256').update(b).digest('hex');}
@@ -30,7 +31,7 @@ test('imported car preserves animated pivots, batches body materials and normali
  buildVehicleAsset(car,model.scene);assert.ok(car.userData.importedVehicle);
  const bounds=new THREE.Box3();let count=0,triangles=0;
  car.updateMatrixWorld(true);car.traverse(o=>{if(o.isMesh&&o.visible){bounds.union(new THREE.Box3().setFromObject(o));count++;triangles+=(o.geometry.index?.count??o.geometry.attributes.position.count)/3;}});
- assert.ok(Math.abs(bounds.getSize(new THREE.Vector3()).z-4.4)<.001);assert.ok(Math.abs(bounds.min.y)<.001);assert.ok(count<=27);assert.equal(triangles,51136);
+ assert.ok(Math.abs(bounds.getSize(new THREE.Vector3()).z-4.4)<.001);assert.ok(Math.abs(bounds.min.y)<.001);assert.ok(count<=41,`Door-separated draw budget exceeded: ${count}`);assert.ok(car.userData.doorRig);assert.equal(car.userData.doorRig.doors.size,2);assert.equal(triangles,51136);
  for(const name of ['wheelFL','wheelFR','wheelRL','wheelRR'])assert.ok(car.getObjectByName(name).children.some(o=>o.isMesh&&o.visible));
  updateCarVisual(visual,{x:0,y:0,heading:0,elevation:0,speed:10,steer:.2,lateral:0},1/60);
  for(const pivot of visual.wheels)assert.ok(pivot.position.toArray().every(Number.isFinite)&&pivot.rotation.toArray().slice(0,3).every(Number.isFinite));

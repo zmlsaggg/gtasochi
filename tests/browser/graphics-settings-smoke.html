@@ -21,6 +21,12 @@ window.runGraphicsSettings=async()=>{
  for(const p of renderer.info.programs)if(!gl.getProgramParameter(p.program,gl.LINK_STATUS))throw new Error('SSR shader link failed');if(changed<10)throw new Error('SSR toggle has no visible effect: '+changed);
  if(rays.target.width>480||rays.target.height>270)throw new Error('SSR depth budget exceeded');rays.enabled=false;rays.capture(renderer,scene,camera);if(rays.target!==null)throw new Error('Disabled SSR retained render target');
  const texture=new THREE.Texture(await createImageBitmap(new ImageData(1024,1024)));floor.material.map=texture;floor.material.needsUpdate=true;const textures=new TextureQuality();textures.update(scene,256,0);if(texture.image.width!==256)throw new Error('Minimum texture cap failed');renderer.render(scene,camera);textures.update(scene,2048,3);if(texture.image.width!==1024)throw new Error('Texture quality not reversible');renderer.render(scene,camera);if(gl.getError()!==gl.NO_ERROR)throw new Error('Texture resize GPU upload failed');
- rays.dispose();composer.dispose();renderer.dispose();renderer.domElement.remove();return {presets:5,SSRDefaultOff:true,maximumEnablesSSR:true,progressMonotonic:true,progressPercent:76,loadingLowerCentered:true,SSRChangedPixels:changed,SSRDisabledReleasesTarget:true,textureResizeReversible:true};
+ // A shared material is inspected once, not once per mesh referencing it.
+ const repeated=new THREE.Scene(),shared=new THREE.MeshStandardMaterial(),geometry=new THREE.BoxGeometry();let reads=0;
+ Object.defineProperty(shared,'normalMap',{get(){reads++;return null;},set(){},configurable:true});
+ for(let i=0;i<200;i++)repeated.add(new THREE.Mesh(geometry,shared));
+ textures.update(repeated,2048,4,true);if(reads!==1)throw new Error('Texture audit repeats shared materials '+reads);
+ geometry.dispose();shared.dispose();
+ rays.dispose();composer.dispose();renderer.dispose();renderer.domElement.remove();return {presets:5,SSRDefaultOff:true,maximumEnablesSSR:true,progressMonotonic:true,progressPercent:76,loadingLowerCentered:true,SSRChangedPixels:changed,SSRDisabledReleasesTarget:true,textureResizeReversible:true,sharedMaterialAuditedOnce:true};
 };
 </script></body></html>

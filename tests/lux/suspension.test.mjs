@@ -59,3 +59,11 @@ test('uninitialized wheel support starts on the bridge deck, while explicit lowe
  assert.ok(wheelSupportHeight({x:10,y:5,heading:0,elevation:-18})<0);
  configureTerrain({edges:[]});setHeightfield(null);
 });
+
+test('chassis belly cannot sink through a crest between the wheels',async()=>{
+ const {stepSuspension}=await import('../../src/lux/game/suspension.js');
+ const car={x:0,y:0,heading:0,elevation:-.2,verticalVelocity:0};
+ const sample=(x,y)=>Math.abs(x)<.4&&Math.abs(y)<.4?.7:0;
+ for(let i=0;i<120;i++)stepSuspension(car,1/120,sample);
+ assert.ok(car.elevation>=.675-1e-9,`belly below crest: ${car.elevation}`);
+});

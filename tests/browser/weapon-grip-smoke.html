@@ -1,0 +1,38 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Calibrated hand and weapon sockets</title><style>body{margin:0}#hud{display:none}</style></head><body><div id="hud"></div><script type="module">
+import * as THREE from 'three';
+import {Player} from '../../src/entities/Player.ts';
+import {WeaponSystem} from '../../src/game/WeaponSystem.ts';
+import {buildWorld} from '../../src/lux/world/model.js';
+import {WEAPON_FITS} from '../../src/render/WeaponGrip.ts';
+window.runWeaponGrip=async()=>{
+ const scene=new THREE.Scene();scene.background=new THREE.Color(0xaec3cf);scene.add(new THREE.HemisphereLight(0xffffff,0x696157,2));const sun=new THREE.DirectionalLight(0xffebd1,3);sun.position.set(-3,6,4);scene.add(sun);
+ const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});renderer.setSize(1100,850);renderer.setPixelRatio(1);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;document.body.append(renderer.domElement);
+ const camera=new THREE.PerspectiveCamera(40,1100/850,.01,100),player=new Player(camera,renderer.domElement);
+ player.setWorld(buildWorld({roads:[{kind:'residential',width:12,pts:[[-100,0],[100,0]]}],buildings:[],trees:[],lamps:[]}));
+ await player.characterVisual.load();player.onFoot=true;player.footX=0;player.footY=0;player.footHeading=-Math.PI/2;scene.add(player.pedestrian);
+ const ground=new THREE.Mesh(new THREE.PlaneGeometry(30,30),new THREE.MeshStandardMaterial({color:0x778176,roughness:1}));ground.rotation.x=-Math.PI/2;ground.position.y=-.02;scene.add(ground);
+ const weapons=new WeaponSystem(scene,()=>player.getWeaponPose(),()=>0),checks=[];
+ const show=async(index,aiming=false,reloading=false,reload=0,heading=-Math.PI/2)=>{
+  weapons.select(index);if(index>=3)await weapons.loadModel(index);player.footHeading=heading;
+  for(let i=0;i<3;i++){player.setCombatState({...weapons.combatState,aiming,reloading,reload});player.updatePresentation(1/60);weapons.update(1/60);}
+  camera.position.set(-2.7,1.9,3.3);camera.lookAt(0,1.15,.15);renderer.render(scene,camera);
+ };
+ for(let index=0;index<8;index++){
+  await show(index);let meshes=0;weapons.mount.traverse(o=>{if(o.isMesh)meshes++;});
+  if(index===0&&meshes!==0)throw new Error('Bare fists still contain a fake hand/wooden prop');
+  if(index>0&&!meshes)throw new Error('Selected weapon invisible '+index);
+  if(index>=2){
+   const frame=player.getWeaponPose(),wrist=player.pedestrian.getObjectByName('hand_r').getWorldPosition(new THREE.Vector3());
+   const gap=wrist.distanceTo(weapons.mount.getWorldPosition(new THREE.Vector3()));if(gap>.15)throw new Error('Right hand misses grip '+index+': '+gap);
+   const forward=new THREE.Vector3(0,0,1).applyQuaternion(weapons.mount.getWorldQuaternion(new THREE.Quaternion()));
+   if(index>=3&&forward.dot(frame.direction)<.99)throw new Error('Barrel points behind actor '+index);
+   if(index>=3){const target=new THREE.Vector3(...WEAPON_FITS[index].support).applyMatrix4(weapons.mount.matrixWorld),left=player.pedestrian.getObjectByName('hand_l').getWorldPosition(new THREE.Vector3());if(left.distanceTo(target)>.18)throw new Error('Support hand misses foregrip '+index+': '+left.distanceTo(target));}
+   checks.push({index,rightWristGap:gap});
+  }
+ }
+ // Different headings must rotate both the socket and IK together, never leave a gun on the back.
+ for(const heading of [0,.8,Math.PI]){await show(5,false,false,0,heading);const forward=new THREE.Vector3(0,0,1).applyQuaternion(weapons.mount.quaternion);if(forward.dot(player.getWeaponPose().direction)<.99)throw new Error('Heading desynchronised socket');}
+ window.showWeaponGrip=show;window.weaponGripFixture={player,weapons,renderer,scene,camera};await show(5);
+ return {bareFistsHaveNoProp:true,allEightSlotsChecked:true,gripChecks:checks,rotatingSocket:true};
+};
+</script></body></html>

@@ -36,6 +36,18 @@ window.runGameplaySmoke=async()=>{
  let lastRange=0;
  const weapons=new WeaponSystem(scene,()=>({actor,onFoot:true,origin:new THREE.Vector3(0,1.2,0),direction:new THREE.Vector3(0,0,1)}),(o,d,range)=>{lastRange=range;return {hits:0,distance:range};});
  for(let i=0;i<8;i++){weapons.select(i);if(!weapons.models.get(i)||!weapons.mount.children.some(o=>o!==weapons.flash))throw new Error('Invisible weapon slot '+i);}
+ // Reproduce the camera listener cancelling compatibility mouse events: the weapon must
+ // respond to pointerdown itself, rather than relying on a synthesized mousedown.
+ canvas.addEventListener('pointerdown',event=>event.preventDefault());
+ weapons.select(3);weapons.cooldown=0;
+ const pointerRounds=weapons.magazines.get(3).rounds;
+ canvas.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,button:0,pointerType:'mouse'}));
+ window.dispatchEvent(new PointerEvent('pointerup',{button:0,pointerType:'mouse'}));
+ if(weapons.magazines.get(3).rounds!==pointerRounds-1)throw new Error('Camera pointer cancellation swallowed gunshot');
+ const button=document.createElement('button');document.body.append(button);weapons.cooldown=0;
+ const uiRounds=weapons.magazines.get(3).rounds;
+ button.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0,pointerType:'mouse'}));button.remove();
+ if(weapons.magazines.get(3).rounds!==uiRounds)throw new Error('UI button fired a gun');
  const wall=new THREE.Mesh(new THREE.BoxGeometry(3,3,.1),new THREE.MeshStandardMaterial());wall.position.set(0,1,.35);scene.add(wall);
  weapons.select(3);weapons.cooldown=0;weapons.fire();weapons.update(1/60);
  if(lastRange>.31)throw new Error('Shot passed close wall near hand/muzzle');

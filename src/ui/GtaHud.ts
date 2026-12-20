@@ -114,9 +114,9 @@ export class GtaHud {
     if (dismissed) return;
     const text = this.tutorial.querySelector<HTMLElement>("[data-tutorial-text]")!;
     if (mode === "vehicle") {
-      text.textContent = `${getActionKeyLabel("forward")} / ${getActionKeyLabel("backward")} — газ и тормоз · ${getActionKeyLabel("left")} / ${getActionKeyLabel("right")} — руль · ${getActionKeyLabel("handbrake")} — ручник · ${getActionKeyLabel("enterExit")} — выйти из машины.`;
+      text.textContent = `${getActionKeyLabel("forward")} / ${getActionKeyLabel("backward")} — газ и тормоз · ${getActionKeyLabel("left")} / ${getActionKeyLabel("right")} — руль · ${getActionKeyLabel("handbrake")} — ручник · ${getActionKeyLabel("enterExit")} — выйти из транспорта.`;
     } else {
-      text.textContent = `${getActionKeyLabel("forward")} / ${getActionKeyLabel("backward")} — движение · ${getActionKeyLabel("left")} / ${getActionKeyLabel("right")} — поворот · ${getActionKeyLabel("sprint")} — бег · зажми ЛКМ и двигай мышь, чтобы вращать камеру. Подойди к машине и нажми ${getActionKeyLabel("enterExit")}, чтобы сесть.`;
+      text.textContent = `${getActionKeyLabel("forward")} / ${getActionKeyLabel("backward")} — движение · ${getActionKeyLabel("left")} / ${getActionKeyLabel("right")} — поворот · ${getActionKeyLabel("sprint")} — бег · 4–8 — оружие · ЛКМ — огонь · ПКМ — прицел · T — перезарядка · зажми ЛКМ и двигай мышь, чтобы вращать камеру. Подойди к машине, велосипеду или скутеру и нажми ${getActionKeyLabel("enterExit")}, чтобы сесть.`;
     }
     this.tutorial.classList.add("visible");
   }

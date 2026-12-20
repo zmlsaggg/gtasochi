@@ -49,6 +49,15 @@ try{
   const gameplay=await page.evaluate(()=>window.runGameplaySmoke());
   await page.screenshot({path:'.cache/visual/weapon-gallery.png'});
   if(errors.length)throw new Error(errors.join('\n'));
+  await page.goto(base+'/tests/browser/weapon-grip-smoke.html');
+  await page.waitForFunction(()=>typeof window.runWeaponGrip==='function');
+  const weaponGrips=await page.evaluate(()=>window.runWeaponGrip());
+  await page.screenshot({path:'.cache/visual/weapon-grip-ak.png'});
+  await page.evaluate(()=>window.showWeaponGrip(0));
+  await page.screenshot({path:'.cache/visual/weapon-grip-fists.png'});
+  await page.evaluate(()=>window.showWeaponGrip(2));
+  await page.screenshot({path:'.cache/visual/weapon-grip-bat.png'});
+  if(errors.length)throw new Error(errors.join('\n'));
   await page.goto(base+'/tests/browser/city-life-smoke.html');
   await page.waitForFunction(()=>typeof window.runCityLife==='function');
   const cityLife=await page.evaluate(()=>window.runCityLife());
@@ -71,7 +80,21 @@ try{
   await page.evaluate(()=>window.showPlayerDeath());
   await page.screenshot({path:'.cache/visual/player-death.png'});
   if(errors.length)throw new Error(errors.join('\n'));
-  const report={livingPlayer,streetGrounding,graphicsSettings,cityLife,gameplay,collision,scope:'Synthetic geometry/render/visibility regression, not full-city FPS',menuHeavyRequests:premature.length,...result,errors};
+  await page.goto(base+'/tests/browser/citizen-transport-smoke.html');
+  await page.waitForFunction(()=>typeof window.runCitizenTransport==='function');
+  const citizenTransport=await page.evaluate(()=>window.runCitizenTransport());
+  await page.screenshot({path:'.cache/visual/citizen-transport.png'});
+  if(errors.length)throw new Error(errors.join('\n'));
+  await page.goto(base+'/tests/browser/interior-doors-smoke.html');
+  await page.waitForFunction(()=>typeof window.runInteriorDoors==='function');
+  const interiorDoors=await page.evaluate(()=>window.runInteriorDoors());
+  await page.screenshot({path:'.cache/visual/apartment.png'});
+  await page.evaluate(()=>window.showSleepingResident());
+  await page.screenshot({path:'.cache/visual/apartment-resident.png'});
+  await page.evaluate(()=>window.showCarDoors());
+  await page.screenshot({path:'.cache/visual/car-doors.png'});
+  if(errors.length)throw new Error(errors.join('\n'));
+  const report={weaponGrips,interiorDoors,citizenTransport,livingPlayer,streetGrounding,graphicsSettings,cityLife,gameplay,collision,scope:'Synthetic geometry/render/visibility regression, not full-city FPS',menuHeavyRequests:premature.length,...result,errors};
   await fs.writeFile('.cache/visual/architecture-smoke.json',JSON.stringify(report,null,2)+'\n');
   console.log(JSON.stringify(report,null,2));
 }catch(error){

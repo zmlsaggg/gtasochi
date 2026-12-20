@@ -333,7 +333,7 @@ export function createPolice(world, scene, makeCar, signals, options = {}) {
         if (!moving) continue
         const height = ped.elevation ?? groundAt(ped.x,ped.y)
         if (Math.abs(height - (player.elevation ?? groundAt(player.x, player.y))) > 2.5) continue
-        if (inBox(ped.x, ped.y, player.x, player.y, fx, fy, HERO_BOX, SHOULDER)) {
+        if (inBox(ped.x, ped.y, player.x, player.y, fx, fy, player.transport?{halfL:.95,halfW:.34}:HERO_BOX, SHOULDER)) {
           this.knock(ped, player)
         }
       }
@@ -452,7 +452,7 @@ export function createPolice(world, scene, makeCar, signals, options = {}) {
     resolveContacts(player, traffic) {
       const separate = (a, b) => {
         if (Math.abs((a.elevation ?? 0) - (b.elevation ?? 0)) > 3) return
-        const hit = boxContact(a.x, a.y, a.heading, HERO_BOX, b.x, b.y, b.heading, HERO_BOX)
+        const hit = boxContact(a.x, a.y, a.heading, a.transport?{halfL:.95,halfW:.34}:HERO_BOX, b.x, b.y, b.heading, b.transport?{halfL:.95,halfW:.34}:HERO_BOX)
         if (!hit) return
         const push = (hit.depth + 0.001) / 2
         a.x += hit.nx * push; a.y += hit.ny * push

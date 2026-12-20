@@ -95,5 +95,5 @@ export function setFacadeLighting(hours: number) {
     hours < 17.5 ? 0 : hours < 21 ? (hours - 17.5) / 3.5 : 1;
   const dusk = hours >= 16 && hours <= 20 ? Math.sin(Math.PI * (hours - 16) / 4) : 0;
   const intensity = .025 + night * .82 + dusk * .08;
-  for (const material of facadeMaterials) material.emissiveIntensity = intensity;
+  for (const material of facadeMaterials) material.emissiveIntensity = material.emissiveMap ? intensity : 0;
 }
