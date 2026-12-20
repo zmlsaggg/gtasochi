@@ -19,6 +19,6 @@ export function buildingEntrance(building,canStand){
  for(let i=0;i<points.length;i++){const a=points[i],b=points[(i+1)%points.length],dx=b.x-a.x,dz=b.z-a.z,length=Math.hypot(dx,dz);if(length<3)continue;
   const x=(a.x+b.x)/2,z=(a.z+b.z)/2;let nx=-dz/length,nz=dx/length;if(nx*(x-cx)+nz*(z-cz)<0){nx=-nx;nz=-nz;}
   // Only an exterior standing point that actually passes city collision checks is eligible.
-  if(canStand(x+nx*1.25,-z-nz*1.25))return {x,z,nx,nz,yaw:Math.atan2(nx,nz),outside:{x:x+nx*1.6,y:-z-nz*1.6},building};
+  if(canStand(x+nx*1.25,-z-nz*1.25)&&canStand(x+nx*1.6,-z-nz*1.6))return {x,z,nx,nz,yaw:Math.atan2(nx,nz),outside:{x:x+nx*1.6,y:-z-nz*1.6},building};
  }return null;
 }

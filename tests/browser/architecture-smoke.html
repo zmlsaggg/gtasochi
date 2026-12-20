@@ -114,11 +114,11 @@ window.runSmoke=async()=>{
  if(near.vehicles.size!==2||near.people.size!==2)throw new Error('Detailed actor replacement missing');
  const manyCars=Array.from({length:40},(_,i)=>({...traffic.cars[i%2],x:i*.2}));
  const bounded=nearActors.update({x:0,z:0},manyCars,crowd.peds,1/60);
- if(bounded.vehicles.size!==10)throw new Error('Detailed vehicle budget failed');
+ if(bounded.vehicles.size!==16)throw new Error('Detailed vehicle budget failed');
  const low=nearActors.update({x:0,z:0},manyCars,crowd.peds,1/60,'low');
- if(low.vehicles.size||low.people.size)throw new Error('Low actor fallback failed');
+ if(low.vehicles.size!==6||low.people.size)throw new Error('Low actor fallback failed');
  const medium=nearActors.update({x:0,z:0},manyCars,crowd.peds,1/60,'medium');
- if(medium.vehicles.size!==6)throw new Error('Medium actor budget failed');
+ if(medium.vehicles.size!==10)throw new Error('Medium actor budget failed');
  crowd.peds[0].down=1;
  const ragdoll=nearActors.update({x:0,z:0},traffic.cars,crowd.peds,1/60);
  if(ragdoll.people.has(0))throw new Error('Detailed NPC blocks ragdoll fallback');

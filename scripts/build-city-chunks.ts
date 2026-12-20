@@ -1,3 +1,4 @@
+import {cityAppearancePOIs} from '../src/world/map-poi.js';
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { gzipSync } from "node:zlib";
 
@@ -342,6 +343,7 @@ await mkdir("public/data", { recursive: true });
 // render-only parks/beaches already live in the compressed 250m chunk files and are streamed
 // into the collision grid only while those districts are nearby.
 const physicsCity = {
+  pois:cityAppearancePOIs(raw.elements,toLocal,nodes),
   roads: city.roads,
   buildings: [],
   benches: city.benches,

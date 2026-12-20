@@ -1,0 +1,40 @@
+<!doctype html><html><head><meta charset="utf-8"><title>GPU evidence and character wardrobe</title><style>body{margin:0}#hud{display:none}</style></head><body><div id="game-root"></div><div id="hud"></div><script type="module">
+import {WeatherService} from '../../src/api/WeatherService.ts';
+import * as THREE from 'three';import {Engine} from '../../src/core/Engine.ts';import {Player} from '../../src/entities/Player.ts';import {StoryMission} from '../../src/game/StoryMission.ts';import {PauseMenu} from '../../src/ui/PauseMenu.ts';import {GtaHud} from '../../src/ui/GtaHud.ts';import {buildWorld} from '../../src/lux/world/model.js';
+window.runAutoAppearance=async()=>{
+ const previousAppearance=localStorage.getItem('gts-appearance-v1');
+ WeatherService.current=async()=>null;
+ const canvas=document.createElement('canvas');document.body.append(canvas);const engine=new Engine(canvas),reports=[];
+ const evidence=engine.graphicsEvidence(),gl=engine.renderer.getContext(),extension=gl.getExtension('WEBGL_debug_renderer_info'),actualGPU=String(gl.getParameter(extension?extension.UNMASKED_RENDERER_WEBGL:gl.RENDERER));
+ if(evidence.gpu!==actualGPU)throw new Error('Auto uses an invented GPU instead of actual renderer');
+ engine.setGraphicsQuality(engine.recommendGraphicsQuality(),false);engine.configureAutomaticGraphics(true,r=>reports.push(r));
+ if(!engine.automaticGraphics||reports[0].gpu!==actualGPU)throw new Error('Automatic frame calibration not connected');
+ engine.configureAutomaticGraphics(false);if(engine.automaticGraphics)throw new Error('Manual selection left automatic calibration active');engine.destroy();canvas.remove();
+ const scene=new THREE.Scene();scene.background=new THREE.Color(0xb4c5ce);scene.add(new THREE.HemisphereLight(0xffffff,0x4d575a,2));const light=new THREE.DirectionalLight(0xffffff,2);light.position.set(-3,6,4);scene.add(light);
+ const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});renderer.setSize(1100,800);renderer.toneMapping=THREE.ACESFilmicToneMapping;document.body.append(renderer.domElement);
+ const camera=new THREE.PerspectiveCamera(40,1100/800,.01,100),player=new Player(camera,renderer.domElement);const world=buildWorld({roads:[{kind:'residential',width:6,pts:[[-200,0],[200,0]]}],buildings:[],trees:[],lamps:[]});player.world=world;
+ await player.characterVisual.load();const hero=player.pedestrian;hero.visible=true;hero.position.set(-.8,0,0);hero.rotation.y=.15;scene.add(hero);
+ const story=new StoryMission(scene,world,{x:0,y:0},()=>{},()=>true);await story.ready;story.panel.remove();story.marker.visible=false;story.contact.position.set(.8,0,0);story.contact.rotation.y=-.15;
+ const original=player.characterVisual.appearanceProfile;
+ if(original.shirt===story.visual.appearanceProfile.shirt||original.pattern===story.visual.appearanceProfile.pattern)throw new Error('Hero and story contact still share a costume');
+ const skeleton=hero.getObjectByName('hand_r');
+ let graphicChanges=0;const pause=new PauseMenu({onResume(){},onMain(){},onRestart(){},onSave(){},onLoad(){},onAudio(){},onGraphics(){graphicChanges++;},quality:'medium',rayTracing:false,audio:{musicVolume:.5,sfxVolume:.8},onAppearance:k=>player.cycleAppearance(k),appearanceLabel:player.appearanceLabel});
+ const pauseRoot=pause.root;pauseRoot.querySelector('[data-outfit]').click();if(player.characterVisual.appearanceProfile.shirt===original.shirt)throw new Error('Wardrobe button did not change actual material uniform');
+ pauseRoot.querySelector('[data-hair]').click();if(player.characterVisual.appearanceProfile.hairstyle===original.hairstyle)throw new Error('Hair button did not change profile');
+ if(hero.getObjectByName('hand_r')!==skeleton)throw new Error('Appearance replacement broke animation skeleton');
+ const saved=JSON.parse(localStorage.getItem('gts-appearance-v1'));if(saved.outfit!==player.appearanceChoice.outfit)throw new Error('Wardrobe did not persist');
+ pause.showAutoReport({quality:'high',reason:'fixture',gpu:actualGPU});if(!pauseRoot.querySelector('[data-auto-report]').textContent.includes(actualGPU))throw new Error('GPU diagnostic not shown');pauseRoot.querySelector('[data-quality-option="medium"]').click();if(!graphicChanges)throw new Error('Manual preset disconnected');pauseRoot.remove();
+ // Revert wardrobe fixture to default for a deterministic preview.
+ player.characterVisual.setAppearance({...original,hairstyle:0});
+ const floor=new THREE.Mesh(new THREE.PlaneGeometry(25,25),new THREE.MeshStandardMaterial({color:0x788174}));floor.rotation.x=-Math.PI/2;floor.position.y=-.02;scene.add(floor);
+ for(let i=0;i<60;i++){player.characterVisual.update(1/60,0);story.visual.update(1/60,0);}
+ const hud=new GtaHud(document.querySelector('#hud'),()=>({ok:true,message:''}));hud.setWorld(world.edges);hud.setMapProvider(()=>({buildings:[],pois:[{id:'node/1',kind:'barber',name:'Fixture barber',x:0,y:1},{id:'node/2',kind:'clothes',name:'Fixture clothes',x:10,y:2}]}));
+ if(!document.querySelector('[data-poi-filter] option[value="barber"]')||!document.querySelector('.gts-map-legend').textContent.includes('Парикмахерская'))throw new Error('Map lacks barber category/filter');
+ camera.position.set(0,1.6,5.5);camera.lookAt(0,1,0);renderer.render(scene,camera);
+ // Gather a short real RAF trace too; it is diagnostic only, NOT a full-city performance result.
+ const measured=[];let last=performance.now();for(let i=0;i<12;i++){await new Promise(requestAnimationFrame);const now=performance.now();measured.push(now-last);last=now;renderer.render(scene,camera);}
+ for(const program of renderer.info.programs)if(!renderer.getContext().getProgramParameter(program.program,renderer.getContext().LINK_STATUS))throw new Error('Wardrobe shader failed');
+ if(previousAppearance===null)localStorage.removeItem('gts-appearance-v1');else localStorage.setItem('gts-appearance-v1',previousAppearance);
+ window.appearanceFixture={player,story,renderer,scene,camera};return {actualRenderer:actualGPU,deviceRecommendation:evidence.quality,manualDisablesAuto:true,wardrobeUpdatesMaterial:true,wardrobePreservesSkeleton:true,wardrobePersists:true,distinctStoryCostume:true,barberMapFilter:true,diagnosticRAFFrames:measured.length};
+};
+</script></body></html>

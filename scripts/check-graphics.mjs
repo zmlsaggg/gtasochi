@@ -49,6 +49,11 @@ try{
   const gameplay=await page.evaluate(()=>window.runGameplaySmoke());
   await page.screenshot({path:'.cache/visual/weapon-gallery.png'});
   if(errors.length)throw new Error(errors.join('\n'));
+  await page.goto(base+'/tests/browser/auto-appearance-smoke.html');
+  await page.waitForFunction(()=>typeof window.runAutoAppearance==='function');
+  const autoAppearance=await page.evaluate(()=>window.runAutoAppearance());
+  await page.screenshot({path:'.cache/visual/hero-story-wardrobe.png'});
+  if(errors.length)throw new Error(errors.join('\n'));
   await page.goto(base+'/tests/browser/weapon-grip-smoke.html');
   await page.waitForFunction(()=>typeof window.runWeaponGrip==='function');
   const weaponGrips=await page.evaluate(()=>window.runWeaponGrip());
@@ -62,6 +67,8 @@ try{
   await page.waitForFunction(()=>typeof window.runCityLife==='function');
   const cityLife=await page.evaluate(()=>window.runCityLife());
   await page.screenshot({path:'.cache/visual/city-life.png'});
+  await page.evaluate(()=>window.showSky(12));
+  await page.screenshot({path:'.cache/visual/clean-sky.png'});
   if(errors.length)throw new Error(errors.join('\n'));
   await page.goto(base+'/tests/browser/graphics-settings-smoke.html');
   await page.waitForFunction(()=>typeof window.runGraphicsSettings==='function');
@@ -93,8 +100,10 @@ try{
   await page.screenshot({path:'.cache/visual/apartment-resident.png'});
   await page.evaluate(()=>window.showCarDoors());
   await page.screenshot({path:'.cache/visual/car-doors.png'});
+  await page.evaluate(()=>window.showVehicleTransfer());
+  await page.screenshot({path:'.cache/visual/vehicle-transfer.png'});
   if(errors.length)throw new Error(errors.join('\n'));
-  const report={weaponGrips,interiorDoors,citizenTransport,livingPlayer,streetGrounding,graphicsSettings,cityLife,gameplay,collision,scope:'Synthetic geometry/render/visibility regression, not full-city FPS',menuHeavyRequests:premature.length,...result,errors};
+  const report={autoAppearance,weaponGrips,interiorDoors,citizenTransport,livingPlayer,streetGrounding,graphicsSettings,cityLife,gameplay,collision,scope:'Synthetic geometry/render/visibility regression, not full-city FPS',menuHeavyRequests:premature.length,...result,errors};
   await fs.writeFile('.cache/visual/architecture-smoke.json',JSON.stringify(report,null,2)+'\n');
   console.log(JSON.stringify(report,null,2));
 }catch(error){

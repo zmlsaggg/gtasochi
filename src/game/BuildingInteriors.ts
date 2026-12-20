@@ -21,9 +21,9 @@ export class BuildingInteriors {
  }
  get active(){return !!this.room;}
  get currentFloor(){return this.room;}
- private eligible(){return this.player.isOnFoot&&!this.player.dead&&!document.querySelector('.gts-dialogue.open,.gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open,.gts-pause:not(.hidden)');}
+ private eligible(){return this.player.isOnFoot&&!this.player.isTransferringVehicle&&!this.player.dead&&!document.querySelector('.gts-dialogue.open,.gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open,.gts-pause:not(.hidden)');}
  private candidate(){
-  const p=this.player.position;let best:Entrance|null=null,distance=8;
+  const p=this.player.position;let best:Entrance|null=null,distance=22;
   for(const b of this.buildings()){
    if(/garage|roof|shed|kiosk|industrial|warehouse|retail|commercial|ruins/i.test(b.tags?.building??'')||b.kind==='mall'||(b.height??10)<3)continue;
    if(!b.pts?.length||Math.hypot(b.pts[0].x-p.x,b.pts[0].z-p.z)>180)continue;
@@ -67,12 +67,13 @@ export class BuildingInteriors {
  update(dt:number){
   if(this.pending){this.pending=Math.max(0,this.pending-dt);this.markerPivot.rotation.y=THREE.MathUtils.damp(this.markerPivot.rotation.y,1.25,10,dt);this.player.clearInput();if(!this.pending){const action=this.open;this.open=0;if(action===1)this.enter();else this.leave();}}
   this.room?.update(dt,this.player.position);
-  const eligible=this.eligible();if(this.room){const d=this.closestDoor();this.hint.hidden=!eligible||!d;this.hint.textContent=`Этаж ${this.floor} · ${getActionKeyLabel('enterExit')} · ${d?.stairs?'Следующий этаж':d?.exit?'Выйти на улицу':`${Math.abs((d?.target??0)-(d?.base??0))>.5?'Закрыть':'Открыть'} · ${d?.id??''}`}`;return;}
+  const eligible=this.eligible();if(this.room){const d=this.closestDoor();this.hint.disabled=false;this.hint.hidden=!eligible||!d;this.hint.textContent=`Этаж ${this.floor} · ${getActionKeyLabel('enterExit')} · ${d?.stairs?'Следующий этаж':d?.exit?'Выйти на улицу':`${Math.abs((d?.target??0)-(d?.base??0))>.5?'Закрыть':'Открыть'} · ${d?.id??''}`}`;return;}
   this.scan-=dt;if(this.scan<=0&&!this.pending){this.scan=.5;this.nearest=eligible?this.candidate():null;}
   const e=this.nearest;this.marker.visible=!!e&&eligible;
   if(e){this.marker.position.set(e.x+e.nx*.09,groundAt(e.outside.x,e.outside.y),e.z+e.nz*.09);this.marker.rotation.y=e.yaw;}
-  this.hint.hidden=!e||!eligible||Math.hypot(e.outside.x-this.player.position.x,-e.outside.y-this.player.position.z)>2.3;
-  this.hint.textContent=`${getActionKeyLabel('enterExit')} · Открыть подъезд · ${e?.building.name||'Жилой дом'}`;
+  const distance=e?Math.hypot(e.outside.x-this.player.position.x,-e.outside.y-this.player.position.z):Infinity;
+  this.hint.hidden=!e||!eligible||distance>14;this.hint.disabled=distance>2.3;
+  this.hint.textContent=distance>2.3?`Подъезд · ${Math.ceil(distance)} м · Подойдите к двери`:`${getActionKeyLabel('enterExit')} · Открыть подъезд · ${e?.building.name||'Жилой дом'}`;
  }
  dispose(){this.disposed=true;this.leave();this.player.onUse=()=>false;this.hint.remove();const materials=new Set<THREE.Material>();this.marker.traverse(o=>{if(o instanceof THREE.Mesh){o.geometry.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])materials.add(m);}});for(const m of materials)m.dispose();this.marker.removeFromParent();}
 }

@@ -27,6 +27,15 @@ document.addEventListener("pointerdown",event=>{
  if(!active&&!starting&&document.querySelector(".gts-menu.open")&&!target?.closest("[data-start]"))void audio.playMenu();
 },true);
 
+function configureAutoGraphics(){
+ engine?.configureAutomaticGraphics(!!settings.automatic,report=>{
+  settings={...settings,quality:report.quality,rayTracing:false};
+  try{localStorage.setItem('gts-settings-v1',JSON.stringify(settings));}catch{}
+  pauseMenu?.showAutoReport(report);lastAutoReport=report;
+ });
+}
+let lastAutoReport:{quality:import('./ui/GameMenu').GraphicsQuality;reason:string;gpu:string}|null=null;
+
 function saveAuto(){
  if(!engine||!active)return;
  try{localStorage.setItem("gts-autosave-v1",JSON.stringify({version:1,savedAt:Date.now(),state:engine.saveState()}));}
@@ -63,6 +72,7 @@ async function startGame(){
    if(settings.automatic)settings={...settings,quality:engine.recommendGraphicsQuality(),rayTracing:false};
    engine.setGraphicsQuality(settings.quality,settings.rayTracing);engine.setSensitivity(settings.sensitivity);
    await engine.loadWorld((message,percent)=>menu.setLoading(message,percent));
+   configureAutoGraphics();
    try{const saved=JSON.parse(localStorage.getItem("gts-autosave-v1")||"null");if(saved?.state)engine!.restoreSaveState(saved.state);}catch(error){console.warn("Autosave could not be restored",error);}
    const hudEl=document.querySelector<HTMLDivElement>("#hud")!;
    const hud=new GtaHud(hudEl,type=>engine!.requestService(type),open=>engine?.setPhoneVisible(open));
@@ -79,10 +89,12 @@ async function startGame(){
    onSave:()=>engine!.saveState(),
    onLoad:state=>{try{engine!.restoreSaveState(state);saveAuto();resumeGame();}catch(error){alert(error instanceof Error?error.message:"Не удалось загрузить сохранение.");}},
    onAudio:levels=>{audio.setLevels(levels);settings={...settings,...levels};window.dispatchEvent(new CustomEvent("gts-audio-levels",{detail:{sfxVolume:levels.sfxVolume}}));},
-   onGraphics:(quality,rayTracing,automatic=false)=>{settings={...settings,quality,rayTracing,automatic};localStorage.setItem("gts-settings-v1",JSON.stringify(settings));engine?.setGraphicsQuality(quality,rayTracing);},
+   onGraphics:(quality,rayTracing,automatic=false)=>{settings={...settings,quality,rayTracing,automatic};localStorage.setItem("gts-settings-v1",JSON.stringify(settings));engine?.setGraphicsQuality(quality,rayTracing);configureAutoGraphics();},
    autoQuality:()=>engine!.recommendGraphicsQuality(),
+   onAppearance:kind=>engine!.cycleAppearance(kind),appearanceLabel:engine!.appearanceLabel,
    audio:audio.settings,quality:settings.quality,rayTracing:settings.rayTracing
   });
+  if(lastAutoReport&&settings.automatic)pauseMenu.showAutoReport(lastAutoReport);
   window.setInterval(saveAuto,30000);
  }catch(error){
   console.error("GTS world boot failed:",error);

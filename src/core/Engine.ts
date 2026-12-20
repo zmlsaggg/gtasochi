@@ -1,10 +1,12 @@
+import {poiIdentity} from '../world/map-poi.js';
+import {assessGraphicsDevice,AutoGraphics} from '../render/auto-graphics.js';
 import {RoadFurniture} from "../render/RoadFurniture";
 import {BuildingInteriors} from "../game/BuildingInteriors";
 import {CitizenInteraction} from "../game/CitizenInteraction";
 import {RoadContinuity} from "../render/RoadContinuity";
 import {StoryMission} from "../game/StoryMission";
 import {createVitals,damageVitals,tickVitals} from "../lux/game/actor-health.js";
-import {PRESETS,chooseAutoQuality} from "../render/graphics-presets.js";
+import {PRESETS} from "../render/graphics-presets.js";
 import type {GraphicsQuality} from "../ui/GameMenu";
 import {ScreenSpaceRays} from "../render/ScreenSpaceRays";
 import {TextureQuality} from "../render/TextureQuality";
@@ -48,6 +50,7 @@ import { WeaponSystem } from "../game/WeaponSystem";
 import type { WorldPosition } from "../types";
 
 type CityData = {
+  pois?:Array<{id:string;x:number;y:number;kind:string;name:string}>;
   roads: Array<{ pts: [number, number][]; kind: string; width?: number; name?: string | null; oneway?: boolean; bridge?: boolean; tunnel?: boolean; layer?: number; id?: number }>;
   buildings: Array<{ pts: [number, number][]; h: number }>;
   benches?: [number, number][];
@@ -117,6 +120,9 @@ export class Engine {
   private citizens:CitizenInteraction|null=null;
   private clock = new THREE.Clock();
   private renderBudget = new RenderBudget();
+  private automaticGraphics:AutoGraphics|null=null;
+  private autoCallback:(report:{quality:GraphicsQuality;reason:string;gpu:string;p75Ms?:number;samples?:number})=>void=()=>{};
+  private autoGpu='';
   private environmentTarget?: THREE.WebGLRenderTarget;
   private composer: EffectComposer | null = null;
   private bloomPass: UnrealBloomPass | null = null;
@@ -152,6 +158,8 @@ export class Engine {
   private collisionDebug:CollisionDebug;
   private spawn: { x: number; y: number; heading: number } | null = null;
   private clockSeconds = 0;
+  private cityPOIs:NonNullable<CityData["pois"]>=[];
+  private cityPOIKeys=new Set<string>();
   // Start in late golden hour; the full day/night cycle still advances during play.
   private gameHours = 17.25;
   private cash = 250;
@@ -262,6 +270,7 @@ export class Engine {
       worker.onerror=event=>{clearTimeout(timeout);worker.terminate();reject(new Error("Фоновый обработчик карты завершился с ошибкой: "+event.message));};
       worker.postMessage({url:`${base}data/city.json.gz`});
     });
+    this.cityPOIs=city.pois??[];this.cityPOIKeys=new Set(this.cityPOIs.map(poiIdentity));
     this.scene.add(await terrainReady);
     progress("Архив карты загружен. Собираем дорожный граф…",45);
     this.world = await buildWorldAsync({...city,buildings:[]}, null, message => progress(message));
@@ -326,19 +335,30 @@ export class Engine {
     progress("WASD — ехать · Space — ручник · C — камера сверху · колесо — зум",98);
   }
 
-  getMapFeatures(){return this.chunks.getMapFeatures();}
+  getMapFeatures(){const local=this.chunks.getMapFeatures();return {buildings:local.buildings,pois:[...this.cityPOIs,...local.pois.filter(p=>!this.cityPOIKeys.has(poiIdentity(p)))]};}
 
   getMapEdges() { return this.world?.edges ?? []; }
 
   setSensitivity(value: number) { this.player.setSensitivity(value); }
 
+  get appearanceLabel(){return this.player.appearanceLabel;}
+  cycleAppearance(kind:'outfit'|'hair'){return this.player.cycleAppearance(kind);}
+
   setPhoneVisible(visible: boolean) { this.player.setPhoneVisible(visible); }
 
-  recommendGraphicsQuality():GraphicsQuality {
+  private graphicsEvidence(){
     const gl=this.renderer.getContext(),extension=gl.getExtension('WEBGL_debug_renderer_info');
-    const gpu=extension?String(gl.getParameter(extension.UNMASKED_RENDERER_WEBGL)):'';
+    const gpu=extension?String(gl.getParameter(extension.UNMASKED_RENDERER_WEBGL)):String(gl.getParameter(gl.RENDERER));
     const mobile=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Macintosh/i.test(navigator.userAgent));
-    return chooseAutoQuality({mobile,memory:(navigator as Navigator&{deviceMemory?:number}).deviceMemory??0,cores:navigator.hardwareConcurrency??0,gpu});
+    return assessGraphicsDevice({mobile,memory:(navigator as Navigator&{deviceMemory?:number}).deviceMemory??0,cores:navigator.hardwareConcurrency??0,gpu});
+  }
+  recommendGraphicsQuality():GraphicsQuality{return this.graphicsEvidence().quality as GraphicsQuality;}
+  configureAutomaticGraphics(enabled:boolean,callback=this.autoCallback){
+    this.autoCallback=callback;this.automaticGraphics=null;
+    if(!enabled)return;
+    const evidence=this.graphicsEvidence();this.autoGpu=evidence.gpu;
+    this.automaticGraphics=new AutoGraphics(this.preset,evidence.ceiling);
+    callback({quality:this.preset,reason:`${evidence.reason} · CPU: ${evidence.cores||'?'} потоков, RAM: ${evidence.memory||'?'} ГБ (данные браузера) · замер после прогрева сцены`,gpu:this.autoGpu});
   }
 
   setGraphicsQuality(preset: GraphicsQuality, rayTracing = this.rayTracing) {
@@ -389,6 +409,7 @@ export class Engine {
   start() {
     if (this.running) return;
     this.running = true;
+    this.automaticGraphics?.interrupt();
     this.clock.start();
     this.renderer.setAnimationLoop(this.frame);
   }
@@ -433,8 +454,11 @@ export class Engine {
     const rawDelta = this.clock.getDelta();
     const dt = Math.min(rawDelta, 0.05);
     if(this.interiors?.active){
+      this.automaticGraphics?.interrupt();
       tickVitals(this.vitals,dt,false);this.player.stamina=this.vitals.stamina;this.player.updateSimulation(dt);this.player.updatePresentation(dt);this.weapons.disabled=true;this.weapons.update(dt);this.interiors.update(dt);this.renderer.render(this.interiors.active?this.interiors.scene:this.scene,this.camera);return;
     }
+    const auto=this.automaticGraphics?.record(rawDelta,!document.hidden&&!document.querySelector('.gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open,.gts-dialogue.open')&&!this.player.isTransferringVehicle);
+    if(auto){if(auto.changed)this.setGraphicsQuality(auto.quality as GraphicsQuality,false);this.autoCallback({...auto,quality:auto.quality as GraphicsQuality,gpu:this.autoGpu});}
     if (this.renderBudget.record(rawDelta)) this.setGraphicsQuality(this.preset);
     this.gameHours = (this.gameHours + dt / 30) % 24;
     setFacadeLighting(this.gameHours);
@@ -515,7 +539,7 @@ export class Engine {
     if(!this.player.isOnFoot&&speedLoss>7)this.player.onDamage((speedLoss-7)*3,'Столкновение',new THREE.Vector3(0,0,1));
     if(car.inWater&&car.waterTime>3)this.player.onDamage(15,'Вода',new THREE.Vector3(0,0,1));
     if(this.vitals.dead&&this.vitals.deathTime>5&&this.spawn){this.cash=Math.max(0,this.cash-100);this.vitals=createVitals();this.player.setSpawn(this.spawn.x,-this.spawn.y,this.spawn.heading);Object.assign(this.police.state,{stars:0,heat:0,cornered:0,busted:false,message:""});}
-    this.weapons.disabled=this.vitals.dead||!!this.player.transportKind;
+    this.weapons.disabled=this.vitals.dead||!!this.player.transportKind||this.player.isTransferringVehicle;
     // 5. Publish final transforms, then render the streamed city and instanced traffic/crowd.
     this.player.setCombatState(this.weapons.combatState);
     this.player.updatePresentation(dt);

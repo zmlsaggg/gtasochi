@@ -1,8 +1,9 @@
+import {HERO_APPEARANCE,HERO_OUTFITS,appearanceSelection} from '../game/appearance-profile.js';
 import {weaponFrame} from "../render/WeaponGrip";
 import {stepLightTransport} from "../game/light-transport.js";
 import {makeLightVehicle,updateLightVehicle,poseRider,disposeLightVehicle,type LightSlot} from "../render/LightVehicles";
 import {CharacterFall} from "../render/CharacterFall";
-import {applyCombatPose,type CombatPoseState} from "../render/CombatPose";
+import {applyCombatPose,solveArm,type CombatPoseState} from "../render/CombatPose";
 import * as THREE from "three";
 import { CharacterVisual } from "./CharacterVisual";
 import { footVelocity, smoothAngle } from "./foot-motion.js";
@@ -42,8 +43,9 @@ export class Player {
   onUse:()=>boolean=()=>false;
   private indoorSpace:{walk:(x:number,z:number)=>boolean;save:any}|null=null;
   private manualDoor=0;private doorAmount=0;
-  private doorTransition:{time:number;committed:boolean}|null=null;
+  private doorTransition:{time:number;committed:boolean;exiting:boolean;from:number[];to:number[]}|null=null;
   get isInside(){return !!this.indoorSpace;}
+  get isTransferringVehicle(){return !!this.doorTransition;}
   enterInterior(walk:(x:number,z:number)=>boolean,save:any){this.indoorSpace={walk,save};this.clearInput();this.loadCharacter();}
   moveInside(x:number,z:number,heading:number){this.footX=x;this.footY=-z;this.footHeading=heading;this.footCameraYaw=this.footCameraOrbitOffset=heading;this.footCameraReady=false;this.clearInput();this.updatePresentation(0);}
   leaveInterior(){const save=this.indoorSpace?.save;this.indoorSpace=null;if(save){this.restoreSaveState(save);this.updatePresentation(0);}}
@@ -110,6 +112,8 @@ export class Player {
     this.visual = createCarVisual(this.object);
     this.buildPedestrian();
     this.characterVisual = new CharacterVisual(this.pedestrian);
+    try{this.appearanceChoice=appearanceSelection(JSON.parse(localStorage.getItem('gts-appearance-v1')??'null'));}catch{}
+    this.applyAppearance();
     this.buildPhoneProp();
     this.chase = createChaseCamera();
     this.bird = createBirdCamera();
@@ -330,15 +334,28 @@ export class Player {
     this.phoneProp.visible = true;
   }
 
+  private findVehicleExit(){
+    const {x,y,heading:h}=this.simulation,c=Math.cos(h),sn=Math.sin(h);
+    // Prefer the driver's side; try the opposite side and rear if a wall/traffic blocks it.
+    for(const [along,side]of [[-.5,-2.1],[-.5,2.1],[-1.4,-2.4],[-1.4,2.4],[-3.4,0]]){
+      const px=x+c*along-sn*side,py=y+sn*along+c*side;
+      if(this.canWalk(px,py)&&Math.abs(groundAt(px,py)-(this.simulation.elevation??0))<1.1)return [px,py];
+    }
+    return undefined;
+  }
   private requestVehicle(){
     if(this.doorTransition||this.dead)return;
     if(this.riding||this.nearTransport||!this.object.userData.doorRig){this.toggleVehicle();return;}
     if(Math.abs(this.simulation.speed??0)>1)return;
     if(this.onFoot&&Math.hypot(this.footX-this.simulation.x,this.footY-this.simulation.y)>5.5)return;
-    this.clearInput();this.doorTransition={time:0,committed:false};
+    const exiting=!this.onFoot,exit=exiting?this.findVehicleExit():undefined;
+    if(exiting&&!exit)return; // Never start an opening sequence that cannot complete safely.
+    const h=this.simulation.heading,seat=[this.simulation.x-Math.cos(h)*.35+Math.sin(h)*.35,this.simulation.y-Math.sin(h)*.35-Math.cos(h)*.35];
+    this.loadCharacter();this.clearInput();
+    this.doorTransition={time:0,committed:false,exiting,from:exiting?seat:[this.footX,this.footY],to:exiting?exit!:seat};
   }
   private cancelDoor(){this.doorTransition=null;this.manualDoor=0;this.doorAmount=0;this.object.userData.doorRig?.set(0);}
-  private toggleVehicle() {
+  private toggleVehicle(plannedExit?:number[]) {
     if(this.dead)return;
     if(this.riding){this.leaveLightVehicle();return;}
     if(this.onFoot){
@@ -351,9 +368,7 @@ export class Player {
       }
     }
     if (!this.onFoot) {
-      const h = this.simulation.heading, c = Math.cos(h), sn = Math.sin(h), x = this.simulation.x, y = this.simulation.y;
-      const exits = [[x - c * 1.4 - sn * 2.1, y - sn * 1.4 + c * 2.1], [x - c * 1.4 + sn * 2.1, y - sn * 1.4 - c * 2.1], [x - c * 3.4, y - sn * 3.4]];
-      const exit = exits.find(([px, py]) => this.canWalk(px, py));
+      const exit = plannedExit??this.findVehicleExit();
       if (!exit) return;
       this.onFoot = true;
       this.footX = exit[0];
@@ -470,6 +485,15 @@ export class Player {
       }
       if (!moved) break;
     }
+  }
+
+  private appearanceChoice={outfit:0,hair:0};
+  private applyAppearance(){this.characterVisual.setAppearance({...HERO_APPEARANCE,...HERO_OUTFITS[this.appearanceChoice.outfit],hairstyle:this.appearanceChoice.hair===3?-1:this.appearanceChoice.hair});}
+  get appearanceLabel(){return `${HERO_OUTFITS[this.appearanceChoice.outfit].label} · причёска ${this.appearanceChoice.hair+1}`;}
+  cycleAppearance(kind:'outfit'|'hair'){
+    this.appearanceChoice[kind]=(this.appearanceChoice[kind]+1)%4;this.applyAppearance();
+    try{localStorage.setItem('gts-appearance-v1',JSON.stringify(this.appearanceChoice));}catch{}
+    return this.appearanceLabel;
   }
 
   private loadCharacter() {
@@ -674,7 +698,7 @@ export class Player {
       const frame=weaponFrame(actor,this.combat.weaponIndex??5,this.combat.reloading?Math.sin(this.combat.reload*Math.PI):0,this.combat.attack??0,this.combat.aiming?this.camera.getWorldDirection(new THREE.Vector3()):undefined);
       origin.copy(frame.position);gripQuaternion=frame.quaternion;
     }
-    return {actor,origin,direction,gripQuaternion,onFoot:this.onFoot&&!this.indoorSpace,hand,aimOrigin:this.camera.position.clone(),aimDirection:this.camera.getWorldDirection(new THREE.Vector3())};
+    return {actor,origin,direction,gripQuaternion,onFoot:this.onFoot&&!this.indoorSpace&&!this.doorTransition,hand,aimOrigin:this.camera.position.clone(),aimDirection:this.camera.getWorldDirection(new THREE.Vector3())};
   }
 
   get cameraEye() {
@@ -692,10 +716,17 @@ export class Player {
     if(blocked)this.clearInput();
     if(!this.doorTransition&&this.object.userData.doorRig){if(Math.abs(this.simulation.speed??0)>1)this.manualDoor=0;this.doorAmount=THREE.MathUtils.damp(this.doorAmount,this.manualDoor,10,Math.min(dt,.05));this.object.userData.doorRig.set(this.doorAmount);}
     if(this.doorTransition){
-      if(blocked)return;const t=this.doorTransition;t.time+=Math.min(dt,.05);this.clearInput();
-      const amount=t.time<.4?t.time/.4:t.time<.75?1:Math.max(0,1-(t.time-.75)/.4);this.object.userData.doorRig?.set(amount);
-      if(t.time>=.45&&!t.committed){t.committed=true;this.toggleVehicle();}
-      if(t.time>=1.15)this.cancelDoor();return;
+      const t=this.doorTransition;t.time+=Math.max(0,Math.min(dt,.05));this.clearInput();
+      Object.assign(this.simulation,{speed:0,vx:0,vy:0,longitudinalAcceleration:0,yawRate:0});
+      stepSuspension(this.simulation,Math.min(Math.max(dt,0),1/60));
+      const amount=t.time<.3?t.time/.3:t.time<1.1?1:Math.max(0,1-(t.time-1.1)/.45);this.object.userData.doorRig?.set(amount);
+      // Active transfers finish and close even if a phone/menu opens mid-animation.
+      if(t.time>=1.05&&!t.committed){
+        if(t.exiting){const exit=this.canWalk(t.to[0],t.to[1])?t.to:this.findVehicleExit();if(!exit){this.cancelDoor();return;}t.to=exit;this.toggleVehicle(exit);}
+        else{this.onFoot=false;this.clearInput();resetChase(this.chase);this.publishMode();}
+        t.committed=true;
+      }
+      if(t.time>=1.6)this.cancelDoor();return;
     }
     if (this.onFoot) {
       // The parked car still has weight: exiting on a kerb must not freeze a bad support pose.
@@ -748,6 +779,20 @@ export class Player {
     }
     const fov=this.onFoot&&this.combat.aiming&&!this.phoneVisible?this.baseFov*.72:this.baseFov;
     this.camera.fov=THREE.MathUtils.lerp(this.camera.fov,fov,1-Math.exp(-dt*12));this.camera.updateProjectionMatrix();
+    if(this.doorTransition){
+      const t=this.doorTransition,p=THREE.MathUtils.smoothstep(t.time,.25,1.05),stand=t.exiting?p:1-p;
+      this.object.visible=true;this.syncPosition();updateCarVisual(this.visual,this.simulation,dt);
+      this.pedestrian.visible=t.exiting||p<1;this.characterVisual.update(dt,p>.2&&p<.95?1.3:0);
+      const x=THREE.MathUtils.lerp(t.from[0],t.to[0],p),y=THREE.MathUtils.lerp(t.from[1],t.to[1],p),base=this.simulation.elevation??0;
+      const height=THREE.MathUtils.lerp(base-.32,groundAt(x,y),stand);
+      this.pedestrian.position.set(x,height,-y);this.pedestrian.rotation.set(0,Math.PI/2+this.simulation.heading,0);
+      const seated=1-stand;
+      for(const side of ['l','r']){this.pedestrian.getObjectByName('thigh_'+side)?.rotateX(-1.05*seated);this.pedestrian.getObjectByName('calf_'+side)?.rotateX(1.4*seated);}
+      this.pedestrian.getObjectByName('spine_01')?.rotateX(.22*seated);this.pedestrian.updateWorldMatrix(true,true);
+      if(stand<.45){const hand=new THREE.Vector3(-.65,1.02,.3).applyMatrix4(this.object.matrixWorld);solveArm(this.pedestrian,'l',hand);}
+      this.position.x=x;this.position.y=height;this.position.z=-y;
+      updateChase(this.chase,this.simulation,this.camera,dt,this.world as never);return;
+    }
     if (this.onFoot) {
       this.object.visible = true; this.pedestrian.visible = true;
       this.syncPosition();
