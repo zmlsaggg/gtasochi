@@ -13,7 +13,7 @@ export class TouchControls {
   };
   constructor() {
     this.root.className='gts-touch hidden';
-    this.root.innerHTML='<div class="touch-stick" aria-label="Джойстик движения"><span></span></div><div class="touch-actions"><button data-key="KeyE">Войти / выйти</button><button data-key="KeyF">Подобрать</button><button data-key="KeyC">Камера</button><button data-key="Escape">Пауза</button><button data-hold="handbrake">Ручник / бег</button><button data-hold="brake">Тормоз / назад</button><button data-hold="throttle">Газ</button><button data-hold="fire">Огонь</button><button data-hold="aim">Прицел</button><button data-key="KeyT">Перезарядить</button><button data-weapon="-1">Оружие −</button><button data-weapon="1">Оружие +</button></div>';
+    this.root.innerHTML='<div class="touch-stick" aria-label="Джойстик движения"><span></span></div><div class="touch-actions"><button data-key="KeyE">Войти / выйти</button><button data-key="KeyF">Подобрать</button><button data-key="KeyJ">Поговорить</button><button data-key="KeyH">Двери авто</button><button data-key="KeyC">Камера</button><button data-key="Escape">Пауза</button><button data-hold="handbrake">Ручник / бег</button><button data-hold="brake">Тормоз / назад</button><button data-hold="throttle">Газ</button><button data-hold="fire">Огонь</button><button data-hold="aim">Прицел</button><button data-key="KeyT">Перезарядить</button><button data-weapon="-1">Оружие −</button><button data-weapon="1">Оружие +</button></div>';
     document.body.append(this.root);
     this.query.addEventListener('change',this.refresh);
     window.addEventListener("gts-player-mode",this.onPlayerMode);

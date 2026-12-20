@@ -1,3 +1,6 @@
+import {weaponFrame} from "../render/WeaponGrip";
+import {stepLightTransport} from "../game/light-transport.js";
+import {makeLightVehicle,updateLightVehicle,poseRider,disposeLightVehicle,type LightSlot} from "../render/LightVehicles";
 import {CharacterFall} from "../render/CharacterFall";
 import {applyCombatPose,type CombatPoseState} from "../render/CombatPose";
 import * as THREE from "three";
@@ -7,7 +10,7 @@ import { FOOT_RADIUS, blocksFootWithObstacle, blocksFootWithBuilding, footVehicl
 import { touchInput, resetTouchInput } from "../input/TouchControls";
 import { makeCar } from "../lux/render/car.js";
 import { groundAt } from "../lux/world/ground.js";
-import { createCar, stepCar } from "../lux/game/car.js";
+import { createCar, stepCar,roadUnder } from "../lux/game/car.js";
 import { stepSuspension } from "../lux/game/suspension.js";
 import {surfaceHeight} from "../lux/world/terrain.js";
 import { stepVertical } from "../lux/game/vertical.js";
@@ -29,6 +32,22 @@ const toMapHeading = (threeYaw: number) => threeYaw - Math.PI / 2;
 export class Player {
   readonly position: WorldPosition = { x: 0, y: 0, z: 0 };
   readonly object: THREE.Group;
+  readonly transportRoot=new THREE.Group();
+  readonly lightVehicles:LightSlot[]=[makeLightVehicle('bicycle'),makeLightVehicle('scooter')];
+  private riding:LightSlot|null=null;
+  private parkedCar:any=null;
+  private transportPlaced=false;
+  get transportKind(){return this.riding?.kind??null;}
+  get nearTransport(){return this.onFoot&&this.lightVehicles.some(s=>s.root.visible&&Math.hypot(s.state.x-this.footX,s.state.y-this.footY)<2.8);}
+  onUse:()=>boolean=()=>false;
+  private indoorSpace:{walk:(x:number,z:number)=>boolean;save:any}|null=null;
+  private manualDoor=0;private doorAmount=0;
+  private doorTransition:{time:number;committed:boolean}|null=null;
+  get isInside(){return !!this.indoorSpace;}
+  enterInterior(walk:(x:number,z:number)=>boolean,save:any){this.indoorSpace={walk,save};this.clearInput();this.loadCharacter();}
+  moveInside(x:number,z:number,heading:number){this.footX=x;this.footY=-z;this.footHeading=heading;this.footCameraYaw=this.footCameraOrbitOffset=heading;this.footCameraReady=false;this.clearInput();this.updatePresentation(0);}
+  leaveInterior(){const save=this.indoorSpace?.save;this.indoorSpace=null;if(save){this.restoreSaveState(save);this.updatePresentation(0);}}
+  private footGroundAt(x:number,y:number){return this.indoorSpace?0:groundAt(x,y);}
   private camera: THREE.PerspectiveCamera;
   private simulation: any = createCar(0, 0, 0);
   private world: CollisionWorld | null = null;
@@ -67,7 +86,10 @@ export class Player {
   dead=false;stamina=100;
   onDamage:(amount:number,cause:string,direction:THREE.Vector3)=>void=()=>{};
   die(direction=new THREE.Vector3(0,0,1)){
-    if(this.dead)return;this.dead=true;this.clearInput();
+    if(this.dead)return;
+    this.cancelDoor();
+    if(this.riding)this.leaveLightVehicle(true);
+    this.dead=true;this.clearInput();
     if(!this.onFoot){this.onFoot=true;this.footX=this.simulation.x;this.footY=this.simulation.y-2.2;this.footHeading=this.simulation.heading;this.loadCharacter();}
     this.fall.start(this.footX,-this.footY,Math.PI/2+this.footHeading,direction);this.footCameraReady=false;
   }
@@ -84,6 +106,7 @@ export class Player {
     this.camera = camera;this.baseFov=camera.fov;
     this.canvas = canvas;
     this.object = makeCar(0xb72d25);
+    for(const slot of this.lightVehicles){slot.root.visible=false;this.transportRoot.add(slot.root);}
     this.visual = createCarVisual(this.object);
     this.buildPedestrian();
     this.characterVisual = new CharacterVisual(this.pedestrian);
@@ -105,7 +128,8 @@ export class Player {
   private onKeyDown = (event: KeyboardEvent) => {
     if(this.dead)return;
     if(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement || document.querySelector('.gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open,.gts-dialogue.open'))return;
-    if (event.code === "KeyE" && !event.repeat) { this.toggleVehicle(); return; }
+    if(event.code==='KeyH'&&!event.repeat&&!this.indoorSpace&&!this.riding&&this.object.userData.doorRig&&Math.abs(this.simulation.speed??0)<1){if(!this.onFoot||Math.hypot(this.footX-this.simulation.x,this.footY-this.simulation.y)<4)this.manualDoor=1-this.manualDoor;return;}
+    if (event.code === "KeyE" && !event.repeat) { if(!this.onUse())this.requestVehicle(); return; }
     if (event.code === "KeyC" && !event.repeat && this.onFoot) { this.footCameraDistance = this.footCameraDistance < 4 ? 5.2 : 3.2; this.footCameraReady = false; return; }
     if (event.code === "KeyC" && !event.repeat && !this.onFoot) {
       this.cameraMode = this.cameraMode === "chase" ? "bird" : "chase";
@@ -306,8 +330,26 @@ export class Player {
     this.phoneProp.visible = true;
   }
 
+  private requestVehicle(){
+    if(this.doorTransition||this.dead)return;
+    if(this.riding||this.nearTransport||!this.object.userData.doorRig){this.toggleVehicle();return;}
+    if(Math.abs(this.simulation.speed??0)>1)return;
+    if(this.onFoot&&Math.hypot(this.footX-this.simulation.x,this.footY-this.simulation.y)>5.5)return;
+    this.clearInput();this.doorTransition={time:0,committed:false};
+  }
+  private cancelDoor(){this.doorTransition=null;this.manualDoor=0;this.doorAmount=0;this.object.userData.doorRig?.set(0);}
   private toggleVehicle() {
     if(this.dead)return;
+    if(this.riding){this.leaveLightVehicle();return;}
+    if(this.onFoot){
+      const nearest=this.lightVehicles.filter(s=>s.root.visible).sort((a,b)=>Math.hypot(a.state.x-this.footX,a.state.y-this.footY)-Math.hypot(b.state.x-this.footX,b.state.y-this.footY))[0];
+      if(nearest&&Math.hypot(nearest.state.x-this.footX,nearest.state.y-this.footY)<2.8&&Math.hypot(nearest.state.x-this.footX,nearest.state.y-this.footY)<Math.hypot(this.simulation.x-this.footX,this.simulation.y-this.footY)){
+        this.parkedCar={...this.simulation};this.riding=nearest;
+        for(const key of Object.keys(this.simulation))delete this.simulation[key];
+        Object.assign(this.simulation,createCar(nearest.state.x,nearest.state.y,nearest.state.heading),nearest.state,{speed:0,vx:0,vy:0,parkedVehicle:this.parkedCar});
+        this.onFoot=false;this.loadCharacter();this.clearInput();resetChase(this.chase);this.publishMode();return;
+      }
+    }
     if (!this.onFoot) {
       const h = this.simulation.heading, c = Math.cos(h), sn = Math.sin(h), x = this.simulation.x, y = this.simulation.y;
       const exits = [[x - c * 1.4 - sn * 2.1, y - sn * 1.4 + c * 2.1], [x - c * 1.4 + sn * 2.1, y - sn * 1.4 - c * 2.1], [x - c * 3.4, y - sn * 3.4]];
@@ -336,6 +378,29 @@ export class Player {
     window.dispatchEvent(new CustomEvent("gts-player-mode", { detail: { mode: this.onFoot ? "foot" : "vehicle" } }));
   }
 
+  private publishMode(){window.dispatchEvent(new CustomEvent('gts-player-mode',{detail:{mode:this.onFoot?'foot':'vehicle'}}));}
+  private leaveLightVehicle(force=false){
+    if(!this.riding)return false;
+    const state=this.simulation,h=state.heading;
+    const exits=[-1.25,1.25,2].map(d=>[state.x-Math.sin(h)*d,state.y+Math.cos(h)*d]);
+    const exit=exits.find(([x,y])=>this.canWalk(x,y));if(!exit&&!force)return false;
+    Object.assign(this.riding.state,state,{speed:0,vx:0,vy:0,parkedVehicle:undefined});updateLightVehicle(this.riding);
+    this.footX=exit?.[0]??state.x;this.footY=exit?.[1]??state.y;this.footHeading=h;
+    for(const key of Object.keys(this.simulation))delete this.simulation[key];
+    Object.assign(this.simulation,this.parkedCar);this.parkedCar=null;this.riding=null;this.onFoot=true;this.clearInput();this.footCameraYaw=this.footCameraOrbitOffset=h;this.footCameraReady=false;this.publishMode();return true;
+  }
+  private placeTransport(x:number,y:number,heading:number){
+    if(this.transportPlaced||!this.world)return;this.transportPlaced=true;
+    for(let i=0;i<this.lightVehicles.length;i++){
+      const slot=this.lightVehicles[i];let placed=false;
+      for(let r=5+i*3;r<=30&&!placed;r+=2)for(let a=0;a<16;a++){
+        const px=x+Math.cos(a*Math.PI/8)*r,py=y+Math.sin(a*Math.PI/8)*r;
+        if(!this.canWalk(px,py)||(this.world as any).onRoad?.(px,py,1)||this.lightVehicles.some(s=>s.root.visible&&Math.hypot(px-s.state.x,py-s.state.y)<2.5))continue;
+        Object.assign(slot.state,{x:px,y:py,heading,elevation:groundAt(px,py),speed:0,distance:0});updateLightVehicle(slot);slot.root.visible=true;placed=true;break;
+      }
+    }
+  }
+
   get sprinting(){return this.onFoot&&!this.dead&&Math.hypot(this.footVX,this.footVY)>3.2;}
 
   get isOnFoot() { return this.onFoot; }
@@ -343,6 +408,7 @@ export class Player {
   canStandAt(x:number,y:number){return this.canWalkStatic(x,y);}
 
   private canWalkStatic(x: number, y: number) {
+    if(this.indoorSpace)return this.indoorSpace.walk(x,-y);
     if (!this.world) return false;
     const w = this.world as any;
     if (w.isWater?.(x, y)) return false;
@@ -360,6 +426,7 @@ export class Player {
   }
 
   private canWalk(x: number, y: number) {
+    if(this.indoorSpace)return this.indoorSpace.walk(x,-y);
     if (!this.canWalkStatic(x, y)) return false;
     const elevation = groundAt(x, y);
     for (const group of this.movingVehicleGroups) {
@@ -372,7 +439,7 @@ export class Player {
 
   /** Keep moving traffic and police hulls from passing through a stationary foot player. */
   resolveMovingVehicleContacts() {
-    if (!this.onFoot || !this.world || this.dead) return;
+    if (!this.onFoot || !this.world || this.dead||this.indoorSpace) return;
     for (let pass = 0; pass < 2; pass++) {
       let moved = false;
       const elevation = groundAt(this.footX, this.footY);
@@ -431,8 +498,10 @@ export class Player {
     let safeDistance = this.footCameraDistance;
     let camX = this.footX - Math.cos(yaw) * safeDistance;
     let camY = this.footY - Math.sin(yaw) * safeDistance;
-    while (safeDistance > 1.6 && !this.canWalk(camX, camY)) {
-      safeDistance = Math.max(1.6, safeDistance - 0.45);
+    const minDistance=this.indoorSpace?.45:1.6;
+    if(this.indoorSpace){for(let d=.4;d<safeDistance;d+=.15)if(!this.canWalk(this.footX-Math.cos(yaw)*d,this.footY-Math.sin(yaw)*d)){safeDistance=Math.max(.45,d-.2);break;}}
+    while (safeDistance > minDistance && !this.canWalk(camX, camY)) {
+      safeDistance = Math.max(minDistance, safeDistance - 0.45);
       camX = this.footX - Math.cos(yaw) * safeDistance;
       camY = this.footY - Math.sin(yaw) * safeDistance;
     }
@@ -444,15 +513,15 @@ export class Player {
     // Apply the eased collision distance before computing camera height and terrain support.
     const cameraX = this.footX - Math.cos(yaw) * this.footCameraActualDistance;
     const cameraY = this.footY - Math.sin(yaw) * this.footCameraActualDistance;
-    const ground = groundAt(cameraX, cameraY);
+    const ground = this.footGroundAt(cameraX, cameraY);
     this.footCameraTarget.set(
       cameraX,
-      Math.max(ground+.35,groundAt(this.footX,this.footY) + 1.15 + this.footCameraActualDistance * Math.tan(this.footCameraPitch)),
+      Math.max(ground+.35,this.footGroundAt(this.footX,this.footY) + 1.15 + this.footCameraActualDistance * Math.tan(this.footCameraPitch)),
       -cameraY
     );
     this.footLookDesired.set(
       this.footX + Math.cos(yaw) * 1.15,
-      groundAt(this.footX, this.footY) + 1.12,
+      this.footGroundAt(this.footX, this.footY) + 1.12,
       -(this.footY + Math.sin(yaw) * 1.15)
     );
     const positionEase = 1 - Math.exp(-10 * dt);
@@ -535,6 +604,8 @@ export class Player {
   }
 
   setSpawn(x: number, threeZ: number, threeYaw: number) {
+    this.cancelDoor();
+    this.leaveLightVehicle(true);
     this.revive();
     this.onFoot = false; this.pedestrian.visible = false; this.object.visible = true;
     const mapY = -threeZ;
@@ -545,18 +616,23 @@ export class Player {
     this.simulation.verticalVelocity = 0;
     stepVertical(this.simulation, 0);
     this.syncPosition();
+    this.placeTransport(x,mapY,this.simulation.heading);
     resetChase(this.chase);
   }
 
   clearInput() { this.keys.clear(); resetTouchInput(); this.footVX=this.footVY=0; this.footCameraDragging=false; this.footPointerId=null; }
 
   saveState() {
+    if(this.indoorSpace)return structuredClone(this.indoorSpace.save);
+    if(this.riding)return {mode:'foot',footX:this.simulation.x,footY:this.simulation.y,footHeading:this.simulation.heading,vehicle:{x:this.parkedCar.x,y:this.parkedCar.y,heading:this.parkedCar.heading,speed:0,elevation:this.parkedCar.elevation}};
     return this.onFoot
       ? { mode: "foot", footX: this.footX, footY: this.footY, footHeading: this.footHeading, vehicle: { x: this.simulation.x, y: this.simulation.y, heading: this.simulation.heading, speed: this.simulation.speed, elevation:this.simulation.elevation } }
       : { mode: "vehicle", vehicle: { x: this.simulation.x, y: this.simulation.y, heading: this.simulation.heading, speed: this.simulation.speed, elevation:this.simulation.elevation } };
   }
 
   restoreSaveState(value: any) {
+    this.cancelDoor();
+    this.leaveLightVehicle(true);
     this.revive();
     if (!value || !value.vehicle || ![value.vehicle.x,value.vehicle.y,value.vehicle.heading].every(Number.isFinite)) throw new Error("Позиция в сохранении некорректна.");
     const v=value.vehicle;
@@ -592,7 +668,13 @@ export class Player {
     const direction=this.onFoot
       ? new THREE.Vector3(Math.cos(this.footHeading),0,-Math.sin(this.footHeading))
       : new THREE.Vector3(0,0,1).applyQuaternion(this.object.quaternion).normalize();
-    return {actor,origin,direction,onFoot:this.onFoot,hand,aimOrigin:this.camera.position.clone(),aimDirection:this.camera.getWorldDirection(new THREE.Vector3())};
+    if(this.onFoot&&this.combat.weaponIndex===1)origin.add(new THREE.Vector3(0,0,.075).applyQuaternion(actor.getWorldQuaternion(new THREE.Quaternion())));
+    let gripQuaternion:THREE.Quaternion|undefined;
+    if(this.onFoot&&(this.combat.weaponIndex??(this.combat.armed?5:0))>=2){
+      const frame=weaponFrame(actor,this.combat.weaponIndex??5,this.combat.reloading?Math.sin(this.combat.reload*Math.PI):0,this.combat.attack??0,this.combat.aiming?this.camera.getWorldDirection(new THREE.Vector3()):undefined);
+      origin.copy(frame.position);gripQuaternion=frame.quaternion;
+    }
+    return {actor,origin,direction,gripQuaternion,onFoot:this.onFoot&&!this.indoorSpace,hand,aimOrigin:this.camera.position.clone(),aimDirection:this.camera.getWorldDirection(new THREE.Vector3())};
   }
 
   get cameraEye() {
@@ -608,6 +690,13 @@ export class Player {
     if (!this.world || this.dead) return;
     const blocked=!!document.querySelector(".gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open,.gts-dialogue.open");
     if(blocked)this.clearInput();
+    if(!this.doorTransition&&this.object.userData.doorRig){if(Math.abs(this.simulation.speed??0)>1)this.manualDoor=0;this.doorAmount=THREE.MathUtils.damp(this.doorAmount,this.manualDoor,10,Math.min(dt,.05));this.object.userData.doorRig.set(this.doorAmount);}
+    if(this.doorTransition){
+      if(blocked)return;const t=this.doorTransition;t.time+=Math.min(dt,.05);this.clearInput();
+      const amount=t.time<.4?t.time/.4:t.time<.75?1:Math.max(0,1-(t.time-.75)/.4);this.object.userData.doorRig?.set(amount);
+      if(t.time>=.45&&!t.committed){t.committed=true;this.toggleVehicle();}
+      if(t.time>=1.15)this.cancelDoor();return;
+    }
     if (this.onFoot) {
       // The parked car still has weight: exiting on a kerb must not freeze a bad support pose.
       this.simulation.speed=0;this.simulation.vx=0;this.simulation.vy=0;this.simulation.longitudinalAcceleration=0;this.simulation.yawRate=0;
@@ -622,13 +711,23 @@ export class Player {
     const steer = (
       -touchInput.x + Number(this.keys.has("KeyA") || this.keys.has("ArrowLeft")) -
       Number(this.keys.has("KeyD") || this.keys.has("ArrowRight"))
-    ) * this.sensitivity;
+    );
     const input: DrivingInput = {
       throttle: blocked?0:THREE.MathUtils.clamp(throttle,-1,1),
       steer:blocked?0:steer,
       handbrake: blocked || this.keys.has("Space") || touchInput.handbrake
     };
 
+    if(this.riding){
+      this.simulation.speed=Math.max(0,this.simulation.vx*Math.cos(this.simulation.heading)+this.simulation.vy*Math.sin(this.simulation.heading));
+      const result=stepLightTransport(this.simulation,input,dt,(x:number,y:number)=>{
+        const b=this.world!.bounds;if(x<b.minX+.8||x>b.maxX-.8||y<b.minY+.8||y>b.maxY-.8)return false;
+        if(this.parkedCar&&Math.hypot(x-this.parkedCar.x,y-this.parkedCar.y)<1.5)return false;
+        return this.canWalk(x,y);
+      },groundAt);
+      this.simulation.road=roadUnder(this.world,this.simulation.x,this.simulation.y,12)?.edge??null;
+      if(result.collided)this.onDamage(4,'Столкновение',new THREE.Vector3(0,0,1));return;
+    }
     // Bounded microsteps reduce frame-rate dependence without an unbounded catch-up spiral.
     const elapsed = Math.max(0, Math.min(dt, .05));
     const steps = Math.max(1, Math.ceil(elapsed / (1 / 120)));
@@ -653,9 +752,10 @@ export class Player {
       this.object.visible = true; this.pedestrian.visible = true;
       this.syncPosition();
       updateCarVisual(this.visual, this.simulation, dt);
-      const h = groundAt(this.footX, this.footY);
+      const h = this.footGroundAt(this.footX, this.footY);
       this.pedestrian.position.set(this.footX, h, -this.footY);
       this.pedestrian.rotation.y = Math.PI / 2 + this.footHeading;
+      if(this.combat.aiming&&!this.phoneVisible){const aim=this.camera.getWorldDirection(new THREE.Vector3());this.pedestrian.rotation.y=Math.atan2(aim.x,aim.z);}
       this.characterVisual.update(dt,Math.hypot(this.footVX,this.footVY));
       const swing = Math.sin(this.walkPhase) * (this.keys.size || Math.hypot(touchInput.x,touchInput.y)>.05 ? 0.48 : 0.04);
       for (const part of this.pedestrian.children) {
@@ -663,11 +763,17 @@ export class Player {
         if (part.name === "rightLeg" || part.name === "leftArm") part.rotation.x = -swing;
       }
       this.pedestrian.updateWorldMatrix(true, true);
-      if(!this.phoneVisible)applyCombatPose(this.pedestrian,this.combat);
+      if(!this.phoneVisible)applyCombatPose(this.pedestrian,this.combat,this.combat.aiming?this.camera.getWorldDirection(new THREE.Vector3()):undefined);
       this.syncPhoneProp();
       this.position.x = this.footX; this.position.y = h; this.position.z = -this.footY;
       this.updateFootCamera(dt);
       return;
+    }
+    if(this.riding){
+      Object.assign(this.riding.state,this.simulation);updateLightVehicle(this.riding,this.simulation);
+      this.pedestrian.visible=true;this.characterVisual.update(dt,0);poseRider(this.pedestrian,this.riding,this.simulation);
+      this.position.x=this.simulation.x;this.position.y=this.simulation.elevation;this.position.z=-this.simulation.y;
+      updateChase(this.chase,this.simulation,this.camera,dt,this.world as never);return;
     }
     this.object.visible = true; this.pedestrian.visible = false;
     this.syncPosition();
@@ -707,6 +813,7 @@ export class Player {
     removeEventListener("blur", this.clearKeys);
     removeEventListener("wheel", this.onWheel);
     this.disposed = true;
+    for(const slot of this.lightVehicles)disposeLightVehicle(slot);this.transportRoot.removeFromParent();
     this.object.userData.disposeImportedVehicle?.();
     this.characterVisual.dispose();
     this.phoneProp.removeFromParent();

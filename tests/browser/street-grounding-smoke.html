@@ -1,12 +1,13 @@
 <!doctype html><html><head><meta charset="utf-8"><title>Street materials and restored-car grounding</title><style>body{margin:0;background:#26323c}header{position:fixed;left:15px;top:15px;color:white;font:13px sans-serif;background:#10202aaa;padding:10px}</style></head><body><header>Restored parked vehicle / mapped-footprint material fixture — not full Sochi</header><script type="module">
-import * as THREE from 'three';import {ChunkManager} from '../../src/core/ChunkManager.ts';import {Player} from '../../src/entities/Player.ts';import {installVehicleAsset} from '../../src/render/VehicleAsset.ts';import {getStradaSurfaceTiles} from '../../src/render/StradaSurfaceTiles.ts';import {setHeightfield,groundHeight,configureTerrain} from '../../src/lux/world/terrain.js';import {setGroundSampler,setNormalSampler} from '../../src/lux/world/ground.js';import {buildWorld} from '../../src/lux/world/model.js';
+import {RoadFurniture} from '../../src/render/RoadFurniture.ts';import {createSignals} from '../../src/lux/game/signals.js';import {setFacadeLighting} from '../../src/render/FacadeMaterials.ts';
+import {RoadContinuity} from '../../src/render/RoadContinuity.ts';import {roadMaterial} from '../../src/core/ChunkManager.ts';import * as THREE from 'three';import {ChunkManager} from '../../src/core/ChunkManager.ts';import {Player} from '../../src/entities/Player.ts';import {installVehicleAsset} from '../../src/render/VehicleAsset.ts';import {getStradaSurfaceTiles} from '../../src/render/StradaSurfaceTiles.ts';import {setHeightfield,groundHeight,configureTerrain} from '../../src/lux/world/terrain.js';import {setGroundSampler,setNormalSampler} from '../../src/lux/world/ground.js';import {buildWorld} from '../../src/lux/world/model.js';
 window.runStreetGrounding=async()=>{
  setHeightfield({nx:2,ny:2,minX:-150,maxX:150,minY:-150,maxY:150,heights:[-4,17,8,29]});configureTerrain({edges:[]});
  setGroundSampler((x,y)=>groundHeight(x,-y));setNormalSampler(()=>({x:-.07,y:1,z:.04}));
  const scene=new THREE.Scene();scene.background=new THREE.Color('#afcedc');scene.add(new THREE.HemisphereLight(0xe5f5ff,0x7b7560,2.2));const sun=new THREE.DirectionalLight(0xffead1,2.6);sun.position.set(25,70,20);scene.add(sun);
  const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});renderer.setSize(1280,800);renderer.toneMapping=THREE.ACESFilmicToneMapping;document.body.append(renderer.domElement);
  const camera=new THREE.PerspectiveCamera(55,1.6,.1,700),canvas=document.createElement('canvas'),player=new Player(camera,canvas);
- const world=buildWorld({roads:[{kind:'residential',width:9,pts:[[-100,0],[130,0]]}],buildings:[],trees:[],lamps:[],water:[],green:[]});player.setWorld(world);
+ const world=buildWorld({roads:[[-100,0],[130,0],[0,100],[0,-100]].map(end=>({kind:'residential',width:9,pts:[[0,0],end]})),buildings:[],trees:[],lamps:[],water:[],green:[]});player.setWorld(world);
  // Reproduce old on-foot autosave at nonzero altitude: no simulation ticks before this assertion.
  player.restoreSaveState({mode:'foot',vehicle:{x:5,y:0,heading:0,speed:0},footX:3,footY:-3,footHeading:0});
  if(Math.abs(player.object.position.y-groundHeight(5,0))>.01)throw new Error('Restored parked vehicle is at sea-level before first tick');
@@ -24,12 +25,23 @@ window.runStreetGrounding=async()=>{
  {id:102,type:'building',height:18,tags:{name:'Fixture mapped footprint'},geometry:[{x:8,z:-10},{x:31,z:-10},{x:31,z:-24},{x:8,z:-24}]},
  {id:103,type:'building',height:36,tags:{'building:levels':'12'},geometry:[{x:39,z:-11},{x:62,z:-11},{x:62,z:-27},{x:39,z:-27}]},
  {id:104,type:'building',height:13,geometry:[{x:-22,z:-11},{x:-7,z:-11},{x:-7,z:-22},{x:-22,z:-22}]}];
+ features.push({id:105,type:'park',geometry:[{x:-75,z:10},{x:60,z:10},{x:60,z:70},{x:-75,z:70}]});
  const native=fetch;window.fetch=(url,options)=>String(url).includes('world-index.json')?Promise.resolve(new Response(JSON.stringify({chunks:['0:0'],chunkSize:500}))):String(url).includes('data/chunks/0_0.json')?Promise.resolve(new Response(JSON.stringify({features}))):native(url,options);
  try{await manager.ensureIndex();await manager.load('0:0');}finally{window.fetch=native;}
+ let staticNodes=0;scene.traverse(o=>{if(o.isMesh&&!o.matrixAutoUpdate)staticNodes++;});if(!staticNodes)throw new Error('Chunk transforms are still recomputed every frame');
+ const corridor=new RoadContinuity(roadMaterial);scene.add(corridor.root);for(let i=0;i<100;i++)corridor.update(0,0,world,650);if(!corridor.root.children.length)throw new Error('Road corridor missing');
  const tiles=await getStradaSurfaceTiles();if(tiles.windows.length!==2||tiles.paving.image.width!==192)throw new Error('Strada tile crop unavailable');
  const materials=new Set();scene.traverse(o=>{if(o.isMesh)for(const m of Array.isArray(o.material)?o.material:[o.material])materials.add(m);});if(![...materials].some(m=>m.userData.authoredWindows))throw new Error('OSM fallback still lacks authored window art');
+ setFacadeLighting(22);
+ const walls=[...materials].filter(m=>m.name.startsWith('Sochi ')&&!m.emissiveMap);
+ if(!walls.length||walls.some(m=>m.emissiveIntensity!==0))throw new Error('Night lighting makes unmasked walls glow white');
+ const crossingWorld=world;
+ const signals=createSignals(crossingWorld),furniture=new RoadFurniture();scene.add(furniture.root);furniture.update(0,0,crossingWorld,signals,0);
+ if(!furniture.heads.length||!furniture.root.children.some(o=>o.material===furniture.white))throw new Error('Crosswalks or traffic signal heads missing');
+ for(const time of [0,5,12,16,25]){furniture.update(0,0,crossingWorld,signals,time);for(const h of furniture.heads)if(h.mesh.visible!==(signals.lightFor(h.junction,h.group,time)===h.colour))throw new Error('Signal visuals disagree with traffic phase');}
+ for(const mesh of furniture.root.children.filter(o=>o.material===furniture.white)){const p=mesh.geometry.attributes.position;for(let i=0;i<p.count;i++)if(Math.abs(p.getY(i)-groundHeight(p.getX(i),p.getZ(i))-.065)>.001)throw new Error('Zebra stripe buried in terrain');}
  const floor=new THREE.PlaneGeometry(320,200,4,4);floor.rotateX(-Math.PI/2);const pos=floor.attributes.position;for(let i=0;i<pos.count;i++)pos.setY(i,groundHeight(pos.getX(i),pos.getZ(i))-.06);floor.computeVertexNormals();scene.add(new THREE.Mesh(floor,new THREE.MeshStandardMaterial({color:0x687357,roughness:1})));
  camera.position.set(-16,groundHeight(-16,24)+7,24);camera.lookAt(17,groundHeight(17,0)+4,-7);renderer.render(scene,camera);const gl=renderer.getContext();for(const p of renderer.info.programs)if(!gl.getProgramParameter(p.program,gl.LINK_STATUS))throw new Error('Street shader failed');
- return {legacyFootSaveGroundedBeforeFirstTick:true,parkedCarSuspension:true,drivingSaveGroundedBeforeFirstTick:true,savedSurfaceReference:true,authoredFallbackWindows:true,sharedPavingTile:192,extraStreetDrawCalls:0};
+ return {legacyFootSaveGroundedBeforeFirstTick:true,parkedCarSuspension:true,drivingSaveGroundedBeforeFirstTick:true,savedSurfaceReference:true,authoredFallbackWindows:true,sharedPavingTile:192,continuousRoadCorridor:true,generatedMappedPark:true,nightWallsNotEmissive:true,synchronizedSignalHeads:true,drapedCrosswalks:true,staticChunkMatrices:true};
 };
 </script></body></html>

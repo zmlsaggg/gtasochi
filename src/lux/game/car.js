@@ -18,7 +18,7 @@ const WHEELBASE = 2.6
 export const CAR_RADIUS = 1.7
 
 const MAX_STEER = 0.62          // radians at full lock, standing still
-const STEER_RATE = 5.0          // how fast the wheel reaches the commanded angle
+const STEER_RATE = 9.0          // how fast the wheel reaches the commanded angle
 const BRAKE = 9.5              // m/s^2 on the brake
 const REVERSE = 5.0             // enough torque to reverse uphill away from a wall
 const DRAG = 0.0035             // quadratic, dominates at the top end
@@ -39,7 +39,7 @@ const EDGE_PUSH = 20
 const EDGE_BACKSTOP = 220
 
 /** Steering authority falls away with speed, or the car is undriveable above 20 m/s. */
-const steerLimit = (speed) => MAX_STEER / (1 + Math.abs(speed) * 0.055)
+const steerLimit = (speed) => MAX_STEER / (1 + Math.abs(speed) * 0.04)
 
 export function createCar(x, y, heading = 0) {
   return {
@@ -321,7 +321,7 @@ export function stepCar(car, input, dt, world, scratch = []) {
   const yawMax = yawHeld * 1.15
   const limit = input.handbrake ? Math.min(1.7, yawMax * 2.3) : yawMax
   const targetYaw = Math.max(-limit, Math.min(limit, yawWanted))
-  const yaw = (car.yawRate || 0) + (targetYaw - (car.yawRate || 0)) * (1 - Math.exp(-dt * 7))
+  const yaw = (car.yawRate || 0) + (targetYaw - (car.yawRate || 0)) * (1 - Math.exp(-dt * 10))
   car.heading += yaw * dt
   // Published for the visuals: lateral load is speed * yaw rate, which is what leans the body.
   car.yawRate = yaw

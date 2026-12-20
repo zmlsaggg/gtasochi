@@ -9,12 +9,13 @@ export class CharacterVisual {
   private loaded: THREE.Group | null = null;
   private disposed = false;
   ready = false;
-  constructor(private parent: THREE.Group) {}
+  constructor(private parent: THREE.Group,private modelName="Superhero_Male_FullBody.gltf") {}
   async load() {
     const loader=new GLTFLoader(),base=`${import.meta.env.BASE_URL}models/player/`;
-    const [model,animations]=await Promise.all([loader.loadAsync(`${base}Superhero_Male_FullBody.gltf`),loader.loadAsync(`${base}locomotion.glb`)]);
+    const [model,animations]=await Promise.all([loader.loadAsync(`${base}${this.modelName}`),loader.loadAsync(`${base}locomotion.glb`)]);
     if(this.disposed){this.disposeObject(model.scene);return;}
     const root=model.scene;
+    root.updateMatrixWorld(true);
     let triangles=0;
     root.traverse(object=>{
       if(!(object instanceof THREE.Mesh))return;
@@ -26,21 +27,26 @@ export class CharacterVisual {
         if(!(material instanceof THREE.MeshStandardMaterial))continue;
         material.side=THREE.FrontSide;
         if(material.map)material.map.anisotropy=2;
-        if(material.name==='MI_Superhero_Male') {
+        if(material.name==='MI_Superhero_Male'||material.name==='MI_Superhero_Female') {
+          if(object instanceof THREE.SkinnedMesh&&!object.geometry.hasAttribute('garmentCoordinates')){
+            object.skeleton.update();const points=new Float32Array(object.geometry.attributes.position.count*3),v=new THREE.Vector3();
+            for(let i=0;i<object.geometry.attributes.position.count;i++){v.fromBufferAttribute(object.geometry.attributes.position,i);object.applyBoneTransform(i,v);v.applyMatrix4(object.matrixWorld);v.toArray(points,i*3);}object.geometry.setAttribute('garmentCoordinates',new THREE.Float32BufferAttribute(points,3));
+          }
+          material.normalMap=null;material.roughnessMap=null;material.metalnessMap=null;material.roughness=.95;material.metalness=0;
           // Original inexpensive clothing treatment in bind space, preserving textured face/hands.
           material.onBeforeCompile=shader=>{
-            shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 garmentPosition;').replace('#include <begin_vertex>','#include <begin_vertex>\ngarmentPosition=position;');
+            shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nattribute vec3 garmentCoordinates;varying vec3 garmentPosition;').replace('#include <begin_vertex>','#include <begin_vertex>\ngarmentPosition=garmentCoordinates;');
             shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 garmentPosition;').replace('#include <map_fragment>',`#include <map_fragment>
               vec3 p=garmentPosition;
               float pants=1.-smoothstep(.98,1.01,p.y);
               float shirt=smoothstep(.99,1.02,p.y)*(1.-smoothstep(1.48,1.54,p.y));
               float hands=smoothstep(.64,.76,abs(p.x));
               pants*=1.-hands; shirt*=1.-hands;
-              vec3 cloth=mix(vec3(.035,.055,.075),vec3(.10,.16,.18),shirt);
+              vec3 cloth=mix(vec3(.06,.09,.14),vec3(.40,.28,.17),shirt);
               float weave=.96+.04*sin(p.y*450.)*sin(p.x*400.);
               diffuseColor.rgb=mix(diffuseColor.rgb,cloth*weave,max(pants,shirt));`);
           };
-          material.customProgramCacheKey=()=> 'gts-hero-garments-v1';
+          material.customProgramCacheKey=()=> 'gts-hero-garments-v3';
         }
       }
     });

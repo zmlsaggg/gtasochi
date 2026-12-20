@@ -12,7 +12,7 @@ const PROP_HEIGHT = {
 /** Circle collision for mapped props, with a vertical interval so decks and raised roads stay usable. */
 export function blocksFootWithObstacle(x,y,elevation,obstacle,base=0) {
   if(!obstacle || obstacle.broken) return false
-  const height=PROP_HEIGHT[obstacle.kind] ?? 2
+  const height=Number.isFinite(obstacle.height)?obstacle.height:(PROP_HEIGHT[obstacle.kind] ?? 2)
   if(elevation+FOOT_HEIGHT < base || elevation > base+height) return false
   const radius=FOOT_RADIUS+(Number.isFinite(obstacle.r)?obstacle.r:.3)
   const dx=x-obstacle.x,dy=y-obstacle.y

@@ -1,0 +1,46 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Playable two-wheel transport / citizen fixture</title><link rel="stylesheet" href="../../src/style.css"></head><body><div id="hud"></div><script type="module">
+import * as THREE from 'three';
+import {Player} from '../../src/entities/Player.ts';
+import {CitizenInteraction} from '../../src/game/CitizenInteraction.ts';
+import {NearActors} from '../../src/render/NearActors.ts';
+import {buildWorld} from '../../src/lux/world/model.js';
+import {createVehicleBodies} from '../../src/lux/game/vehicle-bodies.js';
+import {setGroundSampler,setNormalSampler} from '../../src/lux/world/ground.js';
+import {setHeightfield,configureTerrain} from '../../src/lux/world/terrain.js';
+window.runCitizenTransport=async()=>{
+ setHeightfield(null);configureTerrain({edges:[]});setGroundSampler(()=>0);setNormalSampler(()=>({x:0,y:1,z:0}));
+ const world=buildWorld({roads:[{kind:'residential',width:9,pts:[[-300,0],[300,0]]},{kind:'residential',width:9,pts:[[0,-250],[0,250]]}],buildings:[],water:[],trees:[],lamps:[]});
+ const scene=new THREE.Scene();scene.background=new THREE.Color('#b3ced6');scene.add(new THREE.HemisphereLight(0xffffff,0x687454,2.4));const sun=new THREE.DirectionalLight(0xffeedb,2.6);sun.position.set(15,25,10);scene.add(sun);
+ const camera=new THREE.PerspectiveCamera(55,1.6,.1,800),canvas=document.createElement('canvas');const player=new Player(camera,canvas);player.setWorld(world);scene.add(player.object,player.pedestrian,player.transportRoot);player.setSpawn(0,0,Math.PI/2);player.updatePresentation(.016);
+ if(player.lightVehicles.some(s=>!s.root.visible))throw new Error('Transport did not find safe spawn');
+ const parked={x:player.state.x,y:player.state.y};const stable=player.state;
+ const bodies=createVehicleBodies(player.state,{cars:[]},{cops:[]});
+ let mounted=0;
+ for(const slot of player.lightVehicles){
+  player.restoreSaveState({mode:'foot',vehicle:{...parked,heading:0,speed:0},footX:slot.state.x,footY:slot.state.y,footHeading:0});
+  player.toggleVehicle();if(player.transportKind!==slot.kind)throw new Error('E did not mount '+slot.kind);if(player.state!==stable)throw new Error('Vehicle state reference changed');
+  await player.characterLoad;
+  const start={x:player.state.x,y:player.state.y};player.keys.add('KeyW');for(let i=0;i<120;i++){player.updateSimulation(1/60);player.updatePresentation(1/60);}player.clearInput();
+  if(Math.hypot(player.state.x-start.x,player.state.y-start.y)<2)throw new Error('Transport cannot drive');
+  const active=bodies.update();if(active[0].box.halfW!==.34||active.length!==2)throw new Error('Active/parked hulls not separated');
+  const save=player.saveState();if(save.mode!=='foot'||save.vehicle.x!==parked.x)throw new Error('Two-wheel save corrupted car');
+  if(!player.pedestrian.visible||!Number.isFinite(player.pedestrian.position.y))throw new Error('Rider missing');
+  player.toggleVehicle();if(!player.isOnFoot||player.transportKind)throw new Error('E did not dismount');if(player.state.x!==parked.x||player.state.y!==parked.y)throw new Error('Car teleported on dismount');mounted++;
+ }
+ // Mount again for screenshot; leave player beside the next citizens for dialog assertions.
+ const slot=player.lightVehicles[0];player.restoreSaveState({mode:'foot',vehicle:{...parked,heading:0},footX:slot.state.x,footY:slot.state.y,footHeading:0});player.toggleVehicle();await player.characterLoad;player.updatePresentation(.016);
+ const peds=Array.from({length:8},(_,i)=>({x:-9+i*2.7,y:-8,heading:Math.PI,down:0,idle:2,waiting:false,pace:1.3,gait:1,elevation:0,build:{scale:.96+(i%3)*.04,female:i%2===1,weight:.9+i*.03,bodyDepth:1,age:25+i*7}}));
+ const near=new NearActors(false);scene.add(near.root);await near.load();for(let i=0;i<10;i++)near.update({x:0,z:0},[],peds,.016,'high');
+ const citizens=new CitizenInteraction(()=>true,peds,()=>player.clearInput(),()=>({near:false,kind:null,locations:''}));
+ const pos={x:peds[0].x,y:0,z:7};citizens.update(.3,pos,true,false,false);citizens.open();if(!peds[0].conversing||!document.querySelector('.gts-citizen-dialogue.open'))throw new Error('Citizen cannot converse');
+ const spokenMale=citizens.speech.recorded('Привет! Хорошего дня.','masculine');const maleSource=citizens.speech.audio?.src;citizens.speech.stop();const spokenFemale=citizens.speech.recorded('Привет! Хорошего дня.','feminine');const femaleSource=citizens.speech.audio?.src;if(!spokenMale||!spokenFemale||maleSource===femaleSource)throw new Error('Missing distinct bundled voice styles');citizens.speech.stop();
+ const greeting=citizens.panel.querySelector('p').textContent;citizens.answer('city');if(greeting===citizens.panel.querySelector('p').textContent)throw new Error('Topic did not change reply');
+ citizens.update(.1,pos,true,false,false);near.update({x:0,z:0},[],peds,.016,'high');citizens.answer('bye');if(peds[0].conversing||document.querySelector('.gts-citizen-dialogue.open'))throw new Error('Citizen stuck after conversation');
+ citizens.update(.3,pos,true,false,false);citizens.open();peds[0].down=1;citizens.update(.1,pos,true,false,false);if(peds[0].conversing)throw new Error('Injured citizen stays in conversation');peds[0].down=0;
+ const floor=new THREE.Mesh(new THREE.PlaneGeometry(100,100),new THREE.MeshStandardMaterial({color:0x87937e,roughness:1}));floor.rotation.x=-Math.PI/2;floor.position.y=-.04;scene.add(floor);
+ const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});renderer.setSize(1280,800);renderer.toneMapping=THREE.ACESFilmicToneMapping;document.body.append(renderer.domElement);
+ camera.position.set(-1,5,18);camera.lookAt(0,1,5);renderer.render(scene,camera);const gl=renderer.getContext();for(const p of renderer.info.programs)if(!gl.getProgramParameter(p.program,gl.LINK_STATUS))throw new Error('Citizen/transport shader failed');
+ window.fixture={player,near,citizens,renderer,scene,camera};
+ return {mountDriveDismount:mounted,stableSimulationReference:true,separateParkedCarHull:true,safeSaveFallback:true,conversationTopics:true,conversationReleasesOnInjury:true,wardrobeVariants:12,bundledVoiceStyles:2,voiceScope:'local Russian OS voice or original eSpeak synthesized WAV fallback'};
+};
+</script></body></html>

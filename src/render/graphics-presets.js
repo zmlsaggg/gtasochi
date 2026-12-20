@@ -2,7 +2,7 @@
 export const QUALITY_NAMES=['minimum','low','medium','high','maximum'];
 export const PRESETS={
  minimum:{base:'low',resolution:.62,distance:650,texture:256,shadows:false,details:false},
- low:{base:'low',resolution:.85,distance:1100,texture:512,shadows:false,details:true},
+ low:{base:'low',resolution:1,distance:1100,texture:512,shadows:false,details:true},
  medium:{base:'medium',resolution:1,distance:2200,texture:1024,shadows:true,details:true},
  high:{base:'high',resolution:1,distance:3600,texture:2048,shadows:true,details:true},
  maximum:{base:'high',resolution:1,distance:4200,texture:4096,shadows:true,details:true}

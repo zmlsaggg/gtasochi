@@ -44,13 +44,15 @@ export class ArchitectureKit {
     try{
       // Main vertical wall planes measured from the local GLB (source quantization: 1/512 m).
       const wallDimensions:Record<string,[number,number]>={luna:[12.1484375,8.740234375],castello:[10.28125,8.3203125],alba:[13.48828125,8.91015625],pineta:[10.44921875,7.66796875],duepini:[13.421875,8.470703125],rocca:[14.0703125,8.279296875]};
-      for(const name of ['luna','castello','alba','pineta','duepini','rocca']){
-        const model=await loader.loadAsync(base+name+'.glb');
+      const names=['luna','castello','alba','pineta','duepini','rocca'];
+      const models=await Promise.all(names.map(name=>loader.loadAsync(base+name+'.glb')));
+      for(const [index,name] of names.entries()){
+        const model=models[index];
         const high=model.scene.getObjectByName('high') as THREE.Mesh,low=model.scene.getObjectByName('low') as THREE.Mesh;
         if(!high?.isMesh||!low?.isMesh)throw new Error('Architecture LOD missing');
         high.geometry.computeBoundingBox();
         for(const mesh of [high,low]){for(const m of Array.isArray(mesh.material)?mesh.material:[mesh.material])m.dispose();}
-        if(this.disposed){high.geometry.dispose();low.geometry.dispose();return;}
+        if(this.disposed){high.geometry.dispose();low.geometry.dispose();continue;}
         this.templates.push({high:high.geometry,low:low.geometry,bounds:high.geometry.boundingBox!.clone(),wallWidth:wallDimensions[name][0],wallDepth:wallDimensions[name][1]});
       }
     }catch(error){this.dispose();throw error;}

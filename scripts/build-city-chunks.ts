@@ -19,6 +19,7 @@ type Feature = {
   geometry: Point3[];
   height?: number;
   width?: number;
+  roadOffset?:number;
   name?: string;
   tags?: Record<string, string>;
 };
@@ -48,8 +49,8 @@ for (const element of raw.elements) {
 }
 
 // Iterative Ramer-Douglas-Peucker simplification, split at every shared OSM node.
-// Render chunks retain full surveyed geometry; this compact line is physics-only.
-const GRAPH_TOLERANCE = 1.0;
+// Use the SAME canonical polyline for road chunks and physics; never cut a shortcut through a bend.
+const GRAPH_TOLERANCE = .2;
 function simplifyRoadPoints(ids: number[], points: Point3[]): MapPoint[] {
   if (points.length <= 2 || ids.length !== points.length) return points.map(toMap);
   const anchors = [0];
@@ -188,11 +189,13 @@ for (const element of raw.elements) {
       Number.isFinite(explicitWidth) ? explicitWidth : 0,
       lanes > 0 ? lanes * 3.1 : 0
     );
+    let renderPoints=points;
     if (drivable.has(tags.highway) || ["footway","path","steps","cycleway"].includes(tags.highway)) {
       const onewayTag = tags.oneway ?? "";
       const oneway = onewayTag === "yes" || onewayTag === "1" || onewayTag === "true" || onewayTag === "-1";
       const pts = simplifyRoadPoints(element.nodes ?? [], points);
       if (onewayTag === "-1") pts.reverse();
+      renderPoints=pts.map(([x,y])=>({x,z:-y}));
       city.roads.push({
         id: element.id, pts, kind: tags.highway, width,
         name: tags.name ?? null, oneway,
@@ -202,17 +205,19 @@ for (const element of raw.elements) {
         surface: tags.surface ?? null
       });
     }
-    for (let i = 0; i < points.length - 1; i++) {
-      const a = points[i], b = points[i + 1];
+    let wayDistance=0;
+    for (let i = 0; i < renderPoints.length - 1; i++) {
+      const a = renderPoints[i], b = renderPoints[i + 1];
       if (Math.hypot(a.x - b.x, a.z - b.z) < 0.3) continue;
       const pieces = splitAtChunkBorders(a, b);
       pieces.forEach((piece, part) => {
         put(piece.midpoint.x, piece.midpoint.z, {
           type: "road", id: `${element.id}:${i}:${part}`,
-          geometry: [piece.from, piece.to], width, name: tags.name, tags
+          geometry: [piece.from, piece.to], width, roadOffset:wayDistance+Math.hypot(piece.from.x-a.x,piece.from.z-a.z),name: tags.name, tags
         });
         roadCount++;
       });
+      wayDistance+=Math.hypot(a.x-b.x,a.z-b.z);
     }
     if (tags.highway === "steps") city.steps.push(mapPoints);
     continue;
