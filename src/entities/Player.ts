@@ -1,3 +1,4 @@
+import {CharacterFall} from "../render/CharacterFall";
 import {applyCombatPose,type CombatPoseState} from "../render/CombatPose";
 import * as THREE from "three";
 import { CharacterVisual } from "./CharacterVisual";
@@ -62,6 +63,16 @@ export class Player {
   private keys = new Set<string>();
   private sensitivity = 1;
   private disposed = false;
+  private fall=new CharacterFall();
+  dead=false;stamina=100;
+  onDamage:(amount:number,cause:string,direction:THREE.Vector3)=>void=()=>{};
+  die(direction=new THREE.Vector3(0,0,1)){
+    if(this.dead)return;this.dead=true;this.clearInput();
+    if(!this.onFoot){this.onFoot=true;this.footX=this.simulation.x;this.footY=this.simulation.y-2.2;this.footHeading=this.simulation.heading;this.loadCharacter();}
+    this.fall.start(this.footX,-this.footY,Math.PI/2+this.footHeading,direction);this.footCameraReady=false;
+  }
+  revive(){this.dead=false;this.fall.reset(this.pedestrian);}
+
   private vehicleAssetStarted = false;
   private combat:CombatPoseState={armed:false,aiming:false,reload:0,reloading:false};
   private baseFov=60;
@@ -92,7 +103,8 @@ export class Player {
   }
 
   private onKeyDown = (event: KeyboardEvent) => {
-    if(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement || document.querySelector('.gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open'))return;
+    if(this.dead)return;
+    if(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement || document.querySelector('.gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open,.gts-dialogue.open'))return;
     if (event.code === "KeyE" && !event.repeat) { this.toggleVehicle(); return; }
     if (event.code === "KeyC" && !event.repeat && this.onFoot) { this.footCameraDistance = this.footCameraDistance < 4 ? 5.2 : 3.2; this.footCameraReady = false; return; }
     if (event.code === "KeyC" && !event.repeat && !this.onFoot) {
@@ -295,6 +307,7 @@ export class Player {
   }
 
   private toggleVehicle() {
+    if(this.dead)return;
     if (!this.onFoot) {
       const h = this.simulation.heading, c = Math.cos(h), sn = Math.sin(h), x = this.simulation.x, y = this.simulation.y;
       const exits = [[x - c * 1.4 - sn * 2.1, y - sn * 1.4 + c * 2.1], [x - c * 1.4 + sn * 2.1, y - sn * 1.4 - c * 2.1], [x - c * 3.4, y - sn * 3.4]];
@@ -323,7 +336,11 @@ export class Player {
     window.dispatchEvent(new CustomEvent("gts-player-mode", { detail: { mode: this.onFoot ? "foot" : "vehicle" } }));
   }
 
+  get sprinting(){return this.onFoot&&!this.dead&&Math.hypot(this.footVX,this.footVY)>3.2;}
+
   get isOnFoot() { return this.onFoot; }
+
+  canStandAt(x:number,y:number){return this.canWalkStatic(x,y);}
 
   private canWalkStatic(x: number, y: number) {
     if (!this.world) return false;
@@ -355,7 +372,7 @@ export class Player {
 
   /** Keep moving traffic and police hulls from passing through a stationary foot player. */
   resolveMovingVehicleContacts() {
-    if (!this.onFoot || !this.world) return;
+    if (!this.onFoot || !this.world || this.dead) return;
     for (let pass = 0; pass < 2; pass++) {
       let moved = false;
       const elevation = groundAt(this.footX, this.footY);
@@ -363,6 +380,9 @@ export class Player {
         for (const vehicle of group()) {
           const contact = footVehicleContact(this.footX, this.footY, elevation, vehicle, groundAt);
           if (!contact) continue;
+          const source=vehicle.car??vehicle,velocity=Math.hypot(source.vx??source.ovx??0,source.vy??source.ovy??0,source.cruise??0);
+          if(velocity>2)this.onDamage(Math.max(0,(velocity-2)*7),'Наезд',new THREE.Vector3(-contact.nx,0,contact.ny));
+          if(this.dead)return;
           const correction = contact.depth + 0.025;
           const nextX = this.footX + contact.nx * correction;
           const nextY = this.footY + contact.ny * correction;
@@ -394,7 +414,7 @@ export class Player {
     dt=Math.max(0,Math.min(dt,.05));
     const forward=touchInput.y+Number(this.keys.has("KeyW")||this.keys.has("ArrowUp"))-Number(this.keys.has("KeyS")||this.keys.has("ArrowDown"));
     const side=touchInput.x+Number(this.keys.has("KeyD")||this.keys.has("ArrowRight"))-Number(this.keys.has("KeyA")||this.keys.has("ArrowLeft"));
-    const speed=this.keys.has("ShiftLeft")||this.keys.has("ShiftRight")||touchInput.handbrake?5:2.7;
+    const speed=this.stamina>5&&(this.keys.has("ShiftLeft")||this.keys.has("ShiftRight")||touchInput.handbrake)?5:2.7;
     const velocity=footVelocity(this.footVX,this.footVY,forward,side,this.footCameraYaw,speed,dt);
     this.footVX=velocity.x;this.footVY=velocity.y;
     const dx=this.footVX*dt,dy=this.footVY*dt;
@@ -515,6 +535,7 @@ export class Player {
   }
 
   setSpawn(x: number, threeZ: number, threeYaw: number) {
+    this.revive();
     this.onFoot = false; this.pedestrian.visible = false; this.object.visible = true;
     const mapY = -threeZ;
     delete this.simulation.suspensionState;delete this.simulation.wheelLoads;delete this.simulation.wheelOffsets;
@@ -536,6 +557,7 @@ export class Player {
   }
 
   restoreSaveState(value: any) {
+    this.revive();
     if (!value || !value.vehicle || ![value.vehicle.x,value.vehicle.y,value.vehicle.heading].every(Number.isFinite)) throw new Error("Позиция в сохранении некорректна.");
     const v=value.vehicle;
     delete this.simulation.suspensionState;delete this.simulation.wheelLoads;delete this.simulation.wheelOffsets;
@@ -583,8 +605,8 @@ export class Player {
   }
 
   updateSimulation(dt: number) {
-    if (!this.world) return;
-    const blocked=!!document.querySelector(".gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open");
+    if (!this.world || this.dead) return;
+    const blocked=!!document.querySelector(".gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open,.gts-dialogue.open");
     if(blocked)this.clearInput();
     if (this.onFoot) {
       // The parked car still has weight: exiting on a kerb must not freeze a bad support pose.
@@ -611,13 +633,20 @@ export class Player {
     const elapsed = Math.max(0, Math.min(dt, .05));
     const steps = Math.max(1, Math.ceil(elapsed / (1 / 120)));
     for (let i = 0; i < steps; i++) {
+      const fallSpeed=-(this.simulation.verticalVelocity??0),wasAirborne=this.simulation.airborne;
       stepSuspension(this.simulation, elapsed / steps);
+      if(wasAirborne&&!this.simulation.airborne&&fallSpeed>8)this.onDamage((fallSpeed-8)*6,'Падение',new THREE.Vector3(0,0,1));
       stepCar(this.simulation, input, elapsed / steps, this.world, scratch);
     }
   }
 
   updatePresentation(dt: number) {
     if (!this.world) return;
+    if(this.dead){
+      this.object.visible=true;this.pedestrian.visible=true;this.characterVisual.update(dt,0);
+      this.fall.update(this.pedestrian,dt,groundAt(this.footX,this.footY));Object.assign(this.position,{x:this.pedestrian.position.x,y:this.pedestrian.position.y,z:this.pedestrian.position.z});
+      this.camera.position.lerp(this.pedestrian.position.clone().add(new THREE.Vector3(3,3,4)),1-Math.exp(-dt*3));this.camera.lookAt(this.pedestrian.position);return;
+    }
     const fov=this.onFoot&&this.combat.aiming&&!this.phoneVisible?this.baseFov*.72:this.baseFov;
     this.camera.fov=THREE.MathUtils.lerp(this.camera.fov,fov,1-Math.exp(-dt*12));this.camera.updateProjectionMatrix();
     if (this.onFoot) {

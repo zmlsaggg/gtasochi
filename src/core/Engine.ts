@@ -1,3 +1,5 @@
+import {StoryMission} from "../game/StoryMission";
+import {createVitals,damageVitals,tickVitals} from "../lux/game/actor-health.js";
 import {PRESETS,chooseAutoQuality} from "../render/graphics-presets.js";
 import type {GraphicsQuality} from "../ui/GameMenu";
 import {ScreenSpaceRays} from "../render/ScreenSpaceRays";
@@ -67,6 +69,7 @@ export type GameHudState = WorldPosition & {
   roadName: string | null;
   gameHours: number;
   serviceStatus: string | null;
+  health?:number;armor?:number;stamina?:number;dead?:boolean;hurt?:number;
   cash: number;
   nearbyWallet: boolean;
   isOnFoot: boolean;
@@ -144,6 +147,8 @@ export class Engine {
   // Start in late golden hour; the full day/night cycle still advances during play.
   private gameHours = 17.25;
   private cash = 250;
+  private vitals=createVitals();
+  private story:StoryMission|null=null;
   private wallets: Array<{x:number;y:number;value:number;mesh:THREE.Mesh}> = [];
   private walletPickupRequested = false;
   private paidPeds = new WeakSet<object>();
@@ -174,6 +179,7 @@ export class Engine {
     this.weather=new Weather(this.scene);
     this.collisionDebug=new CollisionDebug(this.scene);
     this.player = new Player(this.camera, canvas);
+    this.player.onDamage=(amount,cause,direction)=>{if(damageVitals(this.vitals,amount,cause)&&this.vitals.dead)this.player.die(direction);};
     this.weapons = new WeaponSystem(this.scene, () => this.player.getWeaponPose(), (origin, direction, range, _kind, damage) => {
       return this.crowd?.shootRay ? this.crowd.shootRay(origin, direction, range, damage) : 0;
     });
@@ -304,6 +310,7 @@ export class Engine {
     await new Promise<void>(resolve => setTimeout(resolve, 0));
 
     progress(`Стартовый район открыт · ${count.toLocaleString("ru-RU")} объектов · соседние кварталы подгружаются в фоне`);
+    this.story=new StoryMission(this.scene,this.world,spawn,cash=>{this.cash+=cash;},(x,y)=>this.player.canStandAt(x,y));
     progress("WASD — ехать · Space — ручник · C — камера сверху · колесо — зум",98);
   }
 
@@ -376,11 +383,14 @@ export class Engine {
 
   pause() { if (!this.running) return; this.running = false; this.renderer.setAnimationLoop(null); this.player.clearInput(); }
 
-  saveState() { return { player: this.player.saveState(), cash: this.cash, gameHours: this.gameHours }; }
+  saveState() { return { player: this.player.saveState(), cash: this.cash, vitals:{health:this.vitals.dead?100:this.vitals.health,armor:this.vitals.armor,stamina:this.vitals.stamina}, story:this.story?.save(), gameHours: this.gameHours }; }
 
   restoreSaveState(value: any) {
     if (!value || typeof value !== "object") throw new Error("Сохранение повреждено.");
+    this.player.revive();this.vitals=createVitals();
     this.player.restoreSaveState(value.player);
+    this.story?.restore(value.story);
+    if(value.vitals){for(const key of ['health','armor','stamina'] as const){const n=value.vitals[key];if(Number.isFinite(n))this.vitals[key]=Math.max(key==='health'?1:0,Math.min(100,n));}}
     this.cash = Number.isFinite(value.cash) ? Math.max(0, value.cash) : this.cash;
     this.gameHours = Number.isFinite(value.gameHours) ? ((value.gameHours % 24) + 24) % 24 : this.gameHours;
   }
@@ -397,6 +407,7 @@ export class Engine {
     this.collisionDebug.dispose();
     this.waterPass.dispose();
     this.nearActors?.dispose();this.distantCrowd.dispose();
+    this.story?.dispose();
     this.screenRays.dispose();
     this.services?.dispose();this.serviceVehicles.dispose();this.groundDetails.dispose();this.aircraft.dispose();this.atmosphere.dispose();
     this.weather.dispose();
@@ -415,6 +426,9 @@ export class Engine {
     this.clockSeconds += dt;
 
     // 1. Player and vertical support use the shared road/terrain collision model.
+    tickVitals(this.vitals,dt,this.player.sprinting);
+    this.player.stamina=this.vitals.stamina;
+    const beforeSpeed=Math.hypot(this.player.state.vx??0,this.player.state.vy??0);
     this.player.updateSimulation(dt);
     const car = this.player.state;
     const eye = this.player.cameraEye;
@@ -476,15 +490,21 @@ export class Engine {
 
     // Busted is consumed here, just like the donor game's main loop. Keep the simulation object
     // stable so vehicle-body snapshots retain their player reference through a respawn.
-    if (this.police.state.busted && this.spawn) {
+    if (this.police.state.busted && this.spawn && !this.vitals.dead) {
       this.police.state.busted = false;
       this.player.setSpawn(this.spawn.x, -this.spawn.y, this.spawn.heading);
     }
 
+    const speedLoss=beforeSpeed-Math.hypot(car.vx??0,car.vy??0);
+    if(!this.player.isOnFoot&&speedLoss>7)this.player.onDamage((speedLoss-7)*3,'Столкновение',new THREE.Vector3(0,0,1));
+    if(car.inWater&&car.waterTime>3)this.player.onDamage(15,'Вода',new THREE.Vector3(0,0,1));
+    if(this.vitals.dead&&this.vitals.deathTime>5&&this.spawn){this.cash=Math.max(0,this.cash-100);this.vitals=createVitals();this.player.setSpawn(this.spawn.x,-this.spawn.y,this.spawn.heading);Object.assign(this.police.state,{stars:0,heat:0,cornered:0,busted:false,message:""});}
+    this.weapons.disabled=this.vitals.dead;
     // 5. Publish final transforms, then render the streamed city and instanced traffic/crowd.
     this.player.setCombatState(this.weapons.combatState);
     this.player.updatePresentation(dt);
     this.weapons.update(dt);
+    this.story?.update(dt,this.player.position,this.player.isOnFoot,this.vitals.dead,this.player.speedKmh);
     const playerPosition = this.player.position;
     TerrainBuilder.update(playerPosition.x, playerPosition.z);
     if(PRESETS[this.preset].details)this.groundDetails.update(playerPosition.x,playerPosition.z,this.world,this.constrainedDevice||this.quality==="low");
@@ -510,6 +530,7 @@ export class Engine {
       roadName: this.player.roadName,
       gameHours: this.gameHours,
       serviceStatus: latestService ? `${latestService.spec.label} · ${latestService.status === "arrived" ? "прибыла" : "в пути"}` : null,
+      health:this.vitals.health,armor:this.vitals.armor,stamina:this.vitals.stamina,dead:this.vitals.dead,hurt:this.vitals.hurt,
       cash: this.cash,
       nearbyWallet,
       isOnFoot: this.player.isOnFoot,

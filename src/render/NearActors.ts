@@ -1,3 +1,4 @@
+import {applyFallenLimbs} from "./CharacterFall";
 import * as THREE from 'three';
 import {groundNormalAt} from '../lux/world/ground.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
@@ -5,7 +6,7 @@ import {clone} from 'three/addons/utils/SkeletonUtils.js';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 import {nearVehicleModelIndex,supportsNearVehicleModel} from './near-vehicle-model.js';
 
-type Ped={x:number;y:number;heading:number;elevation?:number;down:number;idle:number;waiting:boolean;pace:number;gait:number;build:{scale:number;female?:boolean}};
+type Ped={x:number;y:number;heading:number;elevation?:number;down:number;rag?:any;idle:number;waiting:boolean;pace:number;gait:number;build:{scale:number;female?:boolean}};
 type TrafficCar={x:number;y:number;ox:number;oy:number;face:number;spin:number;elevation:number;police?:boolean;box?:{halfL:number;halfW:number}};
 type CrowdSlot={root:THREE.Group;mixer:THREE.AnimationMixer;actions:THREE.AnimationAction[];active:number;ped:number};
 type CarBatch={mesh:THREE.InstancedMesh;template:THREE.Matrix4};
@@ -125,7 +126,7 @@ export class NearActors {
     }
     for(let k=0;k<this.sirens.length;k++){const mesh=this.sirens[k];mesh.count=policeCount;mesh.instanceMatrix.needsUpdate=true;(mesh.material as THREE.MeshStandardMaterial).emissiveIntensity=Math.sin(this.clock*14+k*Math.PI)>0?4:.2;}
     for(let type=0;type<2;type++)for(const b of this.carBatches[type]){b.mesh.count=counts[type];b.mesh.instanceMatrix.needsUpdate=true;}
-    const nearby=peds.map((ped,i)=>({ped,i,d:distance(ped)})).filter(o=>o.ped.down<=0&&o.d<(this.currentPeds.has(o.i)?42:36)).sort((a,b)=>a.d-b.d).slice(0,quality==='medium'?Math.min(6,this.crowd.length):this.crowd.length);
+    const nearby=peds.map((ped,i)=>({ped,i,d:distance(ped)})).filter(o=>(o.ped.down<=0||o.ped.rag)&&o.d<(this.currentPeds.has(o.i)?42:36)).sort((a,b)=>a.d-b.d).slice(0,quality==='medium'?Math.min(6,this.crowd.length):this.crowd.length);
     const wanted=new Set(nearby.map(o=>o.i));
     for(const slot of this.crowd)if(!wanted.has(slot.ped)){slot.root.visible=false;slot.ped=-1;}
     for(const {ped,i} of nearby){
@@ -140,11 +141,13 @@ export class NearActors {
         }});
       }
       slot.ped=i;slot.root.visible=true;
-      slot.root.position.set(ped.x,ped.elevation??0,-ped.y);slot.root.rotation.y=ped.heading+Math.PI/2;slot.root.scale.setScalar(ped.build.scale);
+      slot.root.position.set(ped.x,ped.elevation??0,-ped.y);slot.root.rotation.set(0,ped.heading+Math.PI/2,0);slot.root.scale.setScalar(ped.build.scale);
       const speed=ped.idle>0||ped.waiting?0:ped.pace*ped.gait;
       const name=speed<.12?'Idle_Loop':speed>3.5?'Sprint_Loop':'Walk_Loop';const action=slot.actions.findIndex(a=>a.getClip().name===name);
       if(action>=0&&slot.active!==action){slot.actions[action].reset().play();if(slot.active>=0){slot.actions[action].fadeIn(.2);slot.actions[slot.active].fadeOut(.2);}slot.active=action;}
-      slot.mixer.update(Math.min(Math.max(dt,0),.05));people.add(i);
+      slot.mixer.update(Math.min(Math.max(dt,0),.05));
+      if(ped.rag){const r=ped.rag;slot.root.quaternion.set(r.qx,r.qy,r.qz,r.qw);slot.root.position.set(ped.x,(ped.elevation??0)+r.y,-ped.y).add(new THREE.Vector3(0,-.908*ped.build.scale,0).applyQuaternion(slot.root.quaternion));applyFallenLimbs(slot.root,r);}
+      people.add(i);
     }
     this.currentPeds=people;return {vehicles,people};
   }
