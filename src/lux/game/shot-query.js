@@ -15,8 +15,10 @@ export function rayCapsule(origin,direction,base,radius=.32,height=1.75,maxDista
 export function closestShotTarget(peds,origin,direction,range,heightAt){
  let target=null,distance=range;
  for(const ped of peds){
-  if(ped.down>0)continue;
-  const t=rayCapsule(origin,direction,{x:ped.x,y:heightAt(ped),z:-ped.y},.32,1.75*(ped.build?.scale??1),distance);
+  if(ped.dead)continue;
+  // Recovering victims remain damageable at ground level, not an upright invisible capsule.
+  const down=ped.down>0;
+  const t=rayCapsule(origin,direction,{x:ped.x,y:heightAt(ped),z:-ped.y},down?.24:.32,(down?.55:1.75)*(ped.build?.scale??1),distance);
   if(t!==null&&t<distance){target=ped;distance=t;}
  }
  return {target,distance};

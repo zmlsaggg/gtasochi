@@ -16,6 +16,9 @@ export class GtaHud {
   private clock=document.createElement("div");
   private street: HTMLElement;
   private money: HTMLElement;
+  private vitals=document.createElement("section");
+  private death=document.createElement("div");
+  private lastCash:number|null=null;
   private walletHint: HTMLElement;
   private mini: HTMLCanvasElement;
   private full: HTMLCanvasElement;
@@ -49,7 +52,9 @@ export class GtaHud {
     this.wantedMessage = root.querySelector("#wanted-message")!;
     this.clock.className="gts-game-clock";root.append(this.clock);
     this.street = root.querySelector("#street-name")!;
-    this.money = document.createElement("div"); this.money.className = "gts-money"; this.money.textContent = "$250"; root.append(this.money);
+    this.money = document.createElement("div"); this.money.className = "gts-money"; this.money.textContent = "250 РУБ."; root.append(this.money);
+    this.vitals.className='gts-vitals';this.vitals.innerHTML='<label>♥ ЗДОРОВЬЕ <output data-health>100</output><meter data-health-meter min="0" max="100" value="100"></meter></label><label>◈ БРОНЯ <output data-armor>0</output><meter data-armor-meter min="0" max="100" value="0"></meter></label><label>ϟ ВЫНОСЛИВОСТЬ <meter data-stamina-meter min="0" max="100" value="100"></meter></label>';root.append(this.vitals);
+    this.death.className='gts-death';this.death.innerHTML='<strong>ВЫ ПОГИБЛИ</strong><span>Возвращение к точке старта · лечение −100 РУБ.</span>';root.append(this.death);
     this.walletHint = document.createElement("div"); this.walletHint.className = "gts-wallet-hint"; this.walletHint.textContent = "F · ПОДОБРАТЬ КОШЕЛЁК"; root.append(this.walletHint);
 
     this.tutorial = document.createElement("aside");
@@ -254,7 +259,12 @@ export class GtaHud {
     else this.district.textContent = "ЦЕНТРАЛЬНЫЙ СОЧИ";
     this.coords.textContent = `${latitude.toFixed(4)}° N  ${longitude.toFixed(4)}° E`;
     this.speed.textContent = String(position.speedKmh);
-    this.money.textContent = `${Math.max(0, position.cash ?? 0).toLocaleString("ru-RU")}`;
+    const cash=Math.max(0,position.cash??0);this.money.textContent=`${cash.toLocaleString("ru-RU")} РУБ.`;
+    this.money.classList.toggle('changed',this.lastCash!==null&&cash!==this.lastCash);this.lastCash=cash;
+    for(const [name,value]of [['health',position.health??100],['armor',position.armor??0],['stamina',position.stamina??100]] as [string,number][]){const meter=this.vitals.querySelector<HTMLMeterElement>(`[data-${name}-meter]`);if(meter)meter.value=value;const label=this.vitals.querySelector(`[data-${name}]`);if(label)label.textContent=String(Math.ceil(value));}
+    this.vitals.classList.toggle('critical',(position.health??100)<30);this.death.classList.toggle('visible',!!position.dead);
+    this.vitals.style.boxShadow=`0 0 ${20*(position.hurt??0)}px #ff3434`;
+
     this.walletHint.textContent = position.nearbyWallet ? "F · PICK UP WALLET" : position.isOnFoot && position.nearVehicle ? "E · ENTER VEHICLE · DRAG MOUSE TO LOOK" : position.isOnFoot ? "WASD · WALK  /  SHIFT · RUN  /  DRAG MOUSE TO LOOK" : "E · EXIT VEHICLE";
     this.walletHint.classList.toggle("visible", !!position.nearbyWallet || !!position.isOnFoot);
     this.wanted.textContent = "★".repeat(position.stars) + "☆".repeat(5 - position.stars);

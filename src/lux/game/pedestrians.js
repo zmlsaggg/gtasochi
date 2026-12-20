@@ -1,3 +1,4 @@
+import {woundPedestrian} from "./actor-health.js";
 import {knockPedestrian} from './pedestrian-impact.js'
 import {closestShotTarget} from './shot-query.js'
 import {groundHeight, surfaceHeight,edgeSupportHeight} from '../world/terrain.js'
@@ -1192,14 +1193,8 @@ export async function createPedestrians(world, scene, signals, options = {}) {
     shootRay(origin,direction,range=120,damage=24) {
       const {target,distance}=closestShotTarget(peds,origin,direction,range,pedestrianHeight);
       if(!target)return {hits:0,distance:range};
-      target.health=(target.health??100)-damage;
-      target.flee=Math.max(target.flee,3);target.idle=0;
-      if(target.health<=0){
-        target.down=2.2;target.health=100;
-        target.flipX=direction.x*3.2;target.flipY=-direction.z*3.2;
-        target.hitBy={vx:direction.x*42,vy:-direction.z*42,speed:42};
-      }
-      return {hits:1,distance};
+      woundPedestrian(target,damage,direction);
+      return {hits:1,distance,point:{x:origin.x+direction.x*distance,y:origin.y+direction.y*distance,z:origin.z+direction.z*distance},dead:!!target.dead};
     },
     // Compatibility for legacy horizontal callers; the game uses the full 3D ray above.
     shoot(x,y,heading,range=120){
@@ -1310,12 +1305,12 @@ export async function createPedestrians(world, scene, signals, options = {}) {
             place(ped)
             ped.fox = clamp(wasX - ped.x, -6, 6)
             ped.foy = clamp(wasY - ped.y, -6, 6)
-            ped.fvx = 0; ped.fvy = 0; ped.flee = 0
+            ped.fvx = 0; ped.fvy = 0; ped.flee = ped.injured?8:0
             ped.x = wasX; ped.y = wasY
             ped.rag = null
             ped.down = 0
             ped.flipX = 0; ped.flipY = 0
-            ped.idle = 0.8 + rand() * 1.5     // a moment to gather themselves before walking on
+            ped.idle = ped.injured?0:0.8 + rand() * 1.5     // a moment to gather themselves before walking on
           } else {
             continue
           }

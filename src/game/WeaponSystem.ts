@@ -1,3 +1,4 @@
+import {ImpactEffects} from "../render/ImpactEffects";
 import * as THREE from "three";
 import { makeWeaponModel } from "../render/WeaponModels";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -10,11 +11,11 @@ const WEAPONS:WeaponDef[]=[
   {name:"Кулаки",kind:"melee",rate:.42,range:2.6,damage:12},
   {name:"Кастет",kind:"melee",rate:.34,range:2.8,damage:18},
   {name:"Бита",kind:"melee",rate:.72,range:3.8,damage:28},
-  {name:"Пистолет",kind:"firearm",rate:.28,range:95,damage:24,url:`${import.meta.env.BASE_URL}models/weapons/pistol.glb`},
-  {name:"ПП",kind:"firearm",rate:.095,range:110,damage:14,url:`${import.meta.env.BASE_URL}models/weapons/smg.glb`},
-  {name:"Автомат",kind:"firearm",rate:.11,range:145,damage:19,url:`${import.meta.env.BASE_URL}models/weapons/ak47.glb`},
-  {name:"Миниган",kind:"firearm",rate:.055,range:130,damage:11,url:`${import.meta.env.BASE_URL}models/weapons/machinegun.glb`},
-  {name:"Дробовик",kind:"firearm",rate:.68,range:48,damage:42,url:`${import.meta.env.BASE_URL}models/weapons/shotgun.glb`}
+  {name:"Пистолет",kind:"firearm",rate:.28,range:95,damage:34,url:`${import.meta.env.BASE_URL}models/weapons/pistol.glb`},
+  {name:"ПП",kind:"firearm",rate:.095,range:110,damage:22,url:`${import.meta.env.BASE_URL}models/weapons/smg.glb`},
+  {name:"Автомат",kind:"firearm",rate:.11,range:145,damage:45,url:`${import.meta.env.BASE_URL}models/weapons/ak47.glb`},
+  {name:"Миниган",kind:"firearm",rate:.055,range:130,damage:28,url:`${import.meta.env.BASE_URL}models/weapons/machinegun.glb`},
+  {name:"Дробовик",kind:"firearm",rate:.68,range:48,damage:112,url:`${import.meta.env.BASE_URL}models/weapons/shotgun.glb`}
 ];
 
 export type WeaponPose={actor:THREE.Object3D;origin:THREE.Vector3;direction:THREE.Vector3;onFoot:boolean;hand?:THREE.Object3D;aimOrigin?:THREE.Vector3;aimDirection?:THREE.Vector3};
@@ -24,6 +25,8 @@ type ShotHandler=(origin:THREE.Vector3,direction:THREE.Vector3,range:number,kind
 
 export class WeaponSystem {
   private scene:THREE.Scene;
+  private effects:ImpactEffects;
+  disabled=false;
   private getPose:()=>WeaponPose;
   private mount:THREE.Group;
   private wheel:HTMLElement;
@@ -57,7 +60,7 @@ export class WeaponSystem {
   private soundPlayers=new Map<number,HTMLAudioElement>();
 
   constructor(scene:THREE.Scene,getPose:()=>WeaponPose,onShot:ShotHandler){
-    this.scene=scene;this.getPose=getPose;this.onShot=onShot;
+    this.scene=scene;this.effects=new ImpactEffects(scene);this.getPose=getPose;this.onShot=onShot;
     this.mount=new THREE.Group();scene.add(this.mount);
     this.flash=new THREE.PointLight(0xffc46a,0,8,2);this.flash.position.set(0,.1,1.1);this.mount.add(this.flash);
     this.wheel=document.createElement("div");this.wheel.className="gts-weapon-wheel";
@@ -153,20 +156,20 @@ export class WeaponSystem {
   }
 
   private onKey=(event:KeyboardEvent)=>{
-    if(event.repeat||document.querySelector(".gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open")||event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement||event.target instanceof HTMLSelectElement)return;
+    if(event.repeat||document.querySelector(".gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open,.gts-dialogue.open")||event.target instanceof HTMLInputElement||event.target instanceof HTMLTextAreaElement||event.target instanceof HTMLSelectElement)return;
     if(event.code==="KeyT"){this.reload();return;}
     const match=/^Digit([1-8])$/.exec(event.code);
     if(match)this.select(Number(match[1])-1);
   };
 
   private onWheel=(event:WheelEvent)=>{
-    if(event.target instanceof HTMLInputElement||event.target instanceof HTMLSelectElement||document.querySelector(".gts-menu.open")||document.querySelector(".gts-radio.open")||document.querySelector(".gts-phone.open")||document.querySelector(".gts-map-panel.open"))return;
+    if(event.target instanceof HTMLInputElement||event.target instanceof HTMLSelectElement||document.querySelector(".gts-menu.open")||document.querySelector(".gts-radio.open,.gts-dialogue.open")||document.querySelector(".gts-phone.open")||document.querySelector(".gts-map-panel.open"))return;
     event.preventDefault();this.select(this.selected+(event.deltaY>0?1:-1));
   };
 
   private onMouse=(event:MouseEvent)=>{
     if(event.button===2){if(this.getPose().onFoot)this.mouseAiming=true;return;}
-    if(event.button!==0||!this.getPose().onFoot||document.querySelector(".gts-menu.open")||document.querySelector(".gts-phone.open")||document.querySelector(".gts-map-panel.open")||document.querySelector(".gts-radio.open"))return;
+    if(event.button!==0||!this.getPose().onFoot||document.querySelector(".gts-menu.open")||document.querySelector(".gts-phone.open")||document.querySelector(".gts-map-panel.open")||document.querySelector(".gts-radio.open,.gts-dialogue.open"))return;
     this.held=true;this.fire();
   };
   private releaseFire=(event?:Event)=>{if(event instanceof MouseEvent&&event.button===2)this.mouseAiming=false;else this.held=false;if(!event||event.type==="blur"){this.aiming=false;this.mouseAiming=false;}};
@@ -191,6 +194,7 @@ export class WeaponSystem {
     }catch{}
   }
   private fire(){
+    if(this.disabled)return;
     if(this.cooldown>0)return;
     const pose=this.syncPose();
     if(!pose.onFoot)return;
@@ -208,7 +212,7 @@ export class WeaponSystem {
       if(!(object instanceof THREE.Mesh))return;
       let actor=false;
       for(let parent:THREE.Object3D|null=object;parent;parent=parent.parent){
-        if(parent===pose.actor||parent===this.mount)return;
+        if(parent===pose.actor||parent===this.mount||parent.userData.ignoreShots)return;
         if(parent.userData.shotActor)actor=true;
       }
       targets.push(object);if(!actor)blockers.push(object);
@@ -268,12 +272,14 @@ export class WeaponSystem {
   }
 
   update(dt:number){
+    this.effects.update(dt);
+    if(this.disabled){this.held=false;this.mount.visible=false;this.reticle.style.display="none";this.bullets=[];return;}
     const pose=this.syncPose();
     const mag=this.magazines.get(this.selected);if(mag)tickMagazine(mag,this.selected,dt);
     this.cooldown=Math.max(0,this.cooldown-dt);this.flash.intensity=Math.max(0,this.flash.intensity-dt*30);
     this.aiming=this.mouseAiming||touchInput.aim;
     const touch=consumeTouchWeaponInput(touchInput,pose.onFoot);
-    const blocked=!!document.querySelector(".gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open");
+    const blocked=!!document.querySelector(".gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open,.gts-dialogue.open");
     if(touch.selectDelta&&!blocked)this.select(this.selected+touch.selectDelta);
     this.recoil*=Math.exp(-Math.max(0,dt)*18);this.hitTime=Math.max(0,this.hitTime-dt);
     this.reticle.style.display=pose.onFoot&&!blocked?"block":"none";this.reticle.style.color=this.hitTime>0?"#ffab78":"white";
@@ -291,7 +297,7 @@ export class WeaponSystem {
     if(!this.bullets.length)return;
     const pose=this.getPose(),blockers:THREE.Object3D[]=[];
     this.scene.updateMatrixWorld(true);
-    this.scene.traverseVisible(o=>{if(!(o instanceof THREE.Mesh))return;for(let p:THREE.Object3D|null=o;p;p=p.parent)if(p===pose.actor||p===this.mount||p.userData.shotActor)return;blockers.push(o);});
+    this.scene.traverseVisible(o=>{if(!(o instanceof THREE.Mesh))return;for(let p:THREE.Object3D|null=o;p;p=p.parent)if(p===pose.actor||p===this.mount||p.userData.shotActor||p.userData.ignoreShots)return;blockers.push(o);});
     for(const bullet of this.bullets){
       const from=new THREE.Vector3(bullet.position.x,bullet.position.y,bullet.position.z);
       advanceBullet(bullet,dt,(p:any,d:any,reach:number)=>{
@@ -301,7 +307,8 @@ export class WeaponSystem {
         const limit=Math.min(reach,wall?.distance??reach);
         const result=this.onShot(origin,direction,limit,'firearm',bullet.damage);
         const hits=typeof result==='number'?result:result.hits;
-        if(hits){this.hitTime=.13;return {distance:typeof result==='number'?limit:result.distance};}
+        if(hits){this.hitTime=.13;const distance=typeof result==='number'?limit:result.distance;this.effects.blood(origin.clone().addScaledVector(direction,distance),direction);return {distance};}
+        if(wall)this.effects.wall(wall);
         return wall?{distance:wall.distance}:null;
       });
       const end=new THREE.Vector3(bullet.position.x,bullet.position.y,bullet.position.z);
@@ -321,6 +328,7 @@ export class WeaponSystem {
   }
 
   destroy(){
+    this.effects.dispose();
     this.disposed=true;
     if(this.wheelTimer)clearTimeout(this.wheelTimer);
     for(const player of this.soundPlayers.values())player.pause();

@@ -1,6 +1,6 @@
 export type ControlAction =
   | "forward" | "backward" | "left" | "right" | "handbrake"
-  | "sprint" | "pickup" | "enterExit" | "camera" | "map" | "phone" | "radio";
+  | "interact" | "sprint" | "pickup" | "enterExit" | "camera" | "map" | "phone" | "radio";
 
 const STORAGE_KEY = "gts-controls-v1";
 const ACTIONS: Array<{ id: ControlAction; label: string; defaultCode: string }> = [
@@ -11,6 +11,7 @@ const ACTIONS: Array<{ id: ControlAction; label: string; defaultCode: string }> 
   { id: "handbrake", label: "РУЧНОЙ ТОРМОЗ", defaultCode: "Space" },
   { id: "sprint", label: "БЕГ ПЕШКОМ", defaultCode: "ShiftLeft" },
   { id: "enterExit", label: "ВОЙТИ / ВЫЙТИ ИЗ АВТО", defaultCode: "KeyE" },
+  { id: "interact", label: "РАЗГОВОР / ЗАДАНИЕ", defaultCode: "KeyJ" },
   { id: "pickup", label: "ПОДОБРАТЬ КОШЕЛЁК", defaultCode: "KeyF" },
   { id: "camera", label: "СМЕНИТЬ КАМЕРУ", defaultCode: "KeyC" },
   { id: "map", label: "КАРТА ГОРОДА", defaultCode: "KeyM" },
@@ -21,7 +22,7 @@ const ACTIONS: Array<{ id: ControlAction; label: string; defaultCode: string }> 
 const GAME_CODES: Record<ControlAction, string> = {
   forward: "KeyW", backward: "KeyS", left: "KeyA", right: "KeyD",
   handbrake: "Space", sprint: "ShiftLeft", enterExit: "KeyE", pickup: "KeyF",
-  camera: "KeyC", map: "KeyM", phone: "KeyP", radio: "KeyR"
+  interact:"KeyJ", camera: "KeyC", map: "KeyM", phone: "KeyP", radio: "KeyR"
 };
 const RESERVED = new Set(["Escape", "Tab", "F5", "F11", "MetaLeft", "MetaRight"]);
 type Bindings = Record<ControlAction, string>;
