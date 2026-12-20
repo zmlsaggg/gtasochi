@@ -8,7 +8,19 @@ window.runInteriorDoors=async()=>{
  await installVehicleAsset(player.object,()=>false);const rig=player.object.userData.doorRig;if(!rig||rig.doors.size!==2)throw new Error('Whole front doors not recovered');
  const before=new THREE.Vector3();const glass=[];for(const d of rig.doors.values())d.traverse(m=>{if(m.isMesh&&m.material.name.includes('glass'))glass.push(m);});if(glass.length<2)throw new Error('Door windows did not follow panels');
  player.updatePresentation(.016);const first=rig.doors.get('FL');first.updateMatrixWorld(true);first.children[0].getWorldPosition(before);rig.set(1);first.updateMatrixWorld(true);if(Math.abs(first.rotation.y)<1)throw new Error('Door pivot not opening');rig.set(0);
- player.requestVehicle();for(let i=0;i<10;i++)player.updateSimulation(.05);if(!player.isOnFoot||!player.doorTransition)throw new Error('Timed exit did not commit');for(let i=0;i<20;i++)player.updateSimulation(.05);if(player.doorTransition||Math.abs(first.rotation.y)>.001)throw new Error('Door/input lock stuck after exit');
+ player.requestVehicle();await player.characterLoad;
+ for(let i=0;i<10;i++){player.updateSimulation(.05);player.updatePresentation(.05);}
+ if(!player.pedestrian.visible||!player.characterVisual.ready||player.isOnFoot)throw new Error('Character must be visible leaving seat before mode commit');
+ const midExit=player.pedestrian.position.clone();
+ const overlay=document.createElement('div');overlay.className='gts-phone open';document.body.append(overlay);
+ for(let i=0;i<24;i++){player.updateSimulation(.05);player.updatePresentation(.05);}overlay.remove();
+ if(!player.isOnFoot||player.doorTransition||Math.abs(first.rotation.y)>.001)throw new Error('Overlay left exit/doors stuck');
+ if(midExit.distanceTo(player.pedestrian.position)<.3)throw new Error('Character did not move out of seat');
+ if(Math.abs(player.state.elevation)>.08||Math.abs(player.state.speed)>.01)throw new Error('Transfer froze car above ground or left propulsion');
+ player.requestVehicle();for(let i=0;i<34;i++){player.updateSimulation(.05);player.updatePresentation(.05);}
+ if(player.isOnFoot||player.doorTransition||Math.abs(first.rotation.y)>.001)throw new Error('Animated entry did not close/restore driving');
+ const canWalk=player.canWalk;player.canWalk=()=>false;player.requestVehicle();player.canWalk=canWalk;
+ if(player.doorTransition||Math.abs(first.rotation.y)>.001)throw new Error('Blocked exit opened doors without a safe destination');
  const building={id:'fixture-residential-44',height:12,tags:{building:'apartments'},pts:[{x:8,z:8},{x:28,z:8},{x:28,z:28},{x:8,z:28}]};
  const interiors=new BuildingInteriors(scene,player,()=>[building]);player.restoreSaveState({mode:'foot',vehicle:{x:0,y:0,heading:0},footX:18,footY:-6.75,footHeading:0});player.updatePresentation(.016);const outside=player.saveState();interiors.update(.6);if(!interiors.nearest)throw new Error('No mapped entrance');if(!interiors.use())throw new Error('Cannot open mapped entrance');for(let i=0;i<12;i++)interiors.update(.05);if(!interiors.active||!player.isInside||player.pedestrian.parent!==interiors.scene)throw new Error('Portal did not enter');await player.characterLoad;
  let room=interiors.currentFloor;const numbered=room.doors.filter(d=>d.unit);if(numbered.length!==4||new Set(numbered.map(d=>d.id)).size!==4)throw new Error('Numbered apartments missing');
@@ -27,7 +39,8 @@ window.runInteriorDoors=async()=>{
  // Re-enter deterministically and leave live for screenshot.
  interiors.update(.6);interiors.use();for(let i=0;i<12;i++)interiors.update(.05);room=interiors.currentFloor;if(firstPlan!==JSON.stringify(room.building)+':'+room.floor)throw new Error('Building seed changed');room.furnish(101);room.toggle(room.doors.find(d=>d.unit===101));for(let i=0;i<30;i++)room.update(.05);await room.residentReady;room.update(.1);window.showApartment();
  window.showSleepingResident=()=>{camera.position.set(-9.6,2,9.55);camera.lookAt(-11.6,.9,8.4);renderer.render(interiors.scene,camera);};
+ window.showVehicleTransfer=()=>{interiors.leave();player.setSpawn(0,0,Math.PI/2);player.requestVehicle();for(let i=0;i<13;i++){player.updateSimulation(.05);player.updatePresentation(.05);}camera.position.set(-4,2.2,4);camera.lookAt(0,1,0);renderer.render(scene,camera);};
  window.interiorFixture={interiors,room,player,renderer,scene,camera};
- return {wholeFrontDoorRigs:2,doorGlassMeshes:glass.length,timedVehicleExit:true,numberedApartments:4,closedDoorBlocks:true,openDoorPassage:true,saveNormalisedOutside:true,portalRoundTrip:true,deterministicFloor:true,selectableFloors:3,sleepingResident,tvResident:true};
+ return {wholeFrontDoorRigs:2,doorGlassMeshes:glass.length,timedVehicleExit:true,visibleExitMotion:true,overlayCannotFreezeDoors:true,blockedExitSafe:true,animatedEntryClosesDoors:true,numberedApartments:4,closedDoorBlocks:true,openDoorPassage:true,saveNormalisedOutside:true,portalRoundTrip:true,deterministicFloor:true,selectableFloors:3,sleepingResident,tvResident:true};
 };
 </script></body></html>

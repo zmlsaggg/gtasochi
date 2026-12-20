@@ -5,10 +5,11 @@ export function isConstrainedDeviceProfile({
   hardwareConcurrency=0,
   deviceMemory=0
 }={}) {
-  return (Number.isFinite(viewportWidth)&&viewportWidth<=760) ||
-    !!coarsePointer ||
-    (Number.isFinite(hardwareConcurrency)&&hardwareConcurrency>0&&hardwareConcurrency<=4) ||
-    (Number.isFinite(deviceMemory)&&deviceMemory>0&&deviceMemory<=4)
+  // Viewport size controls UI, not the power of a desktop GPU. Browser RAM is bucketed.
+  void viewportWidth;
+  return !!coarsePointer ||
+    (Number.isFinite(hardwareConcurrency)&&hardwareConcurrency>0&&hardwareConcurrency<=2&&
+     Number.isFinite(deviceMemory)&&deviceMemory>0&&deviceMemory<=2)
 }
 
 export function isConstrainedDevice() {

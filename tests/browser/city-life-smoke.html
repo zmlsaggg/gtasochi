@@ -15,7 +15,7 @@ window.runCityLife=async()=>{
  setHeightfield(null);
  const world=buildWorld({roads:[{kind:'residential',pts:[[-400,0],[400,0]],width:8}],buildings:[{pts:[[12,12],[30,12],[30,25],[12,25]],h:8}],water:[],trees:[],lamps:[],green:[]});
  const scene=new THREE.Scene(),renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});renderer.setSize(1100,700);document.body.append(renderer.domElement);renderer.toneMapping=THREE.ACESFilmicToneMapping;
- const atmosphere=new Atmosphere(scene);await new THREE.TextureLoader().loadAsync('/textures/sky/royal-esplanade.jpg');
+ const atmosphere=new Atmosphere(scene);
  const camera=new THREE.PerspectiveCamera(55,1100/700,.1,6000);camera.position.set(17,15,23);camera.lookAt(0,1,0);
  atmosphere.update(12,camera.position,new THREE.Vector3());const day=atmosphere.sun.intensity;atmosphere.update(0,camera.position,new THREE.Vector3());if(atmosphere.sun.intensity>=day||atmosphere.moon.intensity<.5)throw new Error('Day/night lighting failed');atmosphere.update(12,camera.position,new THREE.Vector3());
  const fleet=new ServiceVehicles();await fleet.load();
@@ -30,6 +30,7 @@ window.runCityLife=async()=>{
  const plane=new SkyAircraft();scene.add(plane.root);plane.update(50,new THREE.Vector3());if(!plane.root.visible)throw new Error('Aircraft schedule failed');plane.update(100,new THREE.Vector3());if(plane.root.visible)throw new Error('Aircraft should be occasional');
  const hud=new GtaHud(document.querySelector('#hud'),()=>({ok:true,message:''}));hud.setWorld(world.edges);hud.setMapProvider(()=>({buildings:[{pts:[{x:12,z:-12},{x:30,z:-12},{x:30,z:-25}],kind:'mall'}],pois:[{id:1,x:20,y:20,kind:'mall',name:'Mapped mall'},{id:2,x:70,y:20,kind:'clothes',name:'Mapped clothing'}]}));hud.update({x:0,y:0,z:0,speedKmh:0,stars:0,message:'',drifting:false,roadName:null,gameHours:12,serviceStatus:null,cash:250,cars:90,peds:40});if(document.querySelector('#population,.brand'))throw new Error('Debug counts/brand visible in gameplay');
  renderer.render(scene,camera);const gl=renderer.getContext();for(const p of renderer.info.programs)if(!gl.getProgramParameter(p.program,gl.LINK_STATUS))throw new Error('City life shader failed');
- return {taxiCallMs:callMs,queuedTaxiRoute:true,serviceModels:3,vehicleImpactRagdoll:true,noSidewaysTeleport:true,hiddenPedHeightRefreshed:true,dayNightLighting:true,skyPhoto:atmosphere.uniforms.photoReady.value===1,grassInstances:blades,rockInstances:rocks,localMapPOIs:true,aircraftSchedule:true,errors:[]};
+ window.showSky=(hour=12)=>{camera.position.set(0,25,0);camera.lookAt(0,27,6);atmosphere.update(hour,camera.position,new THREE.Vector3());renderer.render(scene,camera);};
+ return {taxiCallMs:callMs,queuedTaxiRoute:true,serviceModels:3,vehicleImpactRagdoll:true,noSidewaysTeleport:true,hiddenPedHeightRefreshed:true,dayNightLighting:true,skyOnlyRadiance:!atmosphere.uniforms.photo,grassInstances:blades,rockInstances:rocks,localMapPOIs:true,aircraftSchedule:true,errors:[]};
 };
 </script></body></html>

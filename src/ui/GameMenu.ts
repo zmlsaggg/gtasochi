@@ -67,6 +67,7 @@ export class GameMenu {
                 <button type="button" data-auto-quality>АВТО</button>
               </div>
             </div>
+            <p class="gts-auto-note">АВТО: предварительная оценка устройства. GPU проверяется после Start, затем — реальное время кадров. Четыре потока CPU не означают слабую видеокарту.</p>
             <label class="gts-setting-row gts-range-row">
               <span>ЧУВСТВИТЕЛЬНОСТЬ КАМЕРЫ</span><output data-sensitivity-value>1.00×</output>
               <input data-sensitivity type="range" min=".5" max="2" step=".05">

@@ -28,6 +28,8 @@ export class PauseMenu {
     audio: AudioLevels;
     autoQuality?:()=>Quality;
     quality: Quality;
+    onAppearance?:(kind:'outfit'|'hair')=>string;
+    appearanceLabel?:string;
     rayTracing: boolean;
   }) {
     this.onResume = options.onResume;
@@ -59,7 +61,12 @@ export class PauseMenu {
             <button type="button" data-quality-option="medium">СРЕДНЕ</button>
             <button type="button" data-quality-option="high">ВЫСОКО</button><button type="button" data-quality-option="maximum">МАКСИМАЛЬНАЯ</button><button type="button" data-auto-quality>АВТО</button>
           </div></div>
+          <p data-auto-report style="font:12px/1.5 sans-serif;overflow-wrap:anywhere">Авто: оценка GPU после Start и проверка реальных кадров в игре.</p>
           <label class="gts-setting-toggle"><span>ЭКРАННАЯ ТРАССИРОВКА · SSR</span><input data-rays type="checkbox"><span class="gts-switch-track"></span></label>
+        </section>
+        <section class="gts-pause-section">
+          <h3>ВНЕШНОСТЬ ГЕРОЯ</h3>
+          <p data-appearance-label></p><button type="button" data-outfit>СМЕНИТЬ ОДЕЖДУ</button> <button type="button" data-hair>СМЕНИТЬ ПРИЧЁСКУ</button>
         </section>
         <section class="gts-pause-section">
           <h3>УПРАВЛЕНИЕ</h3>
@@ -95,6 +102,7 @@ export class PauseMenu {
         rays.checked=this.quality==="maximum";
         this.root.querySelectorAll("[data-quality-option]").forEach(option =>
           option.classList.toggle("is-active", (option as HTMLButtonElement).dataset.qualityOption === this.quality));
+        this.root.querySelector('[data-auto-report]')!.textContent='Ручной режим — автоматические изменения отключены.';
         this.onGraphics(this.quality, rays.checked);
       });
     });
@@ -103,9 +111,18 @@ export class PauseMenu {
       this.root.querySelectorAll<HTMLButtonElement>('[data-quality-option]').forEach(b=>b.classList.toggle('is-active',b.dataset.qualityOption===this.quality));
       this.onGraphics(this.quality,false,true);
     });
-    rays.addEventListener("change", () => this.onGraphics(this.quality, rays.checked));
+    rays.addEventListener("change", () => {this.root.querySelector('[data-auto-report]')!.textContent='Ручной режим — автоматические изменения отключены.';this.onGraphics(this.quality, rays.checked);});
     renderKeyBindings(this.root.querySelector<HTMLElement>("[data-keybindings]")!);
+    const appearance=this.root.querySelector<HTMLElement>('[data-appearance-label]')!;appearance.textContent=options.appearanceLabel??'';
+    for(const kind of ['outfit','hair'] as const){const button=this.root.querySelector<HTMLButtonElement>(`[data-${kind}]`)!;button.disabled=!options.onAppearance;button.onclick=()=>{appearance.textContent=options.onAppearance?.(kind)??'';};}
     this.renderSlots();
+  }
+
+  showAutoReport(report:{quality:Quality;reason:string;gpu:string}){
+    this.quality=report.quality;
+    this.root.querySelectorAll<HTMLButtonElement>('[data-quality-option]').forEach(b=>b.classList.toggle('is-active',b.dataset.qualityOption===report.quality));
+    this.root.querySelector('[data-auto-report]')!.textContent=`АВТО · ${report.quality} · ${report.reason}
+GPU: ${report.gpu||'скрыт браузером'}`;
   }
 
   private renderSlots() {

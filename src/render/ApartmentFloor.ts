@@ -97,7 +97,7 @@ export class ApartmentFloor {
   const side=unit%2===1?-1:1,row=Math.floor((unit%100-1)/2),z0=4+row*6;
   if(plan.resident==='sleep'){this.actor.position.set(side*11.6,.72,z0+5.25);this.actor.rotation.set(-Math.PI/2,0,side<0?.08:-.08);}
   else{this.actor.position.set(side*4.8,-.48,z0+4.7);this.actor.rotation.y=Math.PI;}
-  this.root.add(this.actor);const actor=this.actor,visual=new CharacterVisual(actor,plan.female?'crowd-female.glb':'crowd-male.glb');this.visual=visual;
+  this.root.add(this.actor);const actor=this.actor,visual=new CharacterVisual(actor,plan.female?'crowd-female.glb':'crowd-male.glb',{...citizenProfile(unit,plan.female),headwear:'none',glasses:false});this.visual=visual;
   this.residentReady=visual.load().then(()=>{if(this.disposed||this.actor!==actor)visual.dispose();else{addCitizenAccessories(actor);updateCitizenAccessories(actor,{...citizenProfile(unit,plan.female),headwear:'none',glasses:false});}}).catch(()=>{actor.visible=false;});
  }
  toggle(door:InteriorDoor){if(door.unit)this.furnish(door.unit);door.target=Math.abs(door.target-door.base)>.5?door.base:door.base+(door.pivot.userData.openSign??1)*1.35;}

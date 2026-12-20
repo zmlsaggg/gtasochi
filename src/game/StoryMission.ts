@@ -1,3 +1,4 @@
+import {STORY_APPEARANCE} from './appearance-profile.js';
 import {getActionKeyLabel} from "../ui/KeyboardBindings";
 import {solveArm} from "../render/CombatPose";
 import * as THREE from 'three';
@@ -7,7 +8,7 @@ import {groundAt} from '../lux/world/ground.js';
 export class StoryMission {
  readonly ready:Promise<void>;
  private stage=0;private dialogue=false;private line=0;private clock=0;
- private contact=new THREE.Group();private visual=new CharacterVisual(this.contact);
+ private contact=new THREE.Group();private visual=new CharacterVisual(this.contact,"Superhero_Male_FullBody.gltf",STORY_APPEARANCE);
  private marker=new THREE.Mesh(new THREE.TorusGeometry(1.3,.055,5,32),new THREE.MeshBasicMaterial({color:0x6ee7f7,transparent:true,opacity:.85,depthWrite:false}));
  private panel=document.createElement('aside');private speech=document.createElement('section');
  private target:{x:number;y:number};private origin:{x:number;y:number};private disposed=false;

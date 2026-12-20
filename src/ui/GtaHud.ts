@@ -77,7 +77,7 @@ export class GtaHud {
 
     this.mapPanel = document.createElement("section");
     this.mapPanel.className = "gts-map-panel";
-    this.mapPanel.innerHTML = '<header>СОЧИ <span>КАРТА ГОРОДА · M — ЗАКРЫТЬ</span></header><canvas class="gts-full-map" width="1200" height="900"></canvas><p class="gts-map-legend">♫ Клуб · ♧ Одежда · S Продукты · M ТЦ · A Автосалон · ● Кафе<br>Показаны реальные объекты загруженных кварталов</p>';
+    this.mapPanel.innerHTML = '<header>СОЧИ <span>КАРТА ГОРОДА · M — ЗАКРЫТЬ</span></header><label>Объекты: <select data-poi-filter aria-label="Фильтр объектов карты"><option value="all">Все</option><option value="clothes">Магазины одежды</option><option value="barber">Парикмахерские</option></select></label><canvas class="gts-full-map" width="1200" height="900"></canvas><p class="gts-map-legend">♫ Клуб · ♧ Одежда · ✂ Парикмахерская · S Продукты · M ТЦ · A Автосалон · ● Кафе<br>Одежда и парикмахерские — OSM по городу; остальные — загруженные кварталы</p>';
     root.append(this.mapPanel);
     this.full = this.mapPanel.querySelector("canvas")!;
 
@@ -227,7 +227,9 @@ export class GtaHud {
     const scale=Math.min((w-pad*2)/bw,(h-pad*2)/bh);
     const ox=(w-bw*scale)/2-this.bounds.minX*scale,oy=(h-bh*scale)/2+this.bounds.maxY*scale;
     const x=ox+position.x*scale,y=oy+position.z*scale;
-    if(full)for(const poi of this.mapProvider().pois){const style=POI_STYLES[poi.kind as keyof typeof POI_STYLES];if(!style)continue;ctx.fillStyle=style.color;ctx.beginPath();ctx.arc(ox+poi.x*scale,oy-poi.y*scale,5,0,Math.PI*2);ctx.fill();}
+    if(full){const filter=this.mapPanel.querySelector<HTMLSelectElement>('[data-poi-filter]')?.value??'all';
+      for(const poi of this.mapProvider().pois){if(filter!=='all'&&poi.kind!==filter)continue;const style=POI_STYLES[poi.kind as keyof typeof POI_STYLES];if(!style)continue;const px=ox+poi.x*scale,py=oy-poi.y*scale;ctx.fillStyle=style.color;ctx.beginPath();ctx.arc(px,py,7,0,Math.PI*2);ctx.fill();ctx.fillStyle='#142027';ctx.font='bold 10px sans-serif';ctx.textAlign='center';ctx.fillText(style.symbol,px,py+3);}
+    }
     ctx.fillStyle="#f5d16e";ctx.beginPath();ctx.arc(x,y,full?8:5,0,Math.PI*2);ctx.fill();
     ctx.strokeStyle="#fff";ctx.lineWidth=full?3:2;ctx.stroke();
   }

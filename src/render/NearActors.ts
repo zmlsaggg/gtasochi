@@ -6,13 +6,13 @@ import * as THREE from 'three';
 import {groundNormalAt} from '../lux/world/ground.js';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
-import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import {detailedTrafficBatches} from './traffic-asset.js';
 import {nearVehicleModelIndex,supportsNearVehicleModel} from './near-vehicle-model.js';
 
 type Ped={x:number;y:number;heading:number;elevation?:number;down:number;rag?:any;idle:number;waiting:boolean;conversing?:boolean;talkTime?:number;pace:number;gait:number;build:{scale:number;female?:boolean;weight?:number;bodyDepth?:number;age?:number}};
-type TrafficCar={x:number;y:number;ox:number;oy:number;face:number;spin:number;elevation:number;police?:boolean;box?:{halfL:number;halfW:number}};
+type TrafficCar={x:number;y:number;ox:number;oy:number;face:number;spin:number;elevation:number;police?:boolean;paint?:number;box?:{halfL:number;halfW:number}};
 type CrowdSlot={root:THREE.Group;mixer:THREE.AnimationMixer;actions:THREE.AnimationAction[];active:number;ped:number};
-type CarBatch={mesh:THREE.InstancedMesh;template:THREE.Matrix4};
+type CarBatch={mesh:THREE.InstancedMesh;paint:boolean};
 /** Bounded near LOD. Procedural instances remain the always-available mid/far fallback. */
 export class NearActors {
   readonly root=new THREE.Group();
@@ -28,43 +28,15 @@ export class NearActors {
   async load(){
     const loader=new GLTFLoader(),base=import.meta.env.BASE_URL;
     try{
-      // Sequential model decode limits temporary CPU/image-memory spikes.
-      for(const name of ['traffic-sedan','traffic-estate']){
-        const asset=await loader.loadAsync(`${base}models/vehicles/${name}.glb`);
-        if(this.disposed){this.release(asset.scene);return;}
-        this.resources.push(asset.scene);asset.scene.updateMatrixWorld(true);
-        const bounds=new THREE.Box3().setFromObject(asset.scene),size=bounds.getSize(new THREE.Vector3()),center=bounds.getCenter(new THREE.Vector3());
-        const scale=(name==='traffic-estate'?4.5:4.4)/size.z;
-        const normalization=new THREE.Matrix4().makeScale(scale,scale,scale).multiply(new THREE.Matrix4().makeTranslation(-center.x,-bounds.min.y,-center.z));
-        const groups=new Map<THREE.Material,THREE.BufferGeometry[]>();
-        asset.scene.traverse(o=>{
-          if(!(o instanceof THREE.Mesh)||o instanceof THREE.SkinnedMesh)return;
-          const material=Array.isArray(o.material)?o.material[0]:o.material;
-          const g=o.geometry.clone().applyMatrix4(normalization.clone().multiply(o.matrixWorld)).toNonIndexed();
-          // Consistent attributes allow material batching across separate source parts.
-          for(const key of Object.keys(g.attributes))if(!['position','normal','uv'].includes(key))g.deleteAttribute(key);
-          if(!g.attributes.normal)g.computeVertexNormals();
-          if(!g.attributes.uv)g.setAttribute('uv',new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count*2),2));
-          if(!groups.has(material))groups.set(material,[]);groups.get(material)!.push(g);
-        });
-        const batches:CarBatch[]=[];
-        for(const [material,geometries] of groups){
-          const geometry=mergeGeometries(geometries);for(const g of geometries)g.dispose();if(!geometry)continue;
-          const mesh=new THREE.InstancedMesh(geometry,material,this.mobile?4:10);mesh.count=0;mesh.frustumCulled=false;mesh.castShadow=!this.mobile;mesh.receiveShadow=true;
-          this.root.add(mesh);batches.push({mesh,template:new THREE.Matrix4()});
-        }
-        if(name==='traffic-estate'){
-          // Retain legible tyre silhouettes where the source's thin tyre surfaces simplify away.
-          const tyre=new THREE.TorusGeometry(.29,.095,7,14);tyre.rotateY(Math.PI/2);
-          const parts:THREE.BufferGeometry[]=[];
-          for(const x of [-.76,.76])for(const z of [-1.3,1.3])parts.push(tyre.clone().translate(x,.32,z));
-          const geometry=mergeGeometries(parts)!;for(const g of parts)g.dispose();tyre.dispose();
-          const mesh=new THREE.InstancedMesh(geometry,new THREE.MeshStandardMaterial({color:0x17191a,roughness:.95}),this.mobile?4:10);mesh.count=0;mesh.frustumCulled=false;this.root.add(mesh);batches.push({mesh,template:new THREE.Matrix4()});
-        }
+      const asset=await loader.loadAsync(`${base}models/vehicles/skoda-octavia.glb`);
+      if(this.disposed){this.release(asset.scene);return;}this.resources.push(asset.scene);
+      for(const length of [4.4,4.6]){
+        const batches=detailedTrafficBatches(asset.scene,this.mobile?4:16,length);
+        for(const batch of batches){batch.mesh.castShadow=!this.mobile;this.root.add(batch.mesh);}
         this.carBatches.push(batches);
       }
       for(const color of [0x2255ff,0xff2222]){
-        const mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(.3,.13,.22),new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:3}),this.mobile?4:10);
+        const mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(.3,.13,.22),new THREE.MeshStandardMaterial({color,emissive:color,emissiveIntensity:3}),this.mobile?4:16);
         mesh.count=0;mesh.frustumCulled=false;this.root.add(mesh);this.sirens.push(mesh);
       }
       const animation=await loader.loadAsync(`${base}models/player/locomotion.glb`);
@@ -109,26 +81,21 @@ export class NearActors {
       }
       this.crowd.sort((a,b)=>(a.root.userData.variant*2+(a.root.userData.crowdStyle==='female'?1:0))-(b.root.userData.variant*2+(b.root.userData.crowdStyle==='female'?1:0)));
       if(!this.disposed)this.ready=true;
-    }catch(error){console.warn('Near actor assets unavailable; keeping procedural actors',error);this.dispose();}
+    }catch(error){console.warn('Some near actors unavailable; retaining loaded vehicles',error);}
   }
   update(position:{x:number;z:number},cars:TrafficCar[],peds:Ped[],dt:number,quality:"low"|"medium"|"high"="high"){
-    const vehicles=new Set<number>(),people=new Set<number>();if(!this.ready)return {vehicles,people};
-    if(quality==='low'){
-      for(const batch of this.carBatches)for(const b of batch)b.mesh.count=0;
-      for(const mesh of this.sirens)mesh.count=0;
-      for(const slot of this.crowd){slot.root.visible=false;slot.ped=-1;}
-      this.currentPeds.clear();return {vehicles,people};
-    }
+    const vehicles=new Set<number>(),people=new Set<number>();if(this.disposed||!this.carBatches.length)return {vehicles,people};
     const distance=(o:{x:number;y:number})=>Math.hypot(o.x-position.x,-o.y-position.z);
-    const maxCars=this.mobile?4:quality==='medium'?6:10;
-    const selected=cars.map((car,i)=>({car,i,d:distance(car)})).filter(o=>o.d<48&&supportsNearVehicleModel(o.car)).sort((a,b)=>a.d-b.d).slice(0,maxCars);
+    const maxCars=this.mobile?4:quality==='low'?6:quality==='medium'?10:16;
+    const selected=cars.map((car,i)=>({car,i,d:distance(car)})).filter(o=>o.d<110&&supportsNearVehicleModel(o.car)).sort((a,b)=>a.d-b.d).slice(0,maxCars);
     let policeCount=0;this.clock+=Math.max(0,dt);
     const counts=[0,0],matrix=new THREE.Matrix4(),q=new THREE.Quaternion(),scale=new THREE.Vector3(1,1,1);
-    for(const {car,i} of selected){const type=nearVehicleModelIndex(car),index=counts[type]++;q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP,car.face+car.spin+Math.PI/2);const n=groundNormalAt(car.x+car.ox,car.y+car.oy,car.elevation);q.premultiply(new THREE.Quaternion().setFromUnitVectors(THREE.Object3D.DEFAULT_UP,new THREE.Vector3(n.x,n.y,n.z).normalize()));matrix.compose(new THREE.Vector3(car.x+car.ox,car.elevation,-car.y-car.oy),q,scale);for(const batch of this.carBatches[type])batch.mesh.setMatrixAt(index,matrix);vehicles.add(i);
+    for(const {car,i} of selected){const type=nearVehicleModelIndex(car),index=counts[type]++;q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP,car.face+car.spin+Math.PI/2);const n=groundNormalAt(car.x+car.ox,car.y+car.oy,car.elevation);q.premultiply(new THREE.Quaternion().setFromUnitVectors(THREE.Object3D.DEFAULT_UP,new THREE.Vector3(n.x,n.y,n.z).normalize()));matrix.compose(new THREE.Vector3(car.x+car.ox,car.elevation,-car.y-car.oy),q,scale);for(const batch of this.carBatches[type]){batch.mesh.setMatrixAt(index,matrix);if(batch.paint)batch.mesh.setColorAt(index,new THREE.Color([0xd6d6cf,0x323d48,0x834038,0x436478,0x777c72,0xb7b2a0][(car.paint??i)%6]));}vehicles.add(i);
       if(car.police){for(let k=0;k<2;k++){const siren=matrix.clone().multiply(new THREE.Matrix4().makeTranslation(k===0?-.2:.2,1.65,0));this.sirens[k].setMatrixAt(policeCount,siren);}policeCount++;}
     }
     for(let k=0;k<this.sirens.length;k++){const mesh=this.sirens[k];mesh.count=policeCount;mesh.instanceMatrix.needsUpdate=true;(mesh.material as THREE.MeshStandardMaterial).emissiveIntensity=Math.sin(this.clock*14+k*Math.PI)>0?4:.2;}
-    for(let type=0;type<2;type++)for(const b of this.carBatches[type]){b.mesh.count=counts[type];b.mesh.instanceMatrix.needsUpdate=true;}
+    for(let type=0;type<2;type++)for(const b of this.carBatches[type]){b.mesh.count=counts[type];b.mesh.instanceMatrix.needsUpdate=true;if(b.mesh.instanceColor)b.mesh.instanceColor.needsUpdate=true;}
+    if(!this.ready||quality==='low'){for(const slot of this.crowd){slot.root.visible=false;slot.ped=-1;}this.currentPeds.clear();return {vehicles,people};}
     const nearby=peds.map((ped,i)=>({ped,i,d:distance(ped)})).filter(o=>(o.ped.down<=0||o.ped.rag)&&o.d<(this.currentPeds.has(o.i)?42:36)).sort((a,b)=>a.d-b.d).slice(0,quality==='medium'?Math.min(6,this.crowd.length):this.crowd.length);
     const wanted=new Set(nearby.map(o=>o.i));
     for(const slot of this.crowd)if(!wanted.has(slot.ped)){slot.root.visible=false;slot.ped=-1;}

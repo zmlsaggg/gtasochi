@@ -40,3 +40,16 @@ test('vegetation maps are local CC0 assets within a small shared texture budget'
  const base=new URL('../../public/textures/vegetation/',import.meta.url),source=JSON.parse(fs.readFileSync(new URL('sources.json',base)));assert.equal(source.license,'CC0-1.0');let total=0;
  for(const f of source.files){const b=fs.readFileSync(new URL(f.file,base));assert.equal(checksum(b),f.sha256);total+=b.length;}assert.ok(total<320000);
 });
+
+test('traffic shares the detailed player sedan, preserves triangles and fits both passenger hull lengths',async()=>{
+ const b=fs.readFileSync(new URL('../../public/models/vehicles/skoda-octavia.glb',import.meta.url)),n=b.readUInt32LE(12),g=JSON.parse(b.subarray(20,20+n));
+ g.materials=g.materials.map(m=>({name:m.name}));g.images=[];g.textures=[];g.buffers[0].uri='data:application/octet-stream;base64,'+b.subarray(n+28).toString('base64');
+ globalThis.ProgressEvent??=class{constructor(t,p){Object.assign(this,p);}};
+ const model=await new GLTFLoader().parseAsync(JSON.stringify(g),'');
+ const {detailedTrafficBatches}=await import('../../src/render/traffic-asset.js');
+ for(const length of [4.4,4.6]){
+  const batches=detailedTrafficBatches(model.scene,16,length),bounds=new THREE.Box3();let triangles=0;
+  for(const {mesh}of batches){mesh.geometry.computeBoundingBox();bounds.union(mesh.geometry.boundingBox);triangles+=(mesh.geometry.index?.count??mesh.geometry.attributes.position.count)/3;assert.equal(mesh.instanceMatrix.count,16);assert.ok(mesh.userData.detailedTraffic);mesh.geometry.dispose();}
+  assert.equal(triangles,51136);assert.ok(batches.length<=30);assert.ok(Math.abs(bounds.getSize(new THREE.Vector3()).z-length)<.001);assert.ok(Math.abs(bounds.min.y)<.001);
+ }
+});
