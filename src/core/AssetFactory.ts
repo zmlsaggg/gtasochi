@@ -5,7 +5,8 @@ export class AssetFactory {
     seed = 1,
     color = "#c8b7a0",
     era: "soviet" | "modern" | "historic" = "soviet",
-    surfaceImage?: CanvasImageSource
+    surfaceImage?: CanvasImageSource,
+    windowImage?:CanvasImageSource
   ) {
     const canvas = document.createElement("canvas");
     canvas.width = 1024; canvas.height = 1024;
@@ -33,7 +34,7 @@ export class AssetFactory {
     let state = seed >>> 0;
     const random = () => { state = (state * 1664525 + 1013904223) >>> 0; return state / 4294967296; };
 
-    if (!surfaceImage && era === "soviet") {
+    if (!windowImage && !surfaceImage && era === "soviet") {
       // Repeating concrete panel seams, inset windows, balconies and weathering.
       for (let row=0; row<6; row++) for (let col=0; col<5; col++) {
         const x=12+col*100, y=8+row*84, ww=52+random()*12, wh=48+random()*8;
@@ -46,7 +47,7 @@ export class AssetFactory {
       }
       context.strokeStyle="rgba(65,68,64,.18)";context.lineWidth=2;
       for(let x=0;x<512;x+=100){context.beginPath();context.moveTo(x,0);context.lineTo(x,512);context.stroke();}
-    } else if (!surfaceImage && era === "modern") {
+    } else if (!windowImage && !surfaceImage && era === "modern") {
       for(let row=0;row<8;row++)for(let col=0;col<5;col++){
         const x=10+col*101,y=8+row*64,ww=78+random()*8,wh=42+random()*8;
         context.fillStyle="#182c36";context.fillRect(x-4,y-4,ww+8,wh+8);
@@ -57,7 +58,7 @@ export class AssetFactory {
         context.fillStyle="rgba(12,20,24,.75)";context.fillRect(x+ww*.48,y,2,wh);
       }
       context.fillStyle="rgba(240,239,224,.18)";for(let x=0;x<512;x+=101)context.fillRect(x,0,5,512);
-    } else if (!surfaceImage) {
+    } else if (!windowImage && !surfaceImage) {
       for(let row=0;row<5;row++)for(let col=0;col<4;col++){
         const x=18+col*125,y=14+row*100,ww=72+random()*12,wh=56+random()*10;
         context.fillStyle="rgba(55,43,35,.28)";context.fillRect(x-5,y-5,ww+10,wh+12);
@@ -67,6 +68,15 @@ export class AssetFactory {
         context.fillStyle="#a48c6d";context.fillRect(x-12,y-10,ww+24,6);
       }
       context.fillStyle="rgba(245,231,205,.14)";for(let y=0;y<512;y+=100)context.fillRect(0,y,512,3);
+    }
+
+    // Authored glass/frames from the licensed Strada atlas, never generated rectangle windows.
+    // A 15 x 18 m sheet has five bays and six floors, maintaining real-world window scale.
+    if(windowImage){
+      for(let row=0;row<6;row++)for(let col=0;col<5;col++){
+        const x=col*102.4+28,y=row*85.333+13;
+        context.drawImage(windowImage,x,y,47,58);
+      }
     }
 
     // Subtle dirt, rain streaks and sun fading prevent a perfectly clean repeating facade.

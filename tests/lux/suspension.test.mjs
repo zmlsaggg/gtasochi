@@ -52,3 +52,10 @@ test('acceleration shifts normal load rearward rather than only rotating the vis
  assert.ok(car.wheelLoads[0]+car.wheelLoads[1]<car.wheelLoads[2]+car.wheelLoads[3]);
  assert.ok(car.suspensionState.pitch>0);
 });
+test('uninitialized wheel support starts on the bridge deck, while explicit lower level stays below',()=>{
+ setHeightfield({nx:3,ny:2,minX:0,maxX:20,minY:0,maxY:10,heights:[12,-18,12,12,-18,12]});
+ configureTerrain({edges:[{id:1,bridge:true,pts:[[0,5],[20,5]],width:8}]});
+ assert.equal(wheelSupportHeight({x:10,y:5,heading:0}),12);
+ assert.ok(wheelSupportHeight({x:10,y:5,heading:0,elevation:-18})<0);
+ configureTerrain({edges:[]});setHeightfield(null);
+});
