@@ -74,6 +74,7 @@ async function startGame(){
    await engine.loadWorld((message,percent)=>menu.setLoading(message,percent));
    configureAutoGraphics();
    try{const saved=JSON.parse(localStorage.getItem("gts-autosave-v1")||"null");if(saved?.state)engine!.restoreSaveState(saved.state);}catch(error){console.warn("Autosave could not be restored",error);}
+   await engine.preparePresentation((message,percent)=>menu.setLoading(message,percent));
    const hudEl=document.querySelector<HTMLDivElement>("#hud")!;
    const hud=new GtaHud(hudEl,type=>engine!.requestService(type),open=>engine?.setPhoneVisible(open));
    new RadioPlayer(hudEl);hud.setWorld(engine.getMapEdges());hud.setMapProvider(()=>engine!.getMapFeatures());engine!.setUpdateCallback(position=>hud.update(position));

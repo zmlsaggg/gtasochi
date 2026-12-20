@@ -11,7 +11,7 @@ export class WaterScenePass {
   capture(renderer:THREE.WebGLRenderer,scene:THREE.Scene,camera:THREE.PerspectiveCamera,enabled:boolean){
     waterScreen.enabled.value=false;
     if(!enabled)return;
-    camera.updateMatrixWorld();this.matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);this.frustum.setFromProjectionMatrix(this.matrix);
+    scene.updateMatrixWorld(true);camera.updateMatrixWorld();this.matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);this.frustum.setFromProjectionMatrix(this.matrix);
     const hidden:THREE.Mesh[]=[];
     scene.traverseVisible(o=>{if(o instanceof THREE.Mesh&&o.material===waterMaterial&&this.frustum.intersectsObject(o))hidden.push(o);});
     if(!hidden.length)return;

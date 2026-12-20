@@ -22,7 +22,9 @@ export class CharacterVisual {
     if(this.loaded)updateCitizenAccessories(this.loaded,this.appearance);
   }
   get appearanceProfile(){return {...this.appearance};}
-  async load() {
+  private loadPromise:Promise<void>|null=null;
+  load():Promise<void>{if(!this.loadPromise)this.loadPromise=this.loadAsset().catch(error=>{this.loadPromise=null;throw error;});return this.loadPromise;}
+  private async loadAsset() {
     const loader=new GLTFLoader(),base=`${import.meta.env.BASE_URL}models/player/`;
     const [model,animations]=await Promise.all([loader.loadAsync(`${base}${this.modelName}`),loader.loadAsync(`${base}locomotion.glb`)]);
     if(this.disposed){this.disposeObject(model.scene);return;}

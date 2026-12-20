@@ -1,13 +1,23 @@
 import * as THREE from 'three';
 
 const loader=new THREE.TextureLoader();
+const windTime={value:0},windStrength={value:.065};
+export function updateVegetationWind(time:number,weather=0){windTime.value=time;windStrength.value=.065+Math.max(0,Math.min(1,weather))*.065;}
 let materials: {leaf:THREE.MeshStandardMaterial;fir:THREE.MeshStandardMaterial;bark:THREE.MeshStandardMaterial}|undefined;
 const trunkGeometry=new THREE.CylinderGeometry(.12,.2,1,6);
 const cardGeometry=new THREE.PlaneGeometry(1,1);
 function getMaterials(){
   if(materials)return materials;
   const load=(name:string)=>{const texture=loader.load(`${import.meta.env.BASE_URL}textures/vegetation/${name}`);texture.colorSpace=THREE.SRGBColorSpace;texture.anisotropy=2;return texture;};
-  const foliage=(name:string)=>new THREE.MeshStandardMaterial({map:load(name),alphaTest:.45,side:THREE.DoubleSide,roughness:1});
+  const foliage=(name:string)=>{const material=new THREE.MeshStandardMaterial({map:load(name),alphaTest:.45,side:THREE.DoubleSide,roughness:1});material.onBeforeCompile=shader=>{shader.uniforms.foliageTime=windTime;shader.uniforms.foliageStrength=windStrength;shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nuniform float foliageTime;uniform float foliageStrength;').replace('#include <begin_vertex>',`#include <begin_vertex>
+ vec4 foliagePosition=vec4(position,1.);
+ #ifdef USE_INSTANCING
+ foliagePosition=instanceMatrix*foliagePosition;
+ #endif
+ vec3 foliageWorld=(modelMatrix*foliagePosition).xyz;
+ float foliageWave=sin(foliageWorld.x*.21+foliageWorld.z*.17+foliageTime*1.45)+.35*sin(foliageWorld.z*.7-foliageTime*2.1);
+ transformed.x+=foliageWave*foliageStrength*uv.y*uv.y;
+ transformed.z+=foliageWave*foliageStrength*.4*uv.y*uv.y;`);};material.customProgramCacheKey=()=> 'coastal-foliage-wind-v1';return material;};
   return materials={leaf:foliage('broadleaf-bough.webp'),fir:foliage('fir-bough.webp'),bark:new THREE.MeshStandardMaterial({map:load('tree-bark.jpg'),roughness:1})};
 }
 /** Shared geometry and cutout materials; distance LOD removes most foliage cards. */

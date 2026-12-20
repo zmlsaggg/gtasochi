@@ -49,6 +49,15 @@ try{
   const gameplay=await page.evaluate(()=>window.runGameplaySmoke());
   await page.screenshot({path:'.cache/visual/weapon-gallery.png'});
   if(errors.length)throw new Error(errors.join('\n'));
+  await page.goto(base+'/tests/browser/combat-effects-smoke.html');
+  await page.waitForFunction(()=>typeof window.runCombatEffects==='function');
+  const combatEffects=await page.evaluate(()=>window.runCombatEffects());
+  await page.screenshot({path:'.cache/visual/ammo-hud.png'});
+  if(errors.length)throw new Error(errors.join('\n'));
+  await page.goto(base+'/tests/browser/startup-readiness-smoke.html');
+  await page.waitForFunction(()=>typeof window.runStartupReadiness==='function');
+  const startupReadiness=await page.evaluate(()=>window.runStartupReadiness());
+  if(errors.length)throw new Error(errors.join('\n'));
   await page.goto(base+'/tests/browser/frame-pacing-smoke.html');
   await page.waitForFunction(()=>typeof window.runFramePacing==='function');
   const framePacing=await page.evaluate(()=>window.runFramePacing());
@@ -117,7 +126,7 @@ try{
   await page.evaluate(()=>window.showVehicleTransfer());
   await page.screenshot({path:'.cache/visual/vehicle-transfer.png'});
   if(errors.length)throw new Error(errors.join('\n'));
-  const report={framePacing,shopStory,roadsideDamage,autoAppearance,weaponGrips,interiorDoors,citizenTransport,livingPlayer,streetGrounding,graphicsSettings,cityLife,gameplay,collision,scope:'Synthetic geometry/render/visibility regression, not full-city FPS',menuHeavyRequests:premature.length,...result,errors};
+  const report={combatEffects,startupReadiness,framePacing,shopStory,roadsideDamage,autoAppearance,weaponGrips,interiorDoors,citizenTransport,livingPlayer,streetGrounding,graphicsSettings,cityLife,gameplay,collision,scope:'Synthetic geometry/render/visibility regression, not full-city FPS',menuHeavyRequests:premature.length,...result,errors};
   await fs.writeFile('.cache/visual/architecture-smoke.json',JSON.stringify(report,null,2)+'\n');
   console.log(JSON.stringify(report,null,2));
 }catch(error){

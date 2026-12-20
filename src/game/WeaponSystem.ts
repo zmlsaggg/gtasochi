@@ -1,3 +1,5 @@
+import {WeaponAudio} from './WeaponAudio';
+import './weapon-hud.css';
 import {TracerPool} from "../render/TracerPool.js";
 import {fitWeaponAsset} from "../render/WeaponGrip";
 import {ImpactEffects} from "../render/ImpactEffects";
@@ -48,7 +50,9 @@ export class WeaponSystem {
   private ammoLabel=document.createElement('div');
   onDischarge:()=>void=()=>{};
   get combatState(){const m=this.magazines.get(this.selected);return {armed:this.selected>=3,aiming:this.aiming,reload:m?.reloadLeft?1-m.reloadLeft/FIREARMS[this.selected].reload:0,reloading:!!m?.reloadLeft,weaponIndex:this.selected,attack:this.swing>0?Math.sin(Math.PI*(1-this.swing/.32)):0};}
-  private reload(){const m=this.magazines.get(this.selected);if(m)beginReload(m,this.selected);}
+  private reload(){const m=this.magazines.get(this.selected);if(m&&beginReload(m,this.selected))this.weaponAudio.reload(this.selected,FIREARMS[this.selected].reload);}
+  private weaponAudio=new WeaponAudio();
+  prepareAudio(){return this.weaponAudio.prepare();}
 
   private recoil=0;
   private swing=0;
@@ -72,7 +76,8 @@ export class WeaponSystem {
     document.querySelector("#hud")?.append(this.wheel);
     this.slot=this.wheel.querySelector(".gts-weapon-slots")!;
     this.ammoLabel.className='gts-ammo';
-    this.ammoLabel.style.cssText='position:fixed;right:25px;bottom:26px;color:white;text-shadow:0 2px 3px black;font:16px monospace;pointer-events:none;z-index:35';
+    this.ammoLabel.innerHTML='<div class="gts-ammo-heading"><span data-weapon></span><span data-state></span></div><div class="gts-ammo-numbers"><strong data-rounds></strong><span class="gts-ammo-divider">/</span><span data-reserve></span></div><div class="gts-ammo-track"><i></i></div><small>T · ПЕРЕЗАРЯДКА &nbsp; ПКМ · ПРИЦЕЛ</small>';
+    this.ammoLabel.setAttribute('aria-label','Боезапас');
     document.querySelector('#hud')?.append(this.ammoLabel);
     this.reticle.textContent='+';
     this.reticle.style.cssText='position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);pointer-events:none;color:white;text-shadow:0 1px 3px black;font:22px monospace;z-index:30;display:none';
@@ -147,6 +152,7 @@ export class WeaponSystem {
   }
 
   private select(index:number){
+    this.weaponAudio.cancelReload();this.flash.intensity=0;
     const old=this.magazines.get(this.selected);if(old)old.reloadLeft=0;
     this.held=false;this.swing=0;this.recoil=0;this.selected=(index+WEAPONS.length)%WEAPONS.length;
     this.showSelected();this.wheel.classList.add("visible");
@@ -167,6 +173,7 @@ export class WeaponSystem {
   };
 
   private onMouse=(event:PointerEvent)=>{
+    this.weaponAudio.unlock();
     if(event.pointerType==='touch'||(event.target instanceof Element&&event.target.closest('button,input,select,textarea,.gts-dialogue,.gts-phone,.gts-map-panel')))return;
     if(event.button===2){if(this.getPose().onFoot)this.mouseAiming=true;return;}
     if(event.button!==0||!this.getPose().onFoot||document.querySelector(".gts-menu.open")||document.querySelector(".gts-phone.open")||document.querySelector(".gts-map-panel.open")||document.querySelector(".gts-radio.open,.gts-dialogue.open,.gts-inventory.open"))return;
@@ -176,7 +183,7 @@ export class WeaponSystem {
   private onContext=(event:Event)=>{if(this.getPose().onFoot)event.preventDefault();};
 
   private sound(_index:number){
-    this.synthSound();
+    if(!this.weaponAudio.shot(_index)&&this.weaponAudio.volume>0)this.synthSound();
   }
 
   private synthSound(){
@@ -187,10 +194,10 @@ export class WeaponSystem {
       for(let i=0;i<data.length;i++)data[i]=(Math.random()*2-1)*Math.pow(1-i/data.length,3);
       const noise=ctx.createBufferSource();noise.buffer=buffer;
       const filter=ctx.createBiquadFilter();filter.type="lowpass";filter.frequency.value=1500;
-      const gain=ctx.createGain();gain.gain.setValueAtTime(.42,now);gain.gain.exponentialRampToValueAtTime(.001,now+.14);
+      const gain=ctx.createGain();gain.gain.setValueAtTime(.42*this.weaponAudio.volume,now);gain.gain.exponentialRampToValueAtTime(.001,now+.14);
       noise.connect(filter).connect(gain).connect(ctx.destination);noise.start(now);
       const thump=ctx.createOscillator(),low=ctx.createGain();thump.frequency.setValueAtTime(105,now);thump.frequency.exponentialRampToValueAtTime(38,now+.1);
-      low.gain.setValueAtTime(.22,now);low.gain.exponentialRampToValueAtTime(.001,now+.11);thump.connect(low).connect(ctx.destination);thump.start(now);thump.stop(now+.12);
+      low.gain.setValueAtTime(.22*this.weaponAudio.volume,now);low.gain.exponentialRampToValueAtTime(.001,now+.11);thump.connect(low).connect(ctx.destination);thump.start(now);thump.stop(now+.12);
     }catch{}
   }
   private fire(){
@@ -241,9 +248,9 @@ export class WeaponSystem {
     const hits=typeof result==='number'?result:result.hits;
     if(hits>0)this.hitTime=.13;
     const distance=typeof result==='number'?effectiveRange:Math.min(effectiveRange,result.distance);
-    const end=origin.clone().addScaledVector(direction,distance);
     this.mount.userData.lastShot={origin:origin.clone(),direction:direction.clone(),distance,hits};
-    this.trails.spawn(origin,end,weapon.kind==='melee'?0xe8c66e:0xffdca1,.85,.075);
+    // Contact-only melee: no projectile, tracer, muzzle flash or firearm sound.
+    this.mount.userData.lastShot.kind='melee';
   }
 
   private syncPose(){
@@ -263,7 +270,7 @@ export class WeaponSystem {
 
   update(dt:number){
     this.effects.update(dt);this.swing=Math.max(0,this.swing-dt);
-    if(this.disabled){this.held=false;this.mount.visible=false;this.reticle.style.display="none";this.bullets=[];return;}
+    if(this.disabled){this.weaponAudio.cancelReload();const magazine=this.magazines.get(this.selected);if(magazine)magazine.reloadLeft=0;this.flash.intensity=0;this.trails.update(dt);this.ammoLabel.style.display='none';this.held=false;this.mount.visible=false;this.reticle.style.display="none";this.bullets=[];return;}
     const pose=this.syncPose();
     const mag=this.magazines.get(this.selected);if(mag)tickMagazine(mag,this.selected,dt);
     this.cooldown=Math.max(0,this.cooldown-dt);this.flash.intensity=Math.max(0,this.flash.intensity-dt*30);
@@ -275,13 +282,16 @@ export class WeaponSystem {
     this.reticle.style.display=pose.onFoot&&!blocked?"block":"none";this.reticle.style.color=this.hitTime>0?"#ffab78":"white";
     this.mount.visible=pose.onFoot&&!blocked;
     this.ammoLabel.style.display=pose.onFoot&&!blocked&&mag?'block':'none';
-    if(mag)this.ammoLabel.textContent=mag.reloadLeft?'ПЕРЕЗАРЯДКА…':`${mag.rounds} / ${mag.reserve} · T перезарядка · ПКМ прицел`;
-    if(blocked||!pose.onFoot){this.aiming=false;this.mouseAiming=false;if(mag)mag.reloadLeft=0;}
+    if(mag)this.updateAmmo(mag);
+    if(blocked||!pose.onFoot){this.aiming=false;this.mouseAiming=false;if(mag){mag.reloadLeft=0;this.weaponAudio.cancelReload();}}
     this.updateBullets(dt);
     if(blocked||!pose.onFoot)this.held=false;
     if((touch.fire||this.held)&&!blocked)this.fire();
     this.trails.update(dt);
   }
+
+  private ammoStamp='';
+  private updateAmmo(mag:any){const spec=FIREARMS[this.selected],progress=mag.reloadLeft?1-mag.reloadLeft/spec.reload:mag.rounds/spec.capacity;const stamp=`${this.selected}:${mag.rounds}:${mag.reserve}:${Math.round(progress*100)}:${!!mag.reloadLeft}`;if(stamp===this.ammoStamp)return;this.ammoStamp=stamp;this.ammoLabel.querySelector('[data-weapon]')!.textContent=WEAPONS[this.selected].name;this.ammoLabel.querySelector('[data-rounds]')!.textContent=String(mag.rounds).padStart(2,'0');this.ammoLabel.querySelector('[data-reserve]')!.textContent=String(mag.reserve).padStart(3,'0');this.ammoLabel.querySelector('[data-state]')!.textContent=mag.reloadLeft?'ПЕРЕЗАРЯДКА':!mag.rounds?'ПУСТО':mag.rounds<=Math.ceil(spec.capacity*.2)?'МАЛО ПАТРОНОВ':'';this.ammoLabel.classList.toggle('low-ammo',mag.rounds<=Math.ceil(spec.capacity*.2));this.ammoLabel.classList.toggle('reloading',!!mag.reloadLeft);(this.ammoLabel.querySelector('.gts-ammo-track i') as HTMLElement).style.transform=`scaleX(${Math.max(0,Math.min(1,progress))})`;}
 
   private updateBullets(dt:number){
     if(!this.bullets.length)return;
@@ -317,7 +327,7 @@ export class WeaponSystem {
   }
 
   destroy(){
-    this.effects.dispose();
+    this.weaponAudio.dispose();this.effects.dispose();
     this.disposed=true;
     if(this.wheelTimer)clearTimeout(this.wheelTimer);
     for(const player of this.soundPlayers.values())player.pause();
