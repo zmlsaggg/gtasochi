@@ -1,3 +1,4 @@
+import {damageVehicle} from '../game/vehicle-damage.js';
 import {HERO_APPEARANCE,HERO_OUTFITS,appearanceSelection} from '../game/appearance-profile.js';
 import {weaponFrame} from "../render/WeaponGrip";
 import {stepLightTransport} from "../game/light-transport.js";
@@ -131,7 +132,7 @@ export class Player {
 
   private onKeyDown = (event: KeyboardEvent) => {
     if(this.dead)return;
-    if(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement || document.querySelector('.gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open,.gts-dialogue.open'))return;
+    if(event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement || document.querySelector('.gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open,.gts-dialogue.open,.gts-inventory.open'))return;
     if(event.code==='KeyH'&&!event.repeat&&!this.indoorSpace&&!this.riding&&this.object.userData.doorRig&&Math.abs(this.simulation.speed??0)<1){if(!this.onFoot||Math.hypot(this.footX-this.simulation.x,this.footY-this.simulation.y)<4)this.manualDoor=1-this.manualDoor;return;}
     if (event.code === "KeyE" && !event.repeat) { if(!this.onUse())this.requestVehicle(); return; }
     if (event.code === "KeyC" && !event.repeat && this.onFoot) { this.footCameraDistance = this.footCameraDistance < 4 ? 5.2 : 3.2; this.footCameraReady = false; return; }
@@ -489,6 +490,7 @@ export class Player {
 
   private appearanceChoice={outfit:0,hair:0};
   private applyAppearance(){this.characterVisual.setAppearance({...HERO_APPEARANCE,...HERO_OUTFITS[this.appearanceChoice.outfit],hairstyle:this.appearanceChoice.hair===3?-1:this.appearanceChoice.hair});}
+  setOutfit(index:number){if(!Number.isInteger(index)||index<0||index>=4)return;this.appearanceChoice.outfit=index;this.applyAppearance();try{localStorage.setItem('gts-appearance-v1',JSON.stringify(this.appearanceChoice));}catch{}}
   get appearanceLabel(){return `${HERO_OUTFITS[this.appearanceChoice.outfit].label} · причёска ${this.appearanceChoice.hair+1}`;}
   cycleAppearance(kind:'outfit'|'hair'){
     this.appearanceChoice[kind]=(this.appearanceChoice[kind]+1)%4;this.applyAppearance();
@@ -522,8 +524,9 @@ export class Player {
     let safeDistance = this.footCameraDistance;
     let camX = this.footX - Math.cos(yaw) * safeDistance;
     let camY = this.footY - Math.sin(yaw) * safeDistance;
-    const minDistance=this.indoorSpace?.45:1.6;
-    if(this.indoorSpace){for(let d=.4;d<safeDistance;d+=.15)if(!this.canWalk(this.footX-Math.cos(yaw)*d,this.footY-Math.sin(yaw)*d)){safeDistance=Math.max(.45,d-.2);break;}}
+    const minDistance=this.indoorSpace?.18:1.6;
+    if(this.indoorSpace){for(let d=.18;d<safeDistance;d+=.12)if(!this.canWalk(this.footX-Math.cos(yaw)*d,this.footY-Math.sin(yaw)*d)){safeDistance=Math.max(.18,d-.14);break;}}
+    camX=this.footX-Math.cos(yaw)*safeDistance;camY=this.footY-Math.sin(yaw)*safeDistance;
     while (safeDistance > minDistance && !this.canWalk(camX, camY)) {
       safeDistance = Math.max(minDistance, safeDistance - 0.45);
       camX = this.footX - Math.cos(yaw) * safeDistance;
@@ -531,7 +534,7 @@ export class Player {
     }
 
     const distanceEase = 1 - Math.exp(-12 * dt);
-    if (!this.footCameraReady) this.footCameraActualDistance = safeDistance;
+    if (!this.footCameraReady || safeDistance<this.footCameraActualDistance) this.footCameraActualDistance = safeDistance;
     else this.footCameraActualDistance += (safeDistance - this.footCameraActualDistance) * distanceEase;
 
     // Apply the eased collision distance before computing camera height and terrain support.
@@ -540,7 +543,7 @@ export class Player {
     const ground = this.footGroundAt(cameraX, cameraY);
     this.footCameraTarget.set(
       cameraX,
-      Math.max(ground+.35,this.footGroundAt(this.footX,this.footY) + 1.15 + this.footCameraActualDistance * Math.tan(this.footCameraPitch)),
+      this.indoorSpace?THREE.MathUtils.clamp(1.4+this.footCameraActualDistance*Math.tan(this.footCameraPitch),.65,2.15):Math.max(ground+.35,this.footGroundAt(this.footX,this.footY) + 1.15 + this.footCameraActualDistance * Math.tan(this.footCameraPitch)),
       -cameraY
     );
     this.footLookDesired.set(
@@ -556,7 +559,7 @@ export class Player {
       this.footLookTarget.copy(this.footLookDesired);
       this.footCameraReady = true;
     } else {
-      this.camera.position.lerp(this.footCameraTarget, positionEase);
+      if(this.indoorSpace)this.camera.position.copy(this.footCameraTarget);else this.camera.position.lerp(this.footCameraTarget, positionEase);
       this.footLookTarget.lerp(this.footLookDesired, targetEase);
     }
 
@@ -712,7 +715,7 @@ export class Player {
 
   updateSimulation(dt: number) {
     if (!this.world || this.dead) return;
-    const blocked=!!document.querySelector(".gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open,.gts-dialogue.open");
+    const blocked=!!document.querySelector(".gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open,.gts-dialogue.open,.gts-inventory.open");
     if(blocked)this.clearInput();
     if(!this.doorTransition&&this.object.userData.doorRig){if(Math.abs(this.simulation.speed??0)>1)this.manualDoor=0;this.doorAmount=THREE.MathUtils.damp(this.doorAmount,this.manualDoor,10,Math.min(dt,.05));this.object.userData.doorRig.set(this.doorAmount);}
     if(this.doorTransition){
@@ -749,6 +752,7 @@ export class Player {
       handbrake: blocked || this.keys.has("Space") || touchInput.handbrake
     };
 
+    if(this.simulation.destroyed){input.throttle=0;input.steer=0;input.handbrake=true;}
     if(this.riding){
       this.simulation.speed=Math.max(0,this.simulation.vx*Math.cos(this.simulation.heading)+this.simulation.vy*Math.sin(this.simulation.heading));
       const result=stepLightTransport(this.simulation,input,dt,(x:number,y:number)=>{
@@ -766,12 +770,15 @@ export class Player {
       const fallSpeed=-(this.simulation.verticalVelocity??0),wasAirborne=this.simulation.airborne;
       stepSuspension(this.simulation, elapsed / steps);
       if(wasAirborne&&!this.simulation.airborne&&fallSpeed>8)this.onDamage((fallSpeed-8)*6,'Падение',new THREE.Vector3(0,0,1));
+      const beforeVX=this.simulation.vx,beforeVY=this.simulation.vy;
       stepCar(this.simulation, input, elapsed / steps, this.world, scratch);
+      const impact=Math.hypot(this.simulation.vx-beforeVX,this.simulation.vy-beforeVY);if(impact>3)damageVehicle(this.simulation,(impact-3)/45);
     }
   }
 
   updatePresentation(dt: number) {
     if (!this.world) return;
+    this.object.userData.updateDamage?.(this.simulation);
     if(this.dead){
       this.object.visible=true;this.pedestrian.visible=true;this.characterVisual.update(dt,0);
       this.fall.update(this.pedestrian,dt,groundAt(this.footX,this.footY));Object.assign(this.position,{x:this.pedestrian.position.x,y:this.pedestrian.position.y,z:this.pedestrian.position.z});

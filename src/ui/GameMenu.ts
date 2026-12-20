@@ -1,3 +1,4 @@
+import {normalizeFPSLimit,fpsOptions} from '../render/frame-pacer.js';
 import {detectAutoQuality,QUALITY_NAMES} from "../render/graphics-presets.js";
 import { renderKeyBindings } from "./KeyboardBindings";
 
@@ -5,6 +6,7 @@ export type GraphicsQuality = "minimum" | "low" | "medium" | "high" | "maximum";
 export type GameSettings = {
   quality: GraphicsQuality;
   automatic?:boolean;
+  fpsLimit?:number;
   sensitivity: number;
   musicVolume: number;
   sfxVolume: number;
@@ -68,6 +70,8 @@ export class GameMenu {
               </div>
             </div>
             <p class="gts-auto-note">АВТО: предварительная оценка устройства. GPU проверяется после Start, затем — реальное время кадров. Четыре потока CPU не означают слабую видеокарту.</p>
+            <label class="gts-setting"><span>ЛИМИТ FPS</span><select data-fps-limit>${fpsOptions()}</select></label>
+            <p>Без ограничения: каждый доступный кадр браузера. 500–1000 FPS возможны только при соответствующей частоте браузера, дисплея и мощности устройства.</p>
             <label class="gts-setting-row gts-range-row">
               <span>ЧУВСТВИТЕЛЬНОСТЬ КАМЕРЫ</span><output data-sensitivity-value>1.00×</output>
               <input data-sensitivity type="range" min=".5" max="2" step=".05">
@@ -117,6 +121,7 @@ export class GameMenu {
     document.addEventListener("keydown", this.onTrailerKeyDown);
     this.root.querySelectorAll("[data-back]").forEach(button => button.addEventListener("click", () => this.showPanel(null)));
 
+    const fps=this.root.querySelector<HTMLSelectElement>('[data-fps-limit]')!;fps.value=String(normalizeFPSLimit(this.settings.fpsLimit));
     const sensitivity = this.root.querySelector<HTMLInputElement>("[data-sensitivity]")!;
     const sensitivityOut = this.root.querySelector<HTMLOutputElement>("[data-sensitivity-value]")!;
     const music = this.root.querySelector<HTMLInputElement>("[data-music]")!;
@@ -176,6 +181,7 @@ export class GameMenu {
       this.settings = {
         quality: this.selectedQuality,
         automatic:this.automatic,
+        fpsLimit:normalizeFPSLimit(Number(fps.value)),
         sensitivity: Number(sensitivity.value),
         musicVolume: Number(music.value),
         sfxVolume: Number(sfx.value),
@@ -192,6 +198,7 @@ export class GameMenu {
     try {
       const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
       return {
+        fpsLimit:normalizeFPSLimit(parsed.fpsLimit),
         automatic:parsed.automatic===true||!QUALITY_NAMES.includes(parsed.quality),
         quality: QUALITY_NAMES.includes(parsed.quality) ? parsed.quality : detectAutoQuality(),
         sensitivity: Number.isFinite(parsed.sensitivity) ? Math.min(2, Math.max(.5, parsed.sensitivity)) : 1,
@@ -200,7 +207,7 @@ export class GameMenu {
         rayTracing: parsed.rayTracing === true
       };
     } catch {
-      return { automatic:true, quality: detectAutoQuality(), sensitivity: 1, musicVolume: .55, sfxVolume: .8, rayTracing: false };
+      return { fpsLimit:0, automatic:true, quality: detectAutoQuality(), sensitivity: 1, musicVolume: .55, sfxVolume: .8, rayTracing: false };
     }
   }
 

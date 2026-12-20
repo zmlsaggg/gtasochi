@@ -1,3 +1,8 @@
+import {FramePacer} from '../render/frame-pacer.js';
+import {buildingEntrance} from '../game/apartment-layout.js';
+import {shopCategory,shoppingBuildings} from '../game/shop-inventory.js';
+import {cleanInventory,purchase,takeItem,GOODS} from '../game/shop-inventory.js';
+import {InventoryPanel} from '../ui/InventoryPanel';
 import {poiIdentity} from '../world/map-poi.js';
 import {assessGraphicsDevice,AutoGraphics} from '../render/auto-graphics.js';
 import {RoadFurniture} from "../render/RoadFurniture";
@@ -136,6 +141,10 @@ export class Engine {
   private textureQuality=new TextureQuality();
   private player: Player;
   private chunks: ChunkManager;
+  private streamingUpdate:Promise<void>|null=null;
+  private nextHud=0;
+  private lastHud:GameHudState|null=null;
+  private emitHud(state:GameHudState){this.lastHud=state;const now=performance.now();if(now>=this.nextHud){this.nextHud=now+100;this.callback?.(state);}}
   private callback?: (position: GameHudState) => void;
   private running = false;
   private world: SochiWorld | null = null;
@@ -157,11 +166,15 @@ export class Engine {
   private waterPass=new WaterScenePass();
   private collisionDebug:CollisionDebug;
   private spawn: { x: number; y: number; heading: number } | null = null;
+  private framePacer=new FramePacer();
+  setFrameLimit(value:number){this.framePacer.setLimit(value);this.automaticGraphics?.interrupt();}
   private clockSeconds = 0;
   private cityPOIs:NonNullable<CityData["pois"]>=[];
   private cityPOIKeys=new Set<string>();
   // Start in late golden hour; the full day/night cycle still advances during play.
   private gameHours = 17.25;
+  private inventory:any=cleanInventory(null);
+  private inventoryPanel:InventoryPanel|null=null;
   private cash = 250;
   private vitals=createVitals();
   private story:StoryMission|null=null;
@@ -329,13 +342,15 @@ export class Engine {
     await new Promise<void>(resolve => setTimeout(resolve, 0));
 
     progress(`Стартовый район открыт · ${count.toLocaleString("ru-RU")} объектов · соседние кварталы подгружаются в фоне`);
-    this.interiors=new BuildingInteriors(this.scene,this.player,()=>this.chunks.getMapFeatures().buildings);
+    this.interiors=new BuildingInteriors(this.scene,this.player,()=>{const map=this.chunks.getMapFeatures();return shoppingBuildings(map.buildings,map.pois);},{buy:(shop,category,id)=>{const result=purchase(this.cash,this.inventory,shop,category,id);if(result.ok)this.cash=result.cash!;return result.message;},read:()=>({...this.inventory,cash:this.cash})});
     this.citizens=new CitizenInteraction((x,y)=>this.player.canStandAt(x,y),this.crowd.peds,()=>this.player.clearInput(),()=>({near:this.player.nearTransport,kind:this.player.transportKind,locations:this.player.lightVehicles.filter(s=>s.root.visible).map(s=>`${s.kind==='bicycle'?'Велосипед':'Скутер'} · ${Math.round(Math.hypot(s.state.x-this.player.position.x,-s.state.y-this.player.position.z))} м`).join('   /   ')}));
-    this.story=new StoryMission(this.scene,this.world,spawn,cash=>{this.cash+=cash;},(x,y)=>this.player.canStandAt(x,y));
+    this.inventoryPanel=new InventoryPanel(()=>({...this.inventory,cash:this.cash}),id=>{const item=(GOODS as any)[id];if(!item?.effect||this.vitals.dead)return 'Сейчас нельзя';if(item.effect==='outfit'){if(!this.inventory.items.outfit)return 'Предмета нет';this.player.setOutfit(item.amount);return 'Одежда надета';}if(this.vitals[item.effect as 'health'|'stamina']>=100)return 'Уже восстановлено';if(!takeItem(this.inventory,id))return 'Предмета нет';this.vitals[item.effect as 'health'|'stamina']=Math.min(100,this.vitals[item.effect as 'health'|'stamina']+item.amount);return 'Предмет использован';});
+    this.story=new StoryMission(this.scene,this.world,spawn,cash=>{this.cash+=cash;},(x,y)=>this.player.canStandAt(x,y),{has:()=>!!this.inventory.items.fuse,take:()=>takeItem(this.inventory,'fuse'),shop:()=>{const p=this.player.position;const map=this.chunks.getMapFeatures();const entries=shoppingBuildings(map.buildings,map.pois).filter((b:any)=>['food','hardware'].includes(shopCategory(b)??'')).map((b:any)=>buildingEntrance(b,(x:number,y:number)=>this.player.canStandAt(x,y))).filter(Boolean);entries.sort((a:any,b:any)=>Math.hypot(a.outside.x-p.x,-a.outside.y-p.z)-Math.hypot(b.outside.x-p.x,-b.outside.y-p.z));return entries[0]?.outside??null;}});
     progress("WASD — ехать · Space — ручник · C — камера сверху · колесо — зум",98);
   }
 
-  getMapFeatures(){const local=this.chunks.getMapFeatures();return {buildings:local.buildings,pois:[...this.cityPOIs,...local.pois.filter(p=>!this.cityPOIKeys.has(poiIdentity(p)))]};}
+  private mapPOISource:any=null;private mergedMapPOIs:any[]=[];
+  getMapFeatures(){const local=this.chunks.getMapFeatures();if(this.mapPOISource!==local){this.mapPOISource=local;this.mergedMapPOIs=[...this.cityPOIs,...local.pois.filter(p=>!this.cityPOIKeys.has(poiIdentity(p)))];}return {route:this.story?.route??[],buildings:local.buildings,pois:this.mergedMapPOIs};}
 
   getMapEdges() { return this.world?.edges ?? []; }
 
@@ -410,18 +425,20 @@ export class Engine {
     if (this.running) return;
     this.running = true;
     this.automaticGraphics?.interrupt();
+    this.framePacer.reset();
     this.clock.start();
     this.renderer.setAnimationLoop(this.frame);
   }
 
   pause() { if (!this.running) return; this.running = false; this.renderer.setAnimationLoop(null); this.player.clearInput();this.citizens?.close(); }
 
-  saveState() { return { player: this.player.saveState(), cash: this.cash, vitals:{health:this.vitals.dead?100:this.vitals.health,armor:this.vitals.armor,stamina:this.vitals.stamina}, story:this.story?.save(), gameHours: this.gameHours }; }
+  saveState() { return { player: this.player.saveState(), cash: this.cash, inventory:structuredClone(this.inventory), vitals:{health:this.vitals.dead?100:this.vitals.health,armor:this.vitals.armor,stamina:this.vitals.stamina}, story:this.story?.save(), gameHours: this.gameHours }; }
 
   restoreSaveState(value: any) {
     if (!value || typeof value !== "object") throw new Error("Сохранение повреждено.");
     this.interiors?.leave();
     this.player.revive();this.vitals=createVitals();
+    this.inventory=cleanInventory(value.inventory);this.inventoryPanel?.toggle(false);
     this.player.restoreSaveState(value.player);
     this.story?.restore(value.story);
     if(value.vitals){for(const key of ['health','armor','stamina'] as const){const n=value.vitals[key];if(Number.isFinite(n))this.vitals[key]=Math.max(key==='health'?1:0,Math.min(100,n));}}
@@ -441,7 +458,7 @@ export class Engine {
     this.collisionDebug.dispose();
     this.waterPass.dispose();
     this.nearActors?.dispose();this.distantCrowd.dispose();
-    this.story?.dispose();this.citizens?.dispose();this.interiors?.dispose();
+    this.inventoryPanel?.dispose();this.story?.dispose();this.citizens?.dispose();this.interiors?.dispose();
     this.screenRays.dispose();
     this.services?.dispose();this.serviceVehicles.dispose();this.groundDetails.dispose();this.aircraft.dispose();this.roadContinuity.dispose();this.roadFurniture.dispose();this.atmosphere.dispose();
     this.weather.dispose();
@@ -450,14 +467,15 @@ export class Engine {
     this.renderer.dispose();
   }
 
-  private frame = () => {
+  private frame = (timestamp:number) => {
+    if(!this.framePacer.shouldRender(timestamp))return;
     const rawDelta = this.clock.getDelta();
     const dt = Math.min(rawDelta, 0.05);
     if(this.interiors?.active){
       this.automaticGraphics?.interrupt();
-      tickVitals(this.vitals,dt,false);this.player.stamina=this.vitals.stamina;this.player.updateSimulation(dt);this.player.updatePresentation(dt);this.weapons.disabled=true;this.weapons.update(dt);this.interiors.update(dt);this.renderer.render(this.interiors.active?this.interiors.scene:this.scene,this.camera);return;
+      tickVitals(this.vitals,dt,false);this.player.stamina=this.vitals.stamina;this.player.updateSimulation(dt);this.player.updatePresentation(dt);this.weapons.disabled=true;this.weapons.update(dt);this.interiors.update(dt);if(this.lastHud)this.emitHud({...this.lastHud,cash:this.cash,health:this.vitals.health,armor:this.vitals.armor,stamina:this.vitals.stamina,speedKmh:0,nearVehicle:false});this.renderer.render(this.interiors.active?this.interiors.scene:this.scene,this.camera);return;
     }
-    const auto=this.automaticGraphics?.record(rawDelta,!document.hidden&&!document.querySelector('.gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open,.gts-dialogue.open')&&!this.player.isTransferringVehicle);
+    const auto=this.automaticGraphics?.record(rawDelta,this.framePacer.limit===0&&!document.hidden&&!document.querySelector('.gts-menu.open,.gts-phone.open,.gts-map-panel.open,.gts-radio.open,.gts-dialogue.open,.gts-inventory.open')&&!this.player.isTransferringVehicle);
     if(auto){if(auto.changed)this.setGraphicsQuality(auto.quality as GraphicsQuality,false);this.autoCallback({...auto,quality:auto.quality as GraphicsQuality,gpu:this.autoGpu});}
     if (this.renderBudget.record(rawDelta)) this.setGraphicsQuality(this.preset);
     this.gameHours = (this.gameHours + dt / 30) % 24;
@@ -555,15 +573,15 @@ export class Engine {
     if(PRESETS[this.preset].details)this.groundDetails.update(playerPosition.x,playerPosition.z,this.world,this.constrainedDevice||this.quality==="low");
     this.textureQuality.update(this.scene,PRESETS[this.preset].texture,this.clockSeconds);
     this.aircraft.update(dt,(this.player.isOnFoot||this.player.transportKind)?this.player.pedestrian.position:this.player.object.position);
-    void this.chunks.update(playerPosition).catch(error => console.warn("Chunk streaming update failed", error));
+    if(!this.streamingUpdate)this.streamingUpdate=this.chunks.update(playerPosition).catch(error => console.warn("Chunk streaming update failed", error)).finally(()=>{this.streamingUpdate=null;});
     const actorCars=[...this.traffic.cars,...this.police.cops.map((cop:any)=>({...cop.car,ox:0,oy:0,face:cop.car.heading,spin:0,police:true}))];
     this.crowd.refreshElevations?.();
-    const near=this.nearActors?.update(playerPosition,actorCars,this.crowd.peds,dt,this.quality);
-    this.traffic.render(near?.vehicles);
+    const near=this.nearActors?.update(playerPosition,actorCars,this.crowd.peds,dt,this.quality,car.destroyed?car:undefined);
+    this.traffic.render(near?.vehicles,dt);
     this.crowd.render(this.distantCrowd.update(playerPosition,this.crowd.peds,near?.people,dt,this.constrainedDevice));
     this.police.cops.forEach((cop:any,index:number)=>{cop.mesh.visible=!near?.vehicles.has(this.traffic.cars.length+index);});
     const latestService = [...this.services.active].reverse().find((service: any) => service.status !== "finished");
-    this.callback?.({
+    this.emitHud({
       ...playerPosition,
       speedKmh: this.player.speedKmh,
       stars: this.police.state.stars,

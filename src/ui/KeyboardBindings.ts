@@ -1,6 +1,6 @@
 export type ControlAction =
   | "forward" | "backward" | "left" | "right" | "handbrake"
-  | "doors" | "interact" | "sprint" | "pickup" | "enterExit" | "camera" | "map" | "phone" | "radio";
+  | "inventory" | "doors" | "interact" | "sprint" | "pickup" | "enterExit" | "camera" | "map" | "phone" | "radio";
 
 const STORAGE_KEY = "gts-controls-v1";
 const ACTIONS: Array<{ id: ControlAction; label: string; defaultCode: string }> = [
@@ -17,13 +17,14 @@ const ACTIONS: Array<{ id: ControlAction; label: string; defaultCode: string }> 
   { id: "camera", label: "СМЕНИТЬ КАМЕРУ", defaultCode: "KeyC" },
   { id: "map", label: "КАРТА ГОРОДА", defaultCode: "KeyM" },
   { id: "phone", label: "ТЕЛЕФОН", defaultCode: "KeyP" },
+  { id: "inventory", label: "РЮКЗАК / ПРЕДМЕТЫ", defaultCode: "KeyI" },
   { id: "radio", label: "РАДИО", defaultCode: "KeyR" }
 ];
 
 const GAME_CODES: Record<ControlAction, string> = {
   forward: "KeyW", backward: "KeyS", left: "KeyA", right: "KeyD",
   handbrake: "Space", sprint: "ShiftLeft", enterExit: "KeyE", pickup: "KeyF",
-  doors:"KeyH",interact:"KeyJ", camera: "KeyC", map: "KeyM", phone: "KeyP", radio: "KeyR"
+  inventory:"KeyI",doors:"KeyH",interact:"KeyJ", camera: "KeyC", map: "KeyM", phone: "KeyP", radio: "KeyR"
 };
 const RESERVED = new Set(["Escape", "Tab", "F5", "F11", "MetaLeft", "MetaRight"]);
 type Bindings = Record<ControlAction, string>;

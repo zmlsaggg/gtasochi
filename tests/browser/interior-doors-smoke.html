@@ -23,6 +23,9 @@ window.runInteriorDoors=async()=>{
  if(player.doorTransition||Math.abs(first.rotation.y)>.001)throw new Error('Blocked exit opened doors without a safe destination');
  const building={id:'fixture-residential-44',height:12,tags:{building:'apartments'},pts:[{x:8,z:8},{x:28,z:8},{x:28,z:28},{x:8,z:28}]};
  const interiors=new BuildingInteriors(scene,player,()=>[building]);player.restoreSaveState({mode:'foot',vehicle:{x:0,y:0,heading:0},footX:18,footY:-6.75,footHeading:0});player.updatePresentation(.016);const outside=player.saveState();interiors.update(.6);if(!interiors.nearest)throw new Error('No mapped entrance');if(!interiors.use())throw new Error('Cannot open mapped entrance');for(let i=0;i<12;i++)interiors.update(.05);if(!interiors.active||!player.isInside||player.pedestrian.parent!==interiors.scene)throw new Error('Portal did not enter');await player.characterLoad;
+ // Exercise the actual game camera, not the screenshot's manually positioned view.
+ const originalPitch=player.footCameraPitch;for(const pitch of [-1.1,1.2]){player.footCameraPitch=pitch;player.footCameraReady=false;player.updatePresentation(.016);if(camera.position.y<.65||camera.position.y>2.15||!Number.isFinite(camera.position.x))throw new Error('Indoor camera escaped ceiling/floor');}
+ player.footCameraPitch=originalPitch;player.updatePresentation(.016);
  let room=interiors.currentFloor;const numbered=room.doors.filter(d=>d.unit);if(numbered.length!==4||new Set(numbered.map(d=>d.id)).size!==4)throw new Error('Numbered apartments missing');
  const door=room.doors.find(d=>d.unit===101);if(room.canWalk(-2,5.9))throw new Error('Closed door has no collision');player.moveInside(-.8,5.9,Math.PI);room.toggle(door);for(let i=0;i<30;i++)room.update(.05,player.position);if(!room.canWalk(-2,5.9))throw new Error('Open apartment door still blocks');
  for(let i=0;i<80;i++){const x=-.8-i*.025;if(!room.canWalk(x,5.9))throw new Error('Invisible collision through open doorway at '+x);}player.moveInside(-4.2,5.9,Math.PI);if(player.position.y!==0)throw new Error('Interior uses outdoor height');
@@ -41,6 +44,6 @@ window.runInteriorDoors=async()=>{
  window.showSleepingResident=()=>{camera.position.set(-9.6,2,9.55);camera.lookAt(-11.6,.9,8.4);renderer.render(interiors.scene,camera);};
  window.showVehicleTransfer=()=>{interiors.leave();player.setSpawn(0,0,Math.PI/2);player.requestVehicle();for(let i=0;i<13;i++){player.updateSimulation(.05);player.updatePresentation(.05);}camera.position.set(-4,2.2,4);camera.lookAt(0,1,0);renderer.render(scene,camera);};
  window.interiorFixture={interiors,room,player,renderer,scene,camera};
- return {wholeFrontDoorRigs:2,doorGlassMeshes:glass.length,timedVehicleExit:true,visibleExitMotion:true,overlayCannotFreezeDoors:true,blockedExitSafe:true,animatedEntryClosesDoors:true,numberedApartments:4,closedDoorBlocks:true,openDoorPassage:true,saveNormalisedOutside:true,portalRoundTrip:true,deterministicFloor:true,selectableFloors:3,sleepingResident,tvResident:true};
+ return {wholeFrontDoorRigs:2,doorGlassMeshes:glass.length,timedVehicleExit:true,visibleExitMotion:true,overlayCannotFreezeDoors:true,blockedExitSafe:true,animatedEntryClosesDoors:true,numberedApartments:4,closedDoorBlocks:true,openDoorPassage:true,saveNormalisedOutside:true,portalRoundTrip:true,indoorCameraHeightBounded:true,deterministicFloor:true,selectableFloors:3,sleepingResident,tvResident:true};
 };
 </script></body></html>

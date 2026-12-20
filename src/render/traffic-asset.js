@@ -1,3 +1,4 @@
+import {installDamageShader} from './vehicle-damage-material.js';
 import * as THREE from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
 /** Reuse the licensed player sedan for instanced traffic; no per-car texture/model downloads. */
@@ -21,12 +22,15 @@ export function detailedTrafficBatches(root,capacity=16,length=4.4){
   }
  });
  const batches=[];
- for(const [material,parts] of groups){
+ for(const [sourceMaterial,parts] of groups){
+  const material=sourceMaterial.clone();
   const geometry=mergeGeometries(parts,false);for(const part of parts)part.dispose();if(!geometry)continue;
   const paint=material.name==='primary';
-  if(material.isMeshStandardMaterial){if(paint){material.color.setHex(0xffffff);material.metalness=.35;material.roughness=.28;}if(material.name.includes('glass')){material.transparent=true;material.opacity=.65;material.depthWrite=false;material.roughness=.1;}}
+  if(material.isMeshStandardMaterial){material.vertexColors=false;if(paint){material.color.setHex(0xffffff);material.metalness=.35;material.roughness=.28;}if(material.name.includes('glass')){material.transparent=true;material.opacity=.65;material.depthWrite=false;material.roughness=.1;}}
+  const damage=new THREE.InstancedBufferAttribute(new Float32Array(capacity*2),2);geometry.setAttribute('vehicleDamage',damage);
+  installDamageShader(material,true,material.name.includes('glass'),paint);
   const mesh=new THREE.InstancedMesh(geometry,material,capacity);mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.userData.detailedTraffic=true;
-  if(paint)mesh.setColorAt(0,new THREE.Color(0xffffff));batches.push({mesh,paint});
+  if(paint)mesh.setColorAt(0,new THREE.Color(0xffffff));batches.push({mesh,paint,damage});
  }
  return batches;
 }

@@ -27,3 +27,14 @@ export function createVegetation(x:number,z:number,y:number,height:number,conife
   group.userData.sharedVegetation=true;
   return group;
 }
+
+/** Two draw calls for all locally scattered shrubs (shared photographic bough atlas). */
+export function createVegetationScatter(capacity:number){
+ const mat=getMaterials(),root=new THREE.Group();
+ const positions:number[]=[],uv:number[]=[];
+ for(let i=0;i<3;i++){const a=i*Math.PI/3,c=Math.cos(a)*.46,s=Math.sin(a)*.46;for(const [x,y,u,v]of [[-1,.27,0,0],[1,.27,1,0],[1,1.02,1,1],[-1,.27,0,0],[1,1.02,1,1],[-1,1.02,0,1]]){positions.push(x*c,y,x*s);uv.push(u,v);}}
+ const geometry=new THREE.BufferGeometry();geometry.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geometry.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geometry.computeVertexNormals();
+ const crown=new THREE.InstancedMesh(geometry,mat.leaf,capacity),trunks=new THREE.InstancedMesh(trunkGeometry,mat.bark,capacity);crown.frustumCulled=trunks.frustumCulled=false;crown.count=trunks.count=0;root.add(crown,trunks);
+ const matrix=new THREE.Matrix4(),q=new THREE.Quaternion(),scale=new THREE.Vector3();
+ return {root,set(i:number,x:number,y:number,z:number,h:number,angle:number){q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP,angle);scale.setScalar(h);matrix.compose(new THREE.Vector3(x,y,z),q,scale);crown.setMatrixAt(i,matrix);scale.set(h*.22,h*.64,h*.22);matrix.compose(new THREE.Vector3(x,y+h*.32,z),q,scale);trunks.setMatrixAt(i,matrix);},finish(count:number){root.userData.count=count;crown.count=trunks.count=count;crown.instanceMatrix.needsUpdate=trunks.instanceMatrix.needsUpdate=true;},dispose(){geometry.dispose();crown.dispose();trunks.dispose();}};
+}

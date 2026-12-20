@@ -1,3 +1,4 @@
+import {FLEET_PALETTE} from '../game/vehicle-palette.js';
 import {groundHeight, surfaceNormal} from '../world/terrain.js';
 // Vehicles. One table of body specs (car / wagon / van / bus) drives BOTH the hero car and the
 // instanced ambient fleet, so an NPC and the player's car are the same shape language.
@@ -429,10 +430,7 @@ export function trafficCarGeometry() {
 
 // A believable spread of real-world car colours: the greys/silvers/white/black that dominate
 // real traffic, plus a handful of saturated ones so a street is varied but not a clown parade.
-const FLEET_PALETTE = [
-  0xe8eaed, 0xf2f3f5, 0xb9bec6, 0x8b929b, 0x4a4f57, 0x1b1d22, 0xb1362f,
-  0x2f5c93, 0x203f6b, 0x2f5d43, 0xb7a37a, 0x7a2f3a, 0x365a6b, 0xc9852b,
-];
+
 
 // The mix, by slot, imported from the simulation side rather than declared here. The simulation
 // needs it too — a bus knocks people over along ten metres of flank and only this list says which
@@ -480,6 +478,9 @@ export function makeCarFleet(count) {
   const setAt = (i, x, z, rotY, colourIndex = 0, elevation = groundHeight(x, z)) => {
     const r = route[i]; if (!r) return;
     const {body, trim, wheels, spec} = meshes[r.type];
+    // A detailed near model replaces this instance. Do not sample all bridge spans at
+    // the old million-metre hiding coordinate or spend CPU animating hidden wheels.
+    if(x===1e6&&z===1e6){mW.makeScale(0,0,0);body.setMatrixAt(r.local,mW);trim.setMatrixAt(r.local,mW);for(let k=0;k<4;k++)wheels.setMatrixAt(r.local*4+k,mW);body.instanceMatrix.needsUpdate=trim.instanceMatrix.needsUpdate=wheels.instanceMatrix.needsUpdate=true;prevX[i]=NaN;return;}
     const n = surfaceNormal(x, z, elevation);
     normal.set(n.x, n.y, n.z);
     tilt.setFromUnitVectors(up, normal);

@@ -423,6 +423,11 @@ export async function createPedestrians(world, scene, signals, options = {}) {
     const cached = walkability.get(edge)
     if (cached !== undefined) return cached
     let allowed = edge.length > 8 && !/^(motorway|trunk)(?:_link)?$/.test(edge.kind)
+    // Rural through-roads have no reason to attract a town-centre crowd.
+    if(allowed&&!edge.pedestrianZone&&/^(primary|secondary|tertiary|unclassified|road|track)(?:_link)?$/.test(edge.kind)){
+      const mid=edge.pts[Math.floor(edge.pts.length/2)];
+      allowed=!!world.grid?.near(mid[0],mid[1],65,[]).length;
+    }
     if (allowed && !edge.bridge && typeof world.isWater === 'function') {
       for (let i = 0; i < edge.pts.length && allowed; i++) {
         const [x, y] = edge.pts[i]

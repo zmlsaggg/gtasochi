@@ -641,3 +641,6 @@ body:has(.gts-touch:not(.hidden)) .help{display:none}
 @media(max-width:700px){.gts-story{top:195px;right:12px;font-size:10px;padding:10px;width:195px}.gts-dialogue{font-size:14px}}
 .gts-money{font-family:Arial,sans-serif}.vehicle-panel{top:144px}.gts-story{top:285px}
 @media(max-width:700px){.vehicle-panel{top:122px}.gts-story{top:235px}}
+
+/* FPS selection stays readable in both the start and pause settings. */
+.gts-setting select,.gts-pause-setting select{background:#15231f;color:#f5edcf;border:1px solid #778575;padding:9px;max-width:100%;font:12px sans-serif}

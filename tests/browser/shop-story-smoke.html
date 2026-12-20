@@ -1,0 +1,27 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Shop stock, inventory and story chapter</title></head><body><div id="hud"></div><script type="module">
+import * as THREE from 'three';import {Player} from '../../src/entities/Player.ts';import {BuildingInteriors} from '../../src/game/BuildingInteriors.ts';import {StoryMission} from '../../src/game/StoryMission.ts';import {InventoryPanel} from '../../src/ui/InventoryPanel.ts';import {buildWorld} from '../../src/lux/world/model.js';import {cleanInventory,purchase,takeItem} from '../../src/game/shop-inventory.js';
+window.runShopStory=async()=>{
+ const world=buildWorld({roads:[{kind:'residential',pts:[[-400,0],[0,0],[400,0]],width:9}],buildings:[],trees:[],lamps:[],water:[]});
+ const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(60,1100/700,.05,1000),player=new Player(camera,document.createElement('canvas'));player.world=world;scene.add(player.pedestrian,player.object);player.setSpawn(0,0,0);
+ player.restoreSaveState({mode:'foot',vehicle:{x:0,y:0,heading:0},footX:18,footY:-6.75,footHeading:0});player.updatePresentation(.016);
+ let cash=1000,bag=cleanInventory(null);const building={id:'osm-supermarket-fixture',height:9,tags:{building:'retail',shop:'supermarket'},name:'Fixture grocery',pts:[{x:8,z:8},{x:28,z:8},{x:28,z:28},{x:8,z:28}]};
+ const interiors=new BuildingInteriors(scene,player,()=>[building],{read:()=>({...bag,cash}),buy:(shop,category,id)=>{const result=purchase(cash,bag,shop,category,id);if(result.ok)cash=result.cash;return result.message;}});
+ interiors.update(.6);if(!interiors.use())throw new Error('Mapped grocery entrance not usable');for(let i=0;i<12;i++)interiors.update(.05);if(!interiors.active||!interiors.shop||!player.isInside)throw new Error('Shop portal not entered');await interiors.shop.ready;await player.characterLoad;
+ player.moveInside(0,6.8,-Math.PI/2);interiors.update(.016);const button=document.querySelector('.gts-shop-stock [data-item="fuse"]');if(!button||button.disabled)throw new Error('Counter has no stock');button.click();interiors.update(.016);
+ if(cash!==910||bag.items.fuse!==1||bag.stocks[building.id].fuse!==5)throw new Error('Purchase was not atomic');
+ const snapshot=JSON.stringify(bag);bag=cleanInventory(JSON.parse(snapshot));if(bag.items.fuse!==1)throw new Error('Inventory lost on restore');
+ const inventory=new InventoryPanel(()=>({...bag,cash}),()=> 'Fixture');inventory.toggle(true);if(!document.querySelector('.gts-inventory').textContent.includes('предохранитель'))throw new Error('Purchased item absent from backpack');inventory.toggle(false);
+ const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});renderer.setSize(1100,700);document.body.append(renderer.domElement);camera.position.set(2,1.9,4);camera.lookAt(0,1,9);renderer.render(interiors.scene,camera);window.showShop=()=>renderer.render(interiors.scene,camera);
+ player.moveInside(0,1.5,-Math.PI/2);interiors.use();if(interiors.active||player.isInside)throw new Error('Shop exit failed');
+ // All three jobs, using real interaction/dialogue transitions rather than setting stage.
+ bag=cleanInventory(null);let reward=0;const story=new StoryMission(scene,world,{x:0,y:0},n=>reward+=n,()=>true,{has:()=>!!bag.items.fuse,take:()=>takeItem(bag,'fuse'),shop:()=>({x:18,y:-6.75})});await story.ready;
+ const at=(point,onFoot=true)=>story.update(.016,{x:point.x,y:0,z:-point.y},onFoot,false,0),talk=()=>{story.interact();story.advance();story.advance();};
+ at(story.origin);talk();if(story.save().stage!==1)throw new Error('First job not accepted');at(story.target,false);story.interact();at(story.origin);talk();if(reward!==750||story.save().stage!==3)throw new Error('First job reward');at(story.origin);talk();if(story.save().stage!==4)throw new Error('Shop job not accepted');
+ at(story.origin);story.interact();if(story.save().stage!==4)throw new Error('Supply check bypassed without item');story.restore(JSON.parse(JSON.stringify(story.save())));if(reward!==750)throw new Error('Restore awarded duplicate cash');purchase(250,bag,building.id,'food','fuse');at(story.origin);talk();if(reward!==1200||bag.items.fuse||story.save().stage!==6)throw new Error('Supply turn-in failed');
+ at(story.origin);talk();at(story.relay,false);story.interact();at(story.origin);talk();if(story.save().stage!==9||reward!==2400)throw new Error('Chapter not completed');talk();if(reward!==2400)throw new Error('Repeated final interaction duplicated reward');
+ story.dispose();inventory.dispose();
+ // Leave the actual furnished shop live for an inspection screenshot.
+ interiors.update(.6);interiors.use();for(let i=0;i<12;i++)interiors.update(.05);await interiors.shop.ready;player.moveInside(0,6.8,-Math.PI/2);interiors.update(.016);camera.position.set(2,1.9,4);camera.lookAt(0,1,9);renderer.render(interiors.scene,camera);window.shopFixture={interiors,player,renderer,camera};
+ return {mappedShopPortal:true,counterPurchase:true,stockAndBagPersist:true,backpackDisplaysPurchase:true,shopExitSafe:true,chapterJobs:3,supplyRequiredAndConsumed:true,totalReward:reward,noDuplicateReward:true};
+};
+</script></body></html>
