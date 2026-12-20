@@ -13,9 +13,10 @@ export class ScreenSpaceRays extends ShaderPass {
  fragmentShader:`uniform sampler2D tDiffuse,tDepth;uniform mat4 projection,inverseProjection,viewToWorld;uniform vec2 depthTexel;uniform float strength;uniform int steps;varying vec2 vUv;
  vec3 positionAt(vec2 uv){float d=texture2D(tDepth,uv).x;vec4 p=inverseProjection*vec4(uv*2.-1.,d*2.-1.,1.);return p.xyz/p.w;}
  void main(){vec4 base=texture2D(tDiffuse,vUv);float depth=texture2D(tDepth,vUv).x;
- vec3 p=positionAt(vUv);vec3 r=positionAt(vUv+vec2(depthTexel.x,0.))-p,l=p-positionAt(vUv-vec2(depthTexel.x,0.));vec3 u=positionAt(vUv+vec2(0.,depthTexel.y))-p,b=p-positionAt(vUv-vec2(0.,depthTexel.y));vec3 n=normalize(cross(abs(r.z)<abs(l.z)?r:l,abs(u.z)<abs(b.z)?u:b));if(dot(n,-p)<0.)n=-n;
+ if(depth>.99998){gl_FragColor=base;return;}
+ vec3 p=positionAt(vUv);vec3 r=positionAt(vUv+vec2(depthTexel.x,0.))-p,l=p-positionAt(vUv-vec2(depthTexel.x,0.));vec3 u=positionAt(vUv+vec2(0.,depthTexel.y))-p,b=p-positionAt(vUv-vec2(0.,depthTexel.y));vec3 rawNormal=cross(abs(r.z)<abs(l.z)?r:l,abs(u.z)<abs(b.z)?u:b);float normalLength=dot(rawNormal,rawNormal);if(!(normalLength>1.e-12)||normalLength>1.e20){gl_FragColor=base;return;}vec3 n=rawNormal*inversesqrt(normalLength);if(dot(n,-p)<0.)n=-n;
  vec3 worldNormal=mat3(viewToWorld)*n;
- if(depth>.99998||worldNormal.y<.65||length(p)>100.){gl_FragColor=base;return;}
+ if(worldNormal.y<.65||length(p)>100.){gl_FragColor=base;return;}
  vec3 dir=reflect(normalize(p),n),origin=p+n*.25;vec3 result=base.rgb;float hit=0.;
  for(int i=0;i<20;i++){if(i>=steps)break;float travel=.6+float(i)*1.25;vec3 q=origin+dir*travel;vec4 clip=projection*vec4(q,1.);if(clip.w<=0.)break;vec2 uv=clip.xy/clip.w*.5+.5;if(any(lessThan(uv,vec2(.01)))||any(greaterThan(uv,vec2(.99))))break;
  float d=texture2D(tDepth,uv).x;vec3 surface=positionAt(uv);float delta=surface.z-q.z;

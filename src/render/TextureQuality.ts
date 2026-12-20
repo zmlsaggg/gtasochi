@@ -28,5 +28,6 @@ export class TextureQuality {
     }
    }
   });
+  return uploads;
  }
 }

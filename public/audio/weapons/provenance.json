@@ -1,0 +1,31 @@
+{
+  "repository": "https://github.com/Deases/GunLib",
+  "commit": "4725b0228d7c2b75502ece8456064528e4b62bed",
+  "license": "CC0-1.0 (selected files; see upstream credits; noncommercial Remington shot NOT included)",
+  "files": [
+    {
+      "file": "ak47_shot.ogg",
+      "sha256": "0c4a30304b6008204e988436fc56382d5b85be92214dfbdc47874c54973be565"
+    },
+    {
+      "file": "deagle_shot.ogg",
+      "sha256": "52a198e4ab4a18e1fe980a804e7506fa6841f36d35264503ccf6a75577aab806"
+    },
+    {
+      "file": "awp_shot.ogg",
+      "sha256": "14f7cea30cb1285353e7ac305fb3e8540f4c63257b703085291cddfcd271dbc6"
+    },
+    {
+      "file": "ak47_reload.ogg",
+      "sha256": "78c5d7871301a4fef1dcb01d124657fee211dee48f289b8d08bfe2233499d3ba"
+    },
+    {
+      "file": "deagle_reload.ogg",
+      "sha256": "43fdfb50487b5a3b79ea821a1c1e061c43142dd2fbda6083cba630ba06f9c2fc"
+    },
+    {
+      "file": "remington_reload.ogg",
+      "sha256": "4e2d59577330ed2c7c57d51e11bde6ccaad864a7ed1f015f8e44ebd8268c7cb6"
+    }
+  ]
+}

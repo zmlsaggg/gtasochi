@@ -242,6 +242,7 @@ export class ChunkManager {
   }
 
   private queueLoad(id: string, priority = false) {
+    if(this.loaded.has(id))return Promise.resolve();
     const existing = this.pending.get(id);
     if (existing) {
       // Promote a prefetched cell when the player actually enters it.
@@ -336,6 +337,14 @@ export class ChunkManager {
       // keep mutating a stale startup overlay after the game has entered the world.
       this.progressCallback = null;
     }
+  }
+
+  /** Only the bounded visible start neighbourhood, never the entire city. */
+  async prepareNeighbourhood(position:WorldPosition,onProgress:(message:string)=>void=()=>{}){
+    await this.ensureIndex();const cx=Math.floor(position.x/this.chunkSize),cz=Math.floor(position.z/this.chunkSize);this.target=`${cx}:${cz}`;
+    const ids:string[]=[];for(let x=cx-1;x<=cx+1;x++)for(let z=cz-1;z<=cz+1;z++){const id=`${x}:${z}`;if(!this.useIndex||this.available.has(id.replace(':','_')))ids.push(id);}
+    for(let i=0;i<ids.length;i++){onProgress(`Подготавливаем стартовые кварталы · ${i+1}/${ids.length}`);await this.queueLoad(ids[i],true);}
+    this.center=this.target;this.deferredRingPending=false;this.refreshVisibility();this.prune();this.scheduledCenter=this.center;this.scheduledAt=Date.now();
   }
 
   async update(position: WorldPosition, force = false) {

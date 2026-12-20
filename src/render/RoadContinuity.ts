@@ -16,6 +16,7 @@ export class RoadContinuity {
   const before=this.material.onBeforeCompile;this.material.onBeforeCompile=(s,r)=>{before.call(this.material,s,r);s.uniforms.corridorCenter=this.center;s.uniforms.corridorRadius=this.radius;s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nuniform vec3 corridorCenter;uniform float corridorRadius;').replace('#include <opaque_fragment>','diffuseColor.a*=1.-smoothstep(corridorRadius*.78,corridorRadius,length(streetPosition.xz-corridorCenter.xz)); if(diffuseColor.a<.05)discard;\n#include <opaque_fragment>');};this.material.customProgramCacheKey=()=> 'road-corridor-v1';this.root.name='Continuous road corridor';
  }
  private release(g:THREE.Group|null){g?.traverse(o=>{if(o instanceof THREE.Mesh)o.geometry.dispose();});g?.removeFromParent();}
+ get preparing(){return !!this.job;}
  update(x:number,z:number,world:any,range=1000){
   if(this.material.map!==this.shared.map){this.material.map=this.shared.map;this.material.normalMap=this.shared.normalMap;this.material.roughnessMap=this.shared.roughnessMap;this.material.needsUpdate=true;}
   this.material.color.copy(this.shared.color);this.material.roughness=this.shared.roughness;

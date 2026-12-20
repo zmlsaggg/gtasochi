@@ -71,6 +71,8 @@ export class Player {
   private footVY = 0;
   private characterVisual: CharacterVisual;
   private characterLoad: Promise<void> | null = null;
+  private vehicleAssetLoad:Promise<void>|null=null;
+  async prepareAssets(){this.loadCharacter();await Promise.all([this.characterLoad,this.vehicleAssetLoad]);if(!this.characterVisual.ready||!this.object.userData.importedVehicle)throw new Error("Не удалось загрузить модель героя или автомобиля. Повторите запуск.");}
   private footCameraPitch = 0.24;
   private footCameraReady = false;
   private footCameraDragging = false;
@@ -622,7 +624,7 @@ export class Player {
     this.world = world;
     if(!this.vehicleAssetStarted){
       this.vehicleAssetStarted=true;
-      void import('../render/VehicleAsset').then(({installVehicleAsset})=>installVehicleAsset(this.object,()=>this.disposed)).catch(error=>console.warn('Detailed car unavailable; keeping procedural model',error));
+      this.vehicleAssetLoad=import('../render/VehicleAsset').then(({installVehicleAsset})=>installVehicleAsset(this.object,()=>this.disposed)).catch(error=>console.warn('Detailed car unavailable; keeping procedural model',error));
     }
   }
 

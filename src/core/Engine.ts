@@ -1,3 +1,4 @@
+import {updateVegetationWind} from '../render/Vegetation';
 import {FramePacer} from '../render/frame-pacer.js';
 import {buildingEntrance} from '../game/apartment-layout.js';
 import {shopCategory,shoppingBuildings} from '../game/shop-inventory.js';
@@ -334,11 +335,15 @@ export class Engine {
 
     this.player.setMovingVehicleGroups([() => this.traffic?.cars ?? [], () => this.police?.cops ?? []]);
     this.nearActors=new NearActors(mobile);
-    this.scene.add(this.nearActors.root,this.distantCrowd.root);void this.nearActors.load();
-    void this.distantCrowd.load().catch(error=>console.warn("Batched crowd unavailable",error));
+    this.scene.add(this.nearActors.root,this.distantCrowd.root);
+    progress("Загружаем героя, анимации и ближайший транспорт…",95);
+    await this.player.prepareAssets();
+    await this.weapons.prepareAudio();
+    await this.nearActors.load();
+    await this.distantCrowd.load().catch(error=>console.warn("Batched crowd unavailable",error));
     this.vehicleBodies = createVehicleBodies(this.player.state, this.traffic, this.police);
     this.services = createServices(this.world, this.scene, makeCar);
-    void this.serviceVehicles.load().catch(error=>console.warn("Local service models unavailable",error));
+    await this.serviceVehicles.load().catch(error=>console.warn("Local service models unavailable",error));
     await new Promise<void>(resolve => setTimeout(resolve, 0));
 
     progress(`Стартовый район открыт · ${count.toLocaleString("ru-RU")} объектов · соседние кварталы подгружаются в фоне`);
@@ -346,7 +351,49 @@ export class Engine {
     this.citizens=new CitizenInteraction((x,y)=>this.player.canStandAt(x,y),this.crowd.peds,()=>this.player.clearInput(),()=>({near:this.player.nearTransport,kind:this.player.transportKind,locations:this.player.lightVehicles.filter(s=>s.root.visible).map(s=>`${s.kind==='bicycle'?'Велосипед':'Скутер'} · ${Math.round(Math.hypot(s.state.x-this.player.position.x,-s.state.y-this.player.position.z))} м`).join('   /   ')}));
     this.inventoryPanel=new InventoryPanel(()=>({...this.inventory,cash:this.cash}),id=>{const item=(GOODS as any)[id];if(!item?.effect||this.vitals.dead)return 'Сейчас нельзя';if(item.effect==='outfit'){if(!this.inventory.items.outfit)return 'Предмета нет';this.player.setOutfit(item.amount);return 'Одежда надета';}if(this.vitals[item.effect as 'health'|'stamina']>=100)return 'Уже восстановлено';if(!takeItem(this.inventory,id))return 'Предмета нет';this.vitals[item.effect as 'health'|'stamina']=Math.min(100,this.vitals[item.effect as 'health'|'stamina']+item.amount);return 'Предмет использован';});
     this.story=new StoryMission(this.scene,this.world,spawn,cash=>{this.cash+=cash;},(x,y)=>this.player.canStandAt(x,y),{has:()=>!!this.inventory.items.fuse,take:()=>takeItem(this.inventory,'fuse'),shop:()=>{const p=this.player.position;const map=this.chunks.getMapFeatures();const entries=shoppingBuildings(map.buildings,map.pois).filter((b:any)=>['food','hardware'].includes(shopCategory(b)??'')).map((b:any)=>buildingEntrance(b,(x:number,y:number)=>this.player.canStandAt(x,y))).filter(Boolean);entries.sort((a:any,b:any)=>Math.hypot(a.outside.x-p.x,-a.outside.y-p.z)-Math.hypot(b.outside.x-p.x,-b.outside.y-p.z));return entries[0]?.outside??null;}});
+    await this.story.ready;
     progress("WASD — ехать · Space — ручник · C — камера сверху · колесо — зум",98);
+  }
+
+  /** Called under the Start overlay, after restoring the saved location. */
+  async preparePresentation(progress:(message:string,percent?:number)=>void){
+    if(!this.world)throw new Error('Город ещё не загружен');
+    progress('Подготавливаем ближайшую зону…',98);
+    await this.player.prepareAssets();
+    await this.chunks.prepareNeighbourhood(this.player.position,message=>progress(message,98));
+    this.player.updatePresentation(0);
+    const p=this.player.position,range=this.quality==='low'?650:this.quality==='medium'?1100:1600;
+    TerrainBuilder.update(p.x,p.z);this.roadFurniture.update(p.x,p.z,this.world,this.signals,this.clockSeconds);
+    do{this.roadContinuity.update(p.x,p.z,this.world,range);if(this.roadContinuity.preparing)await new Promise<void>(r=>setTimeout(r,0));}while(this.roadContinuity.preparing);
+    if(PRESETS[this.preset].details)this.groundDetails.update(p.x,p.z,this.world,this.constrainedDevice||this.quality==='low');
+    const near=this.nearActors?.update(p,this.traffic.cars,this.crowd.peds,0,this.quality);
+    this.traffic.render(near?.vehicles,0);this.crowd.render(this.distantCrowd.update(p,this.crowd.peds,near?.people,0,this.constrainedDevice));
+    this.story?.update(0,p,this.player.isOnFoot,false,0);
+    for(let pass=0;pass<64;pass++){const uploads=this.textureQuality.update(this.scene,PRESETS[this.preset].texture,this.clockSeconds,true);if(!uploads)break;await new Promise<void>(r=>setTimeout(r,0));}
+    const textures=new Set<THREE.Texture>();this.scene.traverse(o=>{if(o instanceof THREE.Mesh)for(const material of Array.isArray(o.material)?o.material:[o.material])for(const value of Object.values(material))if(value instanceof THREE.Texture)textures.add(value);});
+    let uploaded=0;for(const texture of textures){this.renderer.initTexture(texture);if(++uploaded%8===0)await new Promise<void>(r=>setTimeout(r,0));}
+    progress('Подготавливаем GPU: персонажи, тени и первый кадр…',99);
+    const visible=this.player.pedestrian.visible;this.player.pedestrian.visible=true;
+    try{
+      this.atmosphere.update(this.gameHours,this.camera.position,this.player.object.position);
+      this.scene.updateMatrixWorld(true);
+      await this.renderer.compileAsync(this.scene,this.camera);
+      // Upload skeleton/vertex buffers and compile shadow and capture variants before play.
+      const view=this.camera.quaternion.clone();
+      try{for(let side=0;side<4;side++){
+        this.camera.quaternion.copy(view).premultiply(new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP,side*Math.PI/2));this.camera.updateMatrixWorld(true);
+        this.waterPass.capture(this.renderer,this.scene,this.camera,this.quality!=='low'&&!this.constrainedDevice);
+        this.screenRays.capture(this.renderer,this.scene,this.camera);this.renderWorld();
+        await new Promise<void>(r=>setTimeout(r,0));
+      }}finally{this.camera.quaternion.copy(view);this.camera.updateMatrixWorld(true);}
+    }finally{this.player.pedestrian.visible=visible;}
+    this.waterPass.capture(this.renderer,this.scene,this.camera,this.quality!=='low'&&!this.constrainedDevice);this.screenRays.capture(this.renderer,this.scene,this.camera);this.renderWorld();
+  }
+
+  private renderWorld(){
+    // Composer receives explicit dt: its internal Clock must not advance game time.
+    if(this.composer&&(this.quality!=='low'||this.screenRays.enabled))this.composer.render(0);
+    else this.renderer.render(this.scene,this.camera);
   }
 
   private mapPOISource:any=null;private mergedMapPOIs:any[]=[];
@@ -600,6 +647,7 @@ export class Engine {
       nearVehicle: this.player.isOnFoot && (this.player.nearTransport||Math.hypot(playerX - car.x, playerY - car.y) < 5.5)
     });
     const weather=this.weather.update(dt,(this.player.isOnFoot||this.player.transportKind)?this.player.pedestrian.position:this.player.object.position,this.constrainedDevice);
+    updateVegetationWind(this.clockSeconds,weather.rain);
     this.atmosphere.setCloud(weather.cloud);setRoadWetness(weather.wetness);TerrainBuilder.setWeather(weather.wetness,weather.temperature);
     this.atmosphere.update(this.gameHours, this.camera.position, (this.player.isOnFoot||this.player.transportKind) ? this.player.pedestrian.position : this.player.object.position);
     this.skidMarks.update(car.x, car.y, car.heading, this.player.object.position.y,
